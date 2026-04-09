@@ -18,6 +18,7 @@
 #include "clang/AST/ASTDiagnostic.h"
 #include "clang/AST/ASTLambda.h"
 #include "clang/AST/ASTMutationListener.h"
+#include "clang/AST/BSC/DeclBSC.h"
 #include "clang/AST/CXXInheritance.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclObjC.h"
@@ -7697,43 +7698,40 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
           << "_Unsafe function call";
     }
 
-    // Check ensure_init arguments: warn if not an address-of expression
-    // and not a delegation to another ensure_init parameter.
-    // Works for both direct calls (FDecl) and indirect calls (fn pointers).
-    unsigned NumCallArgs = TheCall->getNumArgs();
-    unsigned NumParams = FDecl ? FDecl->getNumParams() : 0;
-    const FunctionProtoType *CalleeFPT =
-        Fn->getType()->getAs<FunctionProtoType>();
-    if (!CalleeFPT) {
-      QualType PointeeTy = Fn->getType()->getPointeeType();
-      if (!PointeeTy.isNull())
-        CalleeFPT = PointeeTy->getAs<FunctionProtoType>();
-    }
+      // Check ensure_init arguments: warn if not an address-of expression
+      // and not a delegation to another ensure_init parameter.
+      // Works for both direct calls (FDecl) and indirect calls (fn pointers).
+      unsigned NumCallArgs = TheCall->getNumArgs();
+      const FunctionProtoType *CalleeFPT =
+          Fn->getType()->getAs<FunctionProtoType>();
+      if (!CalleeFPT) {
+        QualType PointeeTy = Fn->getType()->getPointeeType();
+        if (!PointeeTy.isNull())
+          CalleeFPT = PointeeTy->getAs<FunctionProtoType>();
+      }
 
-    for (unsigned I = 0; I < NumCallArgs; ++I) {
-      bool IsEI = false;
-      if (FDecl && I < NumParams &&
-          FDecl->getParamDecl(I)->hasAttr<EnsureInitAttr>())
-        IsEI = true;
-      if (!IsEI && CalleeFPT && CalleeFPT->hasExtParameterInfos() &&
-          I < CalleeFPT->getNumParams() &&
-          CalleeFPT->getExtParameterInfo(I).isEnsureInit())
-        IsEI = true;
-      if (!IsEI)
-        continue;
-
-      Expr *Arg = TheCall->getArg(I)->IgnoreParenImpCasts();
-      if (auto *UO = dyn_cast<UnaryOperator>(Arg))
-        if (UO->getOpcode() == UO_AddrOf || UO->getOpcode() == UO_AddrMut)
+      for (unsigned I = 0; I < NumCallArgs; ++I) {
+        // 0 = ensure_init, 1 = ensure_init_if_ret; -1 = no contract.
+        int Cond = 0;
+        EnsureInitKind Kind = classifyEnsureInit(FDecl, CalleeFPT, I, Cond);
+        if (Kind == EnsureInitKind::None)
           continue;
-      if (auto *DRE = dyn_cast<DeclRefExpr>(Arg))
-        if (auto *PVD = dyn_cast<ParmVarDecl>(DRE->getDecl()))
-          if (PVD->hasAttr<EnsureInitAttr>())
+        int AttrSelect = (Kind == EnsureInitKind::EnsureInitIfRet) ? 1 : 0;
+
+        Expr *Arg = TheCall->getArg(I)->IgnoreParenImpCasts();
+        if (auto *UO = dyn_cast<UnaryOperator>(Arg))
+          if (UO->getOpcode() == UO_AddrOf || UO->getOpcode() == UO_AddrMut)
             continue;
-      Diag(TheCall->getArg(I)->getExprLoc(),
-           diag::warn_ensure_init_not_addressof);
+        if (auto *DRE = dyn_cast<DeclRefExpr>(Arg))
+          if (auto *PVD = dyn_cast<ParmVarDecl>(DRE->getDecl()))
+            if (PVD->hasAttr<EnsureInitAttr>() ||
+                PVD->hasAttr<EnsureInitIfRetAttr>())
+              continue;
+        Diag(TheCall->getArg(I)->getExprLoc(),
+             diag::warn_ensure_init_not_addressof)
+            << AttrSelect;
+      }
     }
-  }
 #endif
 
   // Bail out early if calling a builtin with custom type checking.

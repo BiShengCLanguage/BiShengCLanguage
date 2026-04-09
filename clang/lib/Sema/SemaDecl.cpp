@@ -4260,6 +4260,8 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
         }
       }
     }
+    if (CheckBSCEnsureInitIfRetRedecl(Old, New))
+      return true;
   }
 #endif
 
@@ -11333,6 +11335,37 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
      checkNonTrivialCUnion(
          NewFD->getReturnType(), NewFD->getReturnTypeSourceRange().getBegin(),
          NonTrivialCUnionContext::FunctionReturn, NTCUK_Destruct | NTCUK_Copy);
+
+#if ENABLE_BSC
+   // After CheckFunctionDeclaration above, the redeclaration chain is linked,
+   // so this can dedup the bad-return-type diagnostic across redeclarations.
+   if (getLangOpts().BSC && !NewFD->isInvalidDecl())
+     CheckBSCEnsureInitIfRetOnFunctionDecl(NewFD);
+
+   // We need this API for BSC template situation.
+   // If we have a function template, check the template parameter
+   // list. This will check and merge default template arguments.
+   if (FunctionTemplate) {
+     FunctionTemplateDecl *PrevTemplate = FunctionTemplate->getPreviousDecl();
+     CheckTemplateParameterList(
+         FunctionTemplate->getTemplateParameters(),
+         PrevTemplate ? PrevTemplate->getTemplateParameters() : nullptr,
+         D.getDeclSpec().isFriendSpecified()
+             ? (D.isFunctionDefinition() ? TPC_FriendFunctionTemplateDefinition
+                                         : TPC_FriendFunctionTemplate)
+         : (D.getCXXScopeSpec().isSet() && DC && DC->isRecord() &&
+            DC->isDependentContext())
+             ? TPC_ClassTemplateMember
+             : TPC_FunctionTemplate);
+   }
+   if (getLangOpts().BSC) {
+     // Fake up an access specifier if it's supposed to be a class member.
+     if (isa<RecordDecl>(NewFD->getDeclContext()))
+       if (NewFD->getAccess() == AS_none) {
+         NewFD->setAccess(AS_public);
+       }
+   }
+#endif
   } else {
     // C++11 [replacement.functions]p3:
     //  The program's definitions shall not be specified as inline.
