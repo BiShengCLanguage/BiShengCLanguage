@@ -1,0 +1,93 @@
+#ifndef BISHENG_C_SAFETY_OPTION_H
+#define BISHENG_C_SAFETY_OPTION_H
+
+#include "bishengc_safety.hbs"
+#include <bsc_type_traits.hbs>
+#include <string.h>
+
+typedef enum {
+    None,
+    Some
+} OptionState;
+
+// Optional values.
+//
+// Type `Option` represents an optional value:
+// every `Option` is either `Some` and contains a value, or `None`, and does not.
+_Owned struct Option<T> {
+// FIXME: makes it private later
+_Public:
+    OptionState state;
+    char val[sizeof(T)];
+
+    ~Option(Option<T> this) {
+        if (this.state == Some) {
+            T* ptr = (T *)this.val;
+            _BSC_UNUSED T tmp = *ptr;
+            // IF(`T` isa _Owned struct type) AUTO INSERT: ~T(tmp)
+        }
+    }
+};
+
+// Returns `true` if the option is a `None` value.
+_Safe _Bool Option<T>::is_none(const Option<T>* _Borrow this) {
+    _Unsafe {
+        return this->state == None;
+    }
+}
+
+// Returns `true` if the option is a `Some` value.
+_Safe _Bool Option<T>::is_some(const Option<T>* _Borrow this) {
+    _Unsafe {
+        return this->state == Some;
+    }
+}
+
+// Creates a `Some` value.
+_Safe Option<T> Option<T>::Some(T t) {
+    _Unsafe _Static_assert(is_move_semantic<T>() == false || is_owned_struct<T>() == true,
+                    "Can only instantiate Option with _Owned struct or copyable type, "
+				    "because BSC doesn't know how to free memory for other types. "
+					"Fix: You can wrap T with an _Owned struct.");
+    _Unsafe {
+        Option<T> o = {
+            .state = Some,
+            .val = {0}
+        };
+        memcpy(o.val, (const void *)&t, sizeof(T));
+        forget<T>(t); // forget value `t` to avoid calling its destructor
+        return o;
+    }
+}
+
+// Creates a `None` value.
+_Safe Option<T> Option<T>::None(void) {
+    _Unsafe _Static_assert(is_move_semantic<T>() == false || is_owned_struct<T>() == true,
+                    "Can only instantiate Option with _Owned struct or copyable type, "
+				    "because BSC doesn't know how to free memory for other types. "
+				    "Fix: You can wrap T with an _Owned struct.");
+    _Unsafe {
+        Option<T> o = {
+            .state = None,
+            .val = {0}
+        };
+        return o;
+    }
+}
+
+// Returns the contained `Some` value, consuming the `option` value.
+//
+// Aborts if the `option` value equals `None`.
+_Safe T option_unwrap<T>(Option<T> option) {
+    if (option.is_none()) {
+        bsc_unwrap_failed();
+    }
+    _Unsafe {
+        T* ptr = (T *_Nonnull)option.val;
+        T t = *ptr;
+        forget<Option<T>>(option); // forget value `option` to avoid calling its destructor
+        return t;
+    }
+}
+
+#endif

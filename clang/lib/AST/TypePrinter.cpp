@@ -12,6 +12,10 @@
 
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Attr.h"
+#if ENABLE_BSC
+#include "clang/AST/BSC/DeclBSC.h"
+#include "clang/AST/BSC/MangleBSC.h"
+#endif
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclBase.h"
 #include "clang/AST/DeclCXX.h"
@@ -149,12 +153,39 @@ private:
 } // namespace
 
 static void AppendTypeQualList(raw_ostream &OS, unsigned TypeQuals,
-                               bool HasRestrictKeyword) {
+                               bool HasRestrictKeyword
+#if ENABLE_BSC
+                               ,
+                               bool IsRewriteBSC, bool MangleWithSafeQualifier
+#endif
+                               ) {
   bool appendSpace = false;
   if (TypeQuals & Qualifiers::Const) {
     OS << "const";
     appendSpace = true;
   }
+#if ENABLE_BSC
+  if ((TypeQuals & Qualifiers::Owned) &&
+      (!IsRewriteBSC || MangleWithSafeQualifier)) {
+    if (appendSpace) OS << ' ';
+    OS << "_Owned";
+    appendSpace = true;
+  }
+  if ((TypeQuals & Qualifiers::Borrow) &&
+      (!IsRewriteBSC || MangleWithSafeQualifier)) {
+    if (appendSpace)
+      OS << ' ';
+    OS << "_Borrow";
+    appendSpace = true;
+  }
+  if ((TypeQuals & Qualifiers::ArrayElem) &&
+      (!IsRewriteBSC || MangleWithSafeQualifier)) {
+    if (appendSpace)
+      OS << ' ';
+    OS << "_ArrayElem";
+    appendSpace = true;
+  }
+#endif
   if (TypeQuals & Qualifiers::Volatile) {
     if (appendSpace) OS << ' ';
     OS << "volatile";
@@ -230,12 +261,19 @@ bool TypePrinter::canPrefixQualifiers(const Type *T,
     case Type::UnaryTransform:
     case Type::Record:
     case Type::Enum:
+#if ENABLE_BSC
+    case Type::Trait:
+    case Type::Conditional:
+#endif
     case Type::Elaborated:
     case Type::TemplateTypeParm:
     case Type::SubstTemplateTypeParmPack:
     case Type::DeducedTemplateSpecialization:
     case Type::TemplateSpecialization:
     case Type::InjectedClassName:
+#if ENABLE_BSC
+    case Type::InjectedTraitName:
+#endif
     case Type::DependentName:
     case Type::DependentTemplateSpecialization:
     case Type::ObjCObject:
@@ -334,6 +372,11 @@ void TypePrinter::printBefore(const Type *T,Qualifiers Quals, raw_ostream &OS) {
   bool CanPrefixQualifiers = false;
   bool NeedARCStrongQualifier = false;
   CanPrefixQualifiers = canPrefixQualifiers(T, NeedARCStrongQualifier);
+#if ENABLE_BSC
+  if (T->isOwnedStructureType()) {
+    Policy.MangleWithSafeQualifier = false;
+  }
+#endif
 
   if (CanPrefixQualifiers && !Quals.empty()) {
     if (NeedARCStrongQualifier) {
@@ -533,7 +576,12 @@ void TypePrinter::printConstantArrayAfter(const ConstantArrayType *T,
   OS << '[';
   if (T->getIndexTypeQualifiers().hasQualifiers()) {
     AppendTypeQualList(OS, T->getIndexTypeCVRQualifiers(),
-                       Policy.Restrict);
+                       Policy.Restrict
+#if ENABLE_BSC
+                       ,
+                       Policy.RewriteBSC, Policy.MangleWithSafeQualifier
+#endif
+    );
     OS << ' ';
   }
 
@@ -566,7 +614,12 @@ void TypePrinter::printVariableArrayAfter(const VariableArrayType *T,
                                           raw_ostream &OS) {
   OS << '[';
   if (T->getIndexTypeQualifiers().hasQualifiers()) {
-    AppendTypeQualList(OS, T->getIndexTypeCVRQualifiers(), Policy.Restrict);
+    AppendTypeQualList(OS, T->getIndexTypeCVRQualifiers(), Policy.Restrict
+#if ENABLE_BSC
+                       ,
+                       Policy.RewriteBSC, Policy.MangleWithSafeQualifier
+#endif
+    );
     OS << ' ';
   }
 
@@ -1372,7 +1425,6 @@ void TypePrinter::printDeducedTemplateSpecializationAfter(
 
 void TypePrinter::printAtomicBefore(const AtomicType *T, raw_ostream &OS) {
   IncludeStrongLifetimeRAII Strong(Policy);
-
   OS << "_Atomic(";
   print(T->getValueType(), OS, StringRef());
   OS << ')';
@@ -1501,6 +1553,13 @@ void TypePrinter::printTag(TagDecl *D, raw_ostream &OS) {
     assert(Typedef->getIdentifier() && "Typedef without identifier?");
     OS << Typedef->getIdentifier()->getName();
   } else {
+#if ENABLE_BSC
+    if (Policy.RewriteBSC) { 
+      OS << "__unnamed_" << D->getID();
+      spaceBeforePlaceHolder(OS);
+      return;
+    }
+#endif
     // Make an unambiguous representation for anonymous types, e.g.
     //   (anonymous enum at /usr/include/string.h:120:9)
     OS << (Policy.MSVCFormatting ? '`' : '(');
@@ -1594,6 +1653,14 @@ void TypePrinter::printEnumBefore(const EnumType *T, raw_ostream &OS) {
 }
 
 void TypePrinter::printEnumAfter(const EnumType *T, raw_ostream &OS) {}
+
+#if ENABLE_BSC
+void TypePrinter::printTraitBefore(const TraitType *T, raw_ostream &OS) {
+  printTag(T->getDecl(), OS);
+}
+
+void TypePrinter::printTraitAfter(const TraitType *T, raw_ostream &OS) {}
+#endif
 
 void TypePrinter::printTemplateTypeParmBefore(const TemplateTypeParmType *T,
                                               raw_ostream &OS) {
@@ -1701,6 +1768,21 @@ void TypePrinter::printInjectedClassNameBefore(const InjectedClassNameType *T,
 
 void TypePrinter::printInjectedClassNameAfter(const InjectedClassNameType *T,
                                                raw_ostream &OS) {}
+
+#if ENABLE_BSC
+void TypePrinter::printInjectedTraitNameBefore(const InjectedTraitNameType *T,
+                                               raw_ostream &OS) {
+  if (Policy.PrintInjectedTraitNameWithArguments)
+    return printTemplateSpecializationBefore(T->getInjectedTST(), OS);
+
+  IncludeStrongLifetimeRAII Strong(Policy);
+  T->getTemplateName().print(OS, Policy);
+  spaceBeforePlaceHolder(OS);
+}
+
+void TypePrinter::printInjectedTraitNameAfter(const InjectedTraitNameType *T,
+                                              raw_ostream &OS) {}
+#endif
 
 void TypePrinter::printElaboratedBefore(const ElaboratedType *T,
                                         raw_ostream &OS) {
@@ -2504,8 +2586,17 @@ printTo(raw_ostream &OS, ArrayRef<TA> Args, const PrintingPolicy &Policy,
   }
 
   const char *Comma = Policy.MSVCFormatting ? "," : ", ";
-  if (!IsPack)
-    OS << '<';
+  if (!IsPack) {
+#if ENABLE_BSC
+    if (Policy.RewriteBSC) {
+      OS << '_';
+    } else {
+#endif
+      OS << '<';
+#if ENABLE_BSC
+    }
+#endif
+  }
 
   bool NeedSpace = false;
   bool FirstArg = true;
@@ -2520,8 +2611,16 @@ printTo(raw_ostream &OS, ArrayRef<TA> Args, const PrintingPolicy &Policy,
       printTo(ArgOS, Argument.getPackAsArray(), Policy, TPL,
               /*IsPack*/ true, ParmIndex);
     } else {
-      if (!FirstArg)
-        OS << Comma;
+      if (!FirstArg) {
+#if ENABLE_BSC
+        if (!Policy.RewriteBSC)
+#endif
+          OS << Comma;
+#if ENABLE_BSC
+        else
+          OS << '_';
+#endif
+      }
       // Tries to print the argument with location info if exists.
       printArgument(Arg, Policy, ArgOS,
                     TemplateParameterList::shouldIncludeTypeForArgument(
@@ -2550,9 +2649,15 @@ printTo(raw_ostream &OS, ArrayRef<TA> Args, const PrintingPolicy &Policy,
   }
 
   if (!IsPack) {
-    if (NeedSpace)
-      OS << ' ';
-    OS << '>';
+#if ENABLE_BSC
+    if (!Policy.RewriteBSC) {
+#endif
+      if (NeedSpace)
+        OS << ' ';
+      OS << '>';
+#if ENABLE_BSC
+    }
+#endif
   }
 }
 
@@ -2626,6 +2731,11 @@ std::string Qualifiers::getAsString(const PrintingPolicy &Policy) const {
 bool Qualifiers::isEmptyWhenPrinted(const PrintingPolicy &Policy) const {
   if (getCVRQualifiers())
     return false;
+
+#if ENABLE_BSC
+  if (hasArrayElem())
+    return false;
+#endif
 
   if (getAddressSpace() != LangAS::Default)
     return false;
@@ -2704,8 +2814,17 @@ void Qualifiers::print(raw_ostream &OS, const PrintingPolicy& Policy,
   bool addSpace = false;
 
   unsigned quals = getCVRQualifiers();
+#if ENABLE_BSC
+  if (hasArrayElem())
+    quals |= Qualifiers::ArrayElem;
+#endif
   if (quals) {
-    AppendTypeQualList(OS, quals, Policy.Restrict);
+    AppendTypeQualList(OS, quals, Policy.Restrict
+#if ENABLE_BSC
+                       ,
+                       Policy.RewriteBSC, Policy.MangleWithSafeQualifier
+#endif
+    );
     addSpace = true;
   }
   if (hasUnaligned()) {

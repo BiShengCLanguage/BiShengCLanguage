@@ -131,6 +131,9 @@ class ObjCProtocolDecl;
 class ObjCTypeParamDecl;
 struct PrintingPolicy;
 class RecordDecl;
+#if ENABLE_BSC
+class TraitDecl;
+#endif
 class Stmt;
 class TagDecl;
 class TemplateArgument;
@@ -142,6 +145,15 @@ class UnresolvedUsingTypenameDecl;
 class UsingShadowDecl;
 
 using CanQualType = CanQual<Type>;
+
+#if ENABLE_BSC
+/// Check if two function types are compatible for heterogeneous redeclarations
+/// (one safe, one unsafe). This is distinct from homogeneous redeclarations
+/// (both safe or both unsafe) which use standard type compatibility rules.
+bool areFunctionTypesCompatibleForHeterogeneousRedecl(
+    ASTContext &Ctx, QualType Type1, QualType Type2,
+    SafeZoneSpecifier SZS1, SafeZoneSpecifier SZS2);
+#endif
 
 // Provide forward declarations for all of the *Type classes.
 #define TYPE(Class, Base) class Class##Type;
@@ -344,6 +356,11 @@ public:
     Strong
   };
 
+#if ENABLE_BSC
+  // this qualifier does not fit in the fast qualifier mask
+  static const uint32_t ArrayElem = 0x40;
+#endif
+
   enum ObjCLifetime {
     /// There is no lifetime qualification on this type.
     OCL_None,
@@ -422,6 +439,13 @@ public:
       L.removeAddressSpace();
       R.removeAddressSpace();
     }
+#if ENABLE_BSC
+    if (L.hasArrayElem() == R.hasArrayElem() && L.hasArrayElem()) {
+      Q.addArrayElem();
+      L.removeArrayElem();
+      R.removeArrayElem();
+    }
+#endif
     return Q;
   }
 
@@ -462,6 +486,37 @@ public:
     Qs.addConst();
     return Qs;
   }
+
+  #if ENABLE_BSC
+  bool hasOwned() const { return Mask & Owned; }
+  bool hasOnlyOwned() const { return Mask == Owned; }
+  void removeOwned() { Mask &= ~Owned; }
+  void addOwned() { Mask |= Owned; }
+  Qualifiers withOwned() const {
+    Qualifiers Qs = *this;
+    Qs.addOwned();
+    return Qs;
+  }
+
+  bool hasBorrow() const { return Mask & Borrow; }
+  bool hasOnlyBorrow() const { return Mask == Borrow; }
+  void removeBorrow() { Mask &= ~Borrow; }
+  void addBorrow() { Mask |= Borrow; }
+  Qualifiers withBorrow() const {
+    Qualifiers Qs = *this;
+    Qs.addBorrow();
+    return Qs;
+  }
+  bool hasArrayElem() const { return Mask & ArrayElem; }
+  bool hasOnlyArrayElem() const { return Mask == ArrayElem; }
+  void removeArrayElem() { Mask &= ~ArrayElem; }
+  void addArrayElem() { Mask |= ArrayElem; }
+  Qualifiers withArrayElem() const {
+    Qualifiers Qs = *this;
+    Qs.addArrayElem();
+    return Qs;
+  }
+  #endif
 
   bool hasVolatile() const { return Mask & Volatile; }
   bool hasOnlyVolatile() const { return Mask == Volatile; }
@@ -653,6 +708,10 @@ public:
       Mask |= Q.Mask;
     else {
       Mask |= (Q.Mask & CVRMask);
+#if ENABLE_BSC
+      if (Q.hasArrayElem())
+        addArrayElem();
+#endif
       if (Q.hasAddressSpace())
         addAddressSpace(Q.getAddressSpace());
       if (Q.hasObjCGCAttr())
@@ -672,6 +731,10 @@ public:
       Mask &= ~Q.Mask;
     else {
       Mask &= ~(Q.Mask & CVRMask);
+#if ENABLE_BSC
+      if (Q.hasArrayElem())
+        removeArrayElem();
+#endif
       if (getObjCGCAttr() == Q.getObjCGCAttr())
         removeObjCGCAttr();
       if (getObjCLifetime() == Q.getObjCLifetime())
@@ -836,16 +899,31 @@ public:
 
   bool hasVolatile() const { return Quals.hasVolatile(); }
   bool hasConst() const { return Quals.hasConst(); }
+  #if ENABLE_BSC
+  bool hasOwned() const { return Quals.hasOwned(); }
+  bool hasBorrow() const { return Quals.hasBorrow(); }
+  bool hasArrayElem() const { return Quals.hasArrayElem(); }
+  #endif
   bool hasRestrict() const { return Quals.hasRestrict(); }
   bool hasAtomic() const { return HasAtomic; }
 
   void addVolatile() { Quals.addVolatile(); }
   void addConst() { Quals.addConst(); }
+  #if ENABLE_BSC
+  void addOwned() { Quals.addOwned(); }
+  void addBorrow() { Quals.addBorrow(); }
+  void addArrayElem() { Quals.addArrayElem(); }
+  #endif
   void addRestrict() { Quals.addRestrict(); }
   void addAtomic() { HasAtomic = true; }
 
   void removeVolatile() { Quals.removeVolatile(); }
   void removeConst() { Quals.removeConst(); }
+  #if ENABLE_BSC
+  void removeOwned() { Quals.removeOwned(); }
+  void removeBorrow() { Quals.removeBorrow(); }
+  void removeArrayElem() { Quals.removeArrayElem(); }
+  #endif
   void removeRestrict() { Quals.removeRestrict(); }
   void removeAtomic() { HasAtomic = false; }
 
@@ -853,6 +931,13 @@ public:
     return {Quals.withVolatile(), HasAtomic};
   }
   QualifiersAndAtomic withConst() { return {Quals.withConst(), HasAtomic}; }
+  #if ENABLE_BSC
+  QualifiersAndAtomic withOwned() { return {Quals.withOwned(), HasAtomic}; }
+  QualifiersAndAtomic withBorrow() { return {Quals.withBorrow(), HasAtomic}; }
+  QualifiersAndAtomic withArrayElem() {
+    return {Quals.withArrayElem(), HasAtomic};
+  }
+  #endif
   QualifiersAndAtomic withRestrict() {
     return {Quals.withRestrict(), HasAtomic};
   }
@@ -957,8 +1042,21 @@ class QualType {
 
 public:
   QualType() = default;
+#if ENABLE_BSC
+  QualType(const Type *Ptr, unsigned Quals, bool isOwned = false)
+      : Value(Ptr, Quals) {
+    if (isOwned)
+      addFastQualifiers(Qualifiers::Owned);
+  }
+  QualType(const ExtQuals *Ptr, unsigned Quals, bool isOwned = false)
+      : Value(Ptr, Quals) {
+    if (isOwned)
+      addFastQualifiers(Qualifiers::Owned);
+  }
+#else
   QualType(const Type *Ptr, unsigned Quals) : Value(Ptr, Quals) {}
   QualType(const ExtQuals *Ptr, unsigned Quals) : Value(Ptr, Quals) {}
+#endif
 
   unsigned getLocalFastQualifiers() const { return Value.getInt(); }
   void setLocalFastQualifiers(unsigned Quals) { Value.setInt(Quals); }
@@ -1158,6 +1256,30 @@ public:
   QualType withConst() const {
     return withFastQualifiers(Qualifiers::Const);
   }
+
+  #if ENABLE_BSC
+  /// Add the `owned` type qualifier to this QualType.
+  void addOwned() {
+    addFastQualifiers(Qualifiers::Owned);
+  }
+  QualType withOwned() const {
+    return withFastQualifiers(Qualifiers::Owned);
+  }
+
+  /// Add the `borrow` type qualifier to this QualType.
+  void addBorrow() {
+    addFastQualifiers(Qualifiers::Borrow);
+  }
+  QualType withBorrow() const {
+    return withFastQualifiers(Qualifiers::Borrow);
+  }
+  bool isConstBorrow() const;
+  bool isConstPointee() const;
+  QualType addConstBorrow(const ASTContext &Context);
+  QualType removeConstForBorrow(const ASTContext &Context);
+  bool hasOwned() const;
+  bool hasBorrow() const;
+  #endif
 
   /// Add the `volatile` type qualifier to this QualType.
   void addVolatile() {
@@ -2495,6 +2617,14 @@ public:
   /// Returns true if the type is a builtin type.
   bool isBuiltinType() const;
 
+  #if ENABLE_BSC
+  bool hasOwnedFields() const;
+
+  bool hasBorrowFields() const;
+
+  bool withBorrowFields() const;
+  #endif
+
   /// Test for a particular builtin type.
   bool isSpecificBuiltinType(unsigned K) const;
 
@@ -2711,6 +2841,12 @@ public:
   bool isCUDADeviceBuiltinSurfaceType() const;
   /// Check if the type is the CUDA device builtin texture type.
   bool isCUDADeviceBuiltinTextureType() const;
+
+  #if ENABLE_BSC
+  /// Check if the type is the BSC future type.
+  bool isBSCFutureType() const;
+  bool isBSCTemplateRecordType() const;
+  #endif
 
   /// Return the implicit lifetime for this type, which must not be dependent.
   Qualifiers::ObjCLifetime getObjCARCImplicitLifetime() const;
@@ -4417,6 +4553,9 @@ public:
       IsConsumed = 0x10,
       HasPassObjSize = 0x20,
       IsNoEscape = 0x40,
+#if ENABLE_BSC
+      IsEnsureInit = 0x80,
+#endif
     };
     unsigned char Data = 0;
 
@@ -4459,6 +4598,18 @@ public:
         Copy.Data &= ~IsNoEscape;
       return Copy;
     }
+
+#if ENABLE_BSC
+    bool isEnsureInit() const { return Data & IsEnsureInit; }
+    ExtParameterInfo withIsEnsureInit(bool AI) const {
+      ExtParameterInfo Copy = *this;
+      if (AI)
+        Copy.Data |= IsEnsureInit;
+      else
+        Copy.Data &= ~IsEnsureInit;
+      return Copy;
+    }
+#endif
 
     unsigned char getOpaqueValue() const { return Data; }
     static ExtParameterInfo getFromOpaqueValue(unsigned char data) {
@@ -4728,10 +4879,18 @@ public:
   ExtInfo getExtInfo() const { return ExtInfo(FunctionTypeBits.ExtInfo); }
 
   static_assert((~Qualifiers::FastMask & Qualifiers::CVRMask) == 0,
+              #if ENABLE_BSC
+                "Const, volatile, restrict, owned and borrow are assumed to be a subset of "
+              #else
                 "Const, volatile and restrict are assumed to be a subset of "
+              #endif
                 "the fast qualifiers.");
 
   bool isConst() const { return getFastTypeQuals().hasConst(); }
+  #if ENABLE_BSC
+  bool isOwned() const { return getFastTypeQuals().hasOwned(); }
+  bool isBorrow() const { return getFastTypeQuals().hasBorrow(); }
+  #endif
   bool isVolatile() const { return getFastTypeQuals().hasVolatile(); }
   bool isRestrict() const { return getFastTypeQuals().hasRestrict(); }
 
@@ -5484,6 +5643,13 @@ public:
   /// spec.
   bool hasInstantiationDependentExceptionSpec() const;
 
+  #if ENABLE_BSC
+  // return true if any 'owned' here
+  bool hasOwnedRetOrParams() const;
+  // return true if any 'borrow' here
+  bool hasBorrowRetOrParams() const;
+  #endif
+
   /// Return all the available information about this type's exception spec.
   ExceptionSpecInfo getExceptionSpecInfo() const {
     ExceptionSpecInfo Result;
@@ -5557,6 +5723,11 @@ public:
 
   /// Whether this function prototype is variadic.
   bool isVariadic() const { return FunctionTypeBits.Variadic; }
+#if ENABLE_BSC
+  SafeZoneSpecifier getFunSafeZoneSpecifier() const {
+    return (SafeZoneSpecifier)FunctionTypeBits.SafeZoneSpec;
+  }
+#endif
 
   SourceLocation getEllipsisLoc() const {
     return isVariadic() ? *getTrailingObjects<SourceLocation>()
@@ -6124,7 +6295,11 @@ public:
   bool isBeingDefined() const;
 
   static bool classof(const Type *T) {
-    return T->getTypeClass() == Enum || T->getTypeClass() == Record;
+    return T->getTypeClass() == Enum || T->getTypeClass() == Record
+    #if ENABLE_BSC
+    || T->getTypeClass() == Trait
+    #endif
+    ;
   }
 };
 
@@ -6148,11 +6323,76 @@ public:
   /// is declared const, return true. Otherwise, return false.
   bool hasConstFields() const;
 
+#if ENABLE_BSC
+  bool hasOwnedFields() const;
+
+  bool hasBorrowFields() const;
+
+  /// Recursively check all fields in the record for borrow-ness. If any field
+  /// is declared borrow, return true. Otherwise, return false.
+  bool withBorrowFields() const;
+#endif
+
   bool isSugared() const { return false; }
   QualType desugar() const { return QualType(this, 0); }
 
   static bool classof(const Type *T) { return T->getTypeClass() == Record; }
 };
+
+#if ENABLE_BSC
+class TraitType : public TagType {
+protected:
+  friend class ASTContext; // ASTContext creates these.
+
+  explicit TraitType(const TraitDecl *D)
+      : TagType(Trait, reinterpret_cast<const TagDecl *>(D), QualType()) {}
+  explicit TraitType(TypeClass TC, TraitDecl *D)
+      : TagType(TC, reinterpret_cast<const TagDecl *>(D), QualType()) {}
+
+public:
+  TraitDecl *getDecl() const {
+    return reinterpret_cast<TraitDecl *>(TagType::getDecl());
+  }
+
+  /// Recursively check all fields in the record for const-ness. If any field
+  /// is declared const, return true. Otherwise, return false.
+  bool hasConstFields() const;
+
+  bool isSugared() const { return false; }
+  QualType desugar() const { return QualType(this, 0); }
+
+  static bool classof(const Type *T) { return T->getTypeClass() == Trait; }
+};
+
+// For BSC, we define __conditional(expression, type-name, type-name) as ConditionalType.
+// If the value of CondExpr is true, then UnderlyingType is Type1, otherwise is Type2.
+class ConditionalType : public Type {
+  friend class ASTContext; // ASTContext creates these.
+
+  llvm::Optional<bool> CondResult;
+  Expr* CondExpr;
+  QualType Type1;
+  QualType Type2;
+  QualType UnderlyingType;
+
+  ConditionalType(llvm::Optional<bool> CondRes, Expr* CondE, QualType T1, QualType T2, QualType can);
+
+public:
+  Expr *getCondExpr() const { return CondExpr; }
+  llvm::Optional<bool> getCondResult() const { return CondResult; }
+  QualType getConditionalType1() const { return Type1; }
+  QualType getConditionalType2() const { return Type2; }
+  QualType getUnderlyingType() const { return UnderlyingType; }
+
+  /// Remove a single level of sugar.
+  QualType desugar() const;
+
+  /// Returns whether this type directly provides sugar.
+  bool isSugared() const;
+
+  static bool classof(const Type *T) { return T->getTypeClass() == Conditional; }
+};
+#endif
 
 /// A helper class that allows the use of isa/cast/dyncast
 /// to detect TagType objects of enums.
@@ -6978,7 +7218,11 @@ class InjectedClassNameType : public Type {
                           // interdependencies.
   template <class T> friend class serialization::AbstractTypeReader;
 
+  #if ENABLE_BSC
+  RecordDecl *Decl;
+  #else
   CXXRecordDecl *Decl;
+  #endif
 
   /// The template specialization which this type represents.
   /// For example, in
@@ -6991,7 +7235,13 @@ class InjectedClassNameType : public Type {
   /// and always dependent.
   QualType InjectedType;
 
-  InjectedClassNameType(CXXRecordDecl *D, QualType TST)
+  InjectedClassNameType(
+      #if ENABLE_BSC
+      RecordDecl *D
+      #else
+      CXXRecordDecl *D
+      #endif
+      , QualType TST)
       : Type(InjectedClassName, QualType(),
              TypeDependence::DependentInstantiation),
         Decl(D), InjectedType(TST) {
@@ -7011,7 +7261,11 @@ public:
     return getInjectedTST()->getTemplateName();
   }
 
+  #if ENABLE_BSC
+  RecordDecl *getDecl() const;
+  #else
   CXXRecordDecl *getDecl() const;
+  #endif
 
   bool isSugared() const { return false; }
   QualType desugar() const { return QualType(this, 0); }
@@ -8177,6 +8431,27 @@ inline bool QualType::isConstQualified() const {
          getCommonPtr()->CanonicalType.isLocalConstQualified();
 }
 
+#if ENABLE_BSC
+inline bool QualType::isOwnedQualified() const {
+  return isLocalOwnedQualified() ||
+         getCommonPtr()->CanonicalType.isLocalOwnedQualified();
+}
+
+inline bool QualType::isBorrowQualified() const {
+  return isLocalBorrowQualified() ||
+         getCommonPtr()->CanonicalType.isLocalBorrowQualified();
+}
+
+inline bool QualType::isLocalArrayElemQualified() const {
+  return getLocalQualifiers().hasArrayElem();
+}
+
+inline bool QualType::isArrayElemQualified() const {
+  return isLocalArrayElemQualified() ||
+         getCommonPtr()->CanonicalType.isLocalArrayElemQualified();
+}
+#endif
+
 inline bool QualType::isRestrictQualified() const {
   return isLocalRestrictQualified() ||
          getCommonPtr()->CanonicalType.isLocalRestrictQualified();
@@ -8194,10 +8469,26 @@ inline bool QualType::hasQualifiers() const {
 }
 
 inline QualType QualType::getUnqualifiedType() const {
+#if ENABLE_BSC
+  int addOwned = getCanonicalType().isOwnedQualified() ? Qualifiers::Owned : 0;
+  int addBorrow =
+      getCanonicalType().isBorrowQualified() ? Qualifiers::Borrow : 0;
+  if (isArrayElemQualified()) {
+    QualType T = *this;
+    T.removeLocalFastQualifiers(Qualifiers::Const | Qualifiers::Restrict |
+                                Qualifiers::Volatile);
+    return T;
+  }
+  if (!getTypePtr()->getCanonicalTypeInternal().hasLocalQualifiers())
+    return QualType(getTypePtr(), addOwned | addBorrow);
+
+  return QualType(getSplitUnqualifiedTypeImpl(*this).Ty, addOwned | addBorrow);
+#else
   if (!getTypePtr()->getCanonicalTypeInternal().hasLocalQualifiers())
     return QualType(getTypePtr(), 0);
 
   return QualType(getSplitUnqualifiedTypeImpl(*this).Ty, 0);
+#endif
 }
 
 inline SplitQualType QualType::getSplitUnqualifiedType() const {
@@ -8210,6 +8501,17 @@ inline SplitQualType QualType::getSplitUnqualifiedType() const {
 inline void QualType::removeLocalConst() {
   removeLocalFastQualifiers(Qualifiers::Const);
 }
+
+#if ENABLE_BSC
+inline void QualType::removeLocalOwned() {
+  if (!this->getCanonicalType()->isOwnedStructureType())
+    removeLocalFastQualifiers(Qualifiers::Owned);
+}
+
+inline void QualType::removeLocalBorrow() {
+  removeLocalFastQualifiers(Qualifiers::Borrow);
+}
+#endif
 
 inline void QualType::removeLocalRestrict() {
   removeLocalFastQualifiers(Qualifiers::Restrict);
@@ -8488,6 +8790,33 @@ inline bool Type::isRecordType() const {
 inline bool Type::isEnumeralType() const {
   return isa<EnumType>(CanonicalType);
 }
+
+#if ENABLE_BSC
+inline bool Type::isTraitType() const { return isa<TraitType>(CanonicalType); }
+
+inline bool Type::isTraitPointerType() const {
+  if (CanonicalType->isPointerType())
+    return isa<TraitType>(CanonicalType->getPointeeType());
+  return false;
+}
+
+inline bool Type::hasTraitType() const {
+  QualType T = CanonicalType;
+  while (T->isPointerType())
+    T = T->getPointeeType();
+  return isa<TraitType>(T);
+}
+
+// BSCCalculatedTypeInCompileTime includes bool,char(also includes signed char,unsigned char),
+// and int(can be specified by short/signed/unsigned/long/long long).
+// Enum is not included.
+inline bool Type::isBSCCalculatedTypeInCompileTime() const {
+  if (const auto *BT = dyn_cast<BuiltinType>(CanonicalType))
+    return BT->getKind() >= BuiltinType::Bool &&
+           BT->getKind() <= BuiltinType::Int128;
+  return isBitIntType();
+}
+#endif
 
 inline bool Type::isAnyComplexType() const {
   return isa<ComplexType>(CanonicalType);

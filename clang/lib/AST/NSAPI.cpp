@@ -393,6 +393,9 @@ NSAPI::getNSNumberFactoryMethodKind(QualType T) const {
     return NSAPI::NSNumberWithBool;
 
   case BuiltinType::Void:
+  #if ENABLE_BSC
+  case BuiltinType::This:
+  #endif
   case BuiltinType::WChar_U:
   case BuiltinType::WChar_S:
   case BuiltinType::Char8:

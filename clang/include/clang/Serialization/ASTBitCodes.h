@@ -1238,6 +1238,11 @@ enum DeclCode {
   /// An EnumDecl record.
   DECL_ENUM,
 
+  #if ENABLE_BSC
+  /// An TraitDecl record.
+  DECL_TRAIT,
+  #endif
+
   /// A RecordDecl record.
   DECL_RECORD,
 
@@ -1294,6 +1299,11 @@ enum DeclCode {
 
   /// A VarDecl record.
   DECL_VAR,
+
+  #if ENABLE_BSC
+  /// An ImplTraitDecl record.
+  DECL_IMPL_TRAIT,
+  #endif
 
   /// An ImplicitParamDecl record.
   DECL_IMPLICIT_PARAM,
@@ -1394,6 +1404,11 @@ enum DeclCode {
   /// A CXXDeductionGuideDecl record.
   DECL_CXX_DEDUCTION_GUIDE,
 
+  #if ENABLE_BSC
+  /// A BSCMethodDecl record.
+  DECL_BSC_METHOD,
+  #endif
+
   /// A CXXMethodDecl record.
   DECL_CXX_METHOD,
 
@@ -1423,6 +1438,14 @@ enum DeclCode {
 
   /// A ClassTemplatePartialSpecializationDecl record.
   DECL_CLASS_TEMPLATE_PARTIAL_SPECIALIZATION,
+
+  #if ENABLE_BSC
+  /// A TraitTemplateDecl record.
+  DECL_TRAIT_TEMPLATE,
+
+  /// A TraitTemplateSpecializationDecl record.
+  DECL_TRAIT_TEMPLATE_SPECIALIZATION,
+  #endif
 
   /// A VarTemplateDecl record.
   DECL_VAR_TEMPLATE,
@@ -1570,6 +1593,10 @@ enum StmtCode {
   /// A LabelStmt record.
   STMT_LABEL,
 
+#if ENABLE_BSC
+  /// A SafeStmt record.
+  STMT_SAFE,
+#endif
   /// An AttributedStmt record.
   STMT_ATTRIBUTED,
 
@@ -1648,6 +1675,10 @@ enum StmtCode {
   /// A ParenListExpr record.
   EXPR_PAREN_LIST,
 
+#if ENABLE_BSC
+  /// A SafeExpr record.
+  EXPR_SAFE,
+#endif
   /// A UnaryOperator record.
   EXPR_UNARY_OPERATOR,
 
@@ -2030,6 +2061,9 @@ enum StmtCode {
   EXPR_COAWAIT,
   EXPR_COYIELD,
   EXPR_DEPENDENT_COAWAIT,
+#if ENABLE_BSC
+  EXPR_BSC_AWAIT,
+#endif
 
   // FixedPointLiteral
   EXPR_FIXEDPOINT_LITERAL,

@@ -36,6 +36,14 @@ CreateModernObjCRewriter(const std::string &InFile,
                          DiagnosticsEngine &Diags, const LangOptions &LOpts,
                          bool SilenceRewriteMacroWarning, bool LineInfo);
 
+#if ENABLE_BSC
+// BSC rewriter: attempts to rewrite BSC constructs into pure C code.
+std::unique_ptr<ASTConsumer>
+CreateBSCRewriter(const std::string &InFile, std::unique_ptr<raw_ostream> OS,
+                  DiagnosticsEngine &Diags, const LangOptions &LOpts,
+                  Preprocessor &PP, bool InsertLine);
+#endif
+
 /// CreateHTMLPrinter - Create an AST consumer which rewrites source code to
 /// HTML with syntax highlighting suitable for viewing in a web-browser.
 std::unique_ptr<ASTConsumer> CreateHTMLPrinter(std::unique_ptr<raw_ostream> OS,

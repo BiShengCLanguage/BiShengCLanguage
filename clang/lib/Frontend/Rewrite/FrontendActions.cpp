@@ -178,6 +178,20 @@ RewriteObjCAction::CreateASTConsumer(CompilerInstance &CI, StringRef InFile) {
 
 #endif
 
+#if ENABLE_BSC
+std::unique_ptr<ASTConsumer>
+RewriteBSCAction::CreateASTConsumer(CompilerInstance &CI, StringRef InFile) {
+  if (std::unique_ptr<raw_ostream> OS =
+          CI.createDefaultOutputFile(false, InFile, "c")) {
+    bool InsertLine = CI.getFrontendOpts().InsertLineDirectives;
+    return CreateBSCRewriter(std::string(InFile), std::move(OS),
+                             CI.getDiagnostics(), CI.getLangOpts(),
+                             CI.getPreprocessor(), InsertLine);
+  }
+  return nullptr;
+}
+#endif
+
 //===----------------------------------------------------------------------===//
 // Preprocessor Actions
 //===----------------------------------------------------------------------===//

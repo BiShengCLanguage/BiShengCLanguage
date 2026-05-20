@@ -470,7 +470,12 @@ enum class TemplateSubstitutionKind : char {
       LocalInstantiationScope *oldScope = SemaRef.CurrentInstantiationScope;
 
       LocalInstantiationScope *newScope =
-        new LocalInstantiationScope(SemaRef, CombineWithOuterScope);
+          new LocalInstantiationScope(SemaRef, CombineWithOuterScope
+#if ENABLE_BSC
+                                      ,
+                                      SafeZoneSpec
+#endif
+          );
 
       newScope->Outer = nullptr;
       if (Outer)
@@ -510,7 +515,10 @@ enum class TemplateSubstitutionKind : char {
         Scope = Out;
       }
     }
-
+#if ENABLE_BSC
+    SafeZoneSpecifier getScopeSafeZoneSpecifier() const { return SafeZoneSpec; }
+    void setScopeSafeZoneSpecifier(SafeZoneSpecifier SZ) { SafeZoneSpec = SZ; }
+#endif
     /// Find the instantiation of the declaration D within the current
     /// instantiation scope.
     ///
@@ -712,6 +720,9 @@ enum class TemplateSubstitutionKind : char {
                              SmallVectorImpl<ParmVarDecl *> &Params);
     bool InitFunctionInstantiation(FunctionDecl *New, FunctionDecl *Tmpl);
     bool InitMethodInstantiation(CXXMethodDecl *New, CXXMethodDecl *Tmpl);
+    #if ENABLE_BSC
+    bool InitMethodInstantiation(BSCMethodDecl *New, BSCMethodDecl *Tmpl);
+    #endif
 
     bool SubstDefaultedFunction(FunctionDecl *New, FunctionDecl *Tmpl);
 

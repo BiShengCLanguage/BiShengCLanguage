@@ -17,6 +17,9 @@
 #include "clang/AST/ASTLambda.h"
 #include "clang/AST/ASTMutationListener.h"
 #include "clang/AST/Attr.h"
+#if ENABLE_BSC
+#include "clang/AST/BSC/DeclBSC.h"
+#endif
 #include "clang/AST/CanonicalType.h"
 #include "clang/AST/DeclBase.h"
 #include "clang/AST/DeclCXX.h"
@@ -924,11 +927,11 @@ LinkageComputer::getLVForClassMember(const NamedDecl *D,
   // a template template argument that way. If we do, we need to
   // consider its linkage.
   if (!(isa<CXXMethodDecl>(D) ||
-        isa<VarDecl>(D) ||
-        isa<FieldDecl>(D) ||
-        isa<IndirectFieldDecl>(D) ||
-        isa<TagDecl>(D) ||
-        isa<TemplateDecl>(D)))
+#if ENABLE_BSC
+        isa<BSCMethodDecl>(D) ||
+#endif
+        isa<VarDecl>(D) || isa<FieldDecl>(D) || isa<IndirectFieldDecl>(D) ||
+        isa<TagDecl>(D) || isa<TemplateDecl>(D)))
     return LinkageInfo::none();
 
   LinkageInfo LV;
@@ -1239,8 +1242,18 @@ getExplicitVisibilityAux(const NamedDecl *ND,
 
   // If this is a member class of a specialization of a class template
   // and the corresponding decl has explicit visibility, use that.
-  if (const auto *RD = dyn_cast<CXXRecordDecl>(ND)) {
+  if (
+#if ENABLE_BSC
+      const auto *RD = dyn_cast<RecordDecl>(ND)
+#else
+      const auto *RD = dyn_cast<CXXRecordDecl>(ND)
+#endif
+  ) {
+#if ENABLE_BSC
+    RecordDecl *InstantiatedFrom = RD->getInstantiatedFromMemberClass();
+#else
     CXXRecordDecl *InstantiatedFrom = RD->getInstantiatedFromMemberClass();
+#endif
     if (InstantiatedFrom)
       return getVisibilityOf(InstantiatedFrom, kind);
   }
@@ -1785,6 +1798,13 @@ void NamedDecl::printNestedNameSpecifier(raw_ostream &OS,
         OS << "(anonymous " << RD->getKindName() << ')';
       else
         OS << *RD;
+#if ENABLE_BSC
+    } else if (const auto *ID = dyn_cast<TraitDecl>(DC)) {
+      if (!ID->getIdentifier())
+        OS << "(anonymous " << ID->getKindName() << ')';
+      else
+        OS << *ID;
+#endif
     } else if (const auto *FD = dyn_cast<FunctionDecl>(DC)) {
       const FunctionProtoType *FT = nullptr;
       if (FD->hasWrittenPrototype())
@@ -2230,7 +2250,12 @@ static bool isDeclExternC(const T &D) {
   // language linkage or no language linkage.
   const DeclContext *DC = D.getDeclContext();
   if (DC->isRecord()) {
+#if ENABLE_BSC
+    assert(D.getASTContext().getLangOpts().CPlusPlus ||
+           D.getASTContext().getLangOpts().BSC);
+#else
     assert(D.getASTContext().getLangOpts().CPlusPlus);
+#endif
     return false;
   }
 
@@ -3570,6 +3595,11 @@ bool FunctionDecl::isGlobal() const {
   if (const auto *Method = dyn_cast<CXXMethodDecl>(this))
     return Method->isStatic();
 
+#if ENABLE_BSC
+  if (const auto *Method = dyn_cast<BSCMethodDecl>(this))
+    return Method->isStatic();
+#endif
+
   if (getCanonicalDecl()->getStorageClass() == SC_Static)
     return false;
 
@@ -3776,8 +3806,23 @@ void FunctionDecl::setParams(ASTContext &C,
 /// getMinRequiredArguments - Returns the minimum number of arguments
 /// needed to call this function. This may be fewer than the number of
 /// function parameters, if some of the parameters have default
-/// arguments (in C++) or are parameter packs (C++11).
-unsigned FunctionDecl::getMinRequiredArguments() const {
+/// arguments (in C++) or are parameter packs (C++11) or contain "this"
+/// parameter (in BSC).
+unsigned FunctionDecl::getMinRequiredArguments(
+#if ENABLE_BSC
+    bool HasBSCScopeSpec
+#endif
+) const {
+#if ENABLE_BSC
+  if (getASTContext().getLangOpts().BSC && !HasBSCScopeSpec) {
+    int num = getNumParams();
+    if (num > 0 && parameters()[0] && parameters()[0]->IsThisParam) {
+      num--;
+    }
+    return num;
+  }
+#endif
+
   if (!getASTContext().getLangOpts().CPlusPlus)
     return getNumParams();
 
@@ -4063,6 +4108,11 @@ bool FunctionDecl::isInlineDefinitionExternallyVisible() const {
 OverloadedOperatorKind FunctionDecl::getOverloadedOperator() const {
   if (getDeclName().getNameKind() == DeclarationName::CXXOperatorName)
     return getDeclName().getCXXOverloadedOperator();
+#if ENABLE_BSC
+  if (const auto *TA = getAttr<OperatorAttr>()) {
+    return (OverloadedOperatorKind)TA->getOperatorKind();
+  }
+#endif
   return OO_None;
 }
 

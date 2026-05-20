@@ -80,7 +80,11 @@ enum IMAKind {
 
   /// All possible referrents are instance members of an unrelated
   /// class.
-  IMA_Error_Unrelated
+  IMA_Error_Unrelated,
+#if ENABLE_BSC
+  /// The reference may be an implicit owned struct instance member access.
+  IMA_Error_Owned_Struct
+#endif
 };
 
 /// The given lookup names class member(s) and is not being used for
@@ -126,7 +130,18 @@ static IMAKind ClassifyImplicitMemberAccess(Sema &SemaRef,
     if (D->isCXXInstanceMember()) {
       isField |= isa<FieldDecl>(D) || isa<MSPropertyDecl>(D) ||
                  isa<IndirectFieldDecl>(D);
-
+#if ENABLE_BSC
+      if (RecordDecl *R = cast<RecordDecl>(D->getDeclContext())) {
+        if (R->isOwnedDecl())
+          return IMA_Error_Owned_Struct;
+      }
+      // Ensure that the DeclContext is a CXXRecordDecl before casting.
+      // This is a general type safety check to prevent potential crashes.
+      DeclContext *DC = D->getDeclContext();
+      if (!isa<CXXRecordDecl>(DC)) {
+        continue;
+      }
+#endif
       CXXRecordDecl *R = cast<CXXRecordDecl>(D->getDeclContext());
       Classes.insert(R->getCanonicalDecl());
     } else
@@ -729,6 +744,68 @@ ExprResult Sema::BuildMemberReferenceExpr(
                                   false, ExtraArgs);
 }
 
+#if ENABLE_BSC
+static bool LookupMemberExprInEnum(Sema &SemaRef, LookupResult &R,
+                                   Expr *BaseExpr, const EnumType *ETy,
+                                   SourceLocation OpLoc, bool IsArrow,
+                                   CXXScopeSpec &SS, TypoExpr *&TE) {
+  SourceRange BaseRange = BaseExpr ? BaseExpr->getSourceRange() : SourceRange();
+  EnumDecl *EDecl = ETy->getDecl();
+
+  DeclContext *DC = EDecl;
+
+  // The enum definition is complete, now look up the member.
+  SemaRef.LookupQualifiedName(R, DC, SS);
+
+  if (!R.empty())
+    return false;
+
+  DeclarationName Typo = R.getLookupName();
+  SourceLocation TypoLoc = R.getNameLoc();
+
+  struct QueryState {
+    Sema &SemaRef;
+    DeclarationNameInfo NameInfo;
+    Sema::LookupNameKind LookupKind;
+    Sema::RedeclarationKind Redecl;
+  };
+  QueryState Q = {R.getSema(), R.getLookupNameInfo(), R.getLookupKind(),
+                  R.redeclarationKind()};
+  EnumMemberExprValidatorCCC CCC(ETy);
+  TE = SemaRef.CorrectTypoDelayed(
+      R.getLookupNameInfo(), R.getLookupKind(), nullptr, &SS, CCC,
+      [=, &SemaRef](const TypoCorrection &TC) {
+        if (TC) {
+          assert(!TC.isKeyword() &&
+                 "Got a keyword as a correction for a member!");
+          bool DroppedSpecifier =
+              TC.WillReplaceSpecifier() &&
+              Typo.getAsString() == TC.getAsString(SemaRef.getLangOpts());
+          SemaRef.diagnoseTypo(TC, SemaRef.PDiag(diag::err_no_member_suggest)
+                                       << Typo << DC << DroppedSpecifier
+                                       << SS.getRange());
+        } else {
+          SemaRef.Diag(TypoLoc, diag::err_no_member) << Typo << DC << BaseRange;
+        }
+      },
+      [=](Sema &SemaRef, TypoExpr *TE, TypoCorrection TC) mutable {
+        LookupResult R(Q.SemaRef, Q.NameInfo, Q.LookupKind, Q.Redecl);
+        R.clear(); // Ensure there's no decls lingering in the shared state.
+        R.suppressDiagnostics();
+        R.setLookupName(TC.getCorrection());
+        for (NamedDecl *ND : TC)
+          R.addDecl(ND);
+        R.resolveKind();
+        return SemaRef.BuildMemberReferenceExpr(
+            BaseExpr, BaseExpr->getType(), OpLoc, IsArrow, SS, SourceLocation(),
+            nullptr, R, nullptr, nullptr);
+      },
+      Sema::CTK_ErrorRecovery, DC);
+
+  return false;
+}
+#endif
+
 ExprResult
 Sema::BuildAnonymousStructUnionMemberReference(const CXXScopeSpec &SS,
                                                SourceLocation loc,
@@ -1105,6 +1182,45 @@ Sema::BuildMemberReferenceExpr(Expr *BaseExpr, QualType BaseExprType,
                            MemberFn, FoundDecl, /*HadMultipleCandidates=*/false,
                            MemberNameInfo, type, valueKind, OK_Ordinary);
   }
+
+  #if ENABLE_BSC
+  if (BSCMethodDecl *MemberFn = dyn_cast<BSCMethodDecl>(MemberDecl)) {
+    ExprValueKind valueKind;
+    QualType type;
+    valueKind = VK_LValue;
+    type = MemberFn->getType();
+    std::string BuiltinName = "";
+    QualType ET = MemberFn->getExtendedType();
+    DeclContext *DC = nullptr;
+    if (!ET.isNull()) {
+      if (const BuiltinType *BTy = ET->getAs<BuiltinType>())
+        BuiltinName = BTy->getNameAsCString(getPrintingPolicy());
+      else if(getASTContext().BSCDeclContextMap.find(ET.getCanonicalType().getTypePtr()) != 
+          getASTContext().BSCDeclContextMap.end()){
+          DC = getASTContext().BSCDeclContextMap[ET.getCanonicalType().getTypePtr()];
+      }
+      // If this first parameter is not "this",
+      // it can only be called through '::'.
+      if (!MemberFn->getHasThisParam()) {
+        if (DC) {
+          Diag(OpLoc, diag::err_no_instance_member)
+              << MemberName << DC << int(IsArrow)
+              << FixItHint::CreateReplacement(OpLoc, "::");
+        } else {
+          Diag(OpLoc, diag::err_no_instance_member)
+              << MemberName << "type '" + BuiltinName + "'" << int(IsArrow)
+              << FixItHint::CreateReplacement(OpLoc, "::");
+        }
+        Diag(MemberLoc, diag::note_no_this_parameter) << MemberName;
+      }
+    }
+
+    return BuildMemberExpr(BaseExpr, IsArrow, OpLoc, &SS, TemplateKWLoc,
+                           MemberFn, FoundDecl, /*HadMultipleCandidates=*/false,
+                           MemberNameInfo, type, valueKind, OK_Ordinary);
+  }
+  #endif
+
   assert(!isa<FunctionDecl>(MemberDecl) && "member function not C++ method?");
 
   if (EnumConstantDecl *Enum = dyn_cast<EnumConstantDecl>(MemberDecl)) {
@@ -1798,6 +1914,13 @@ Sema::BuildFieldReferenceExpr(Expr *BaseExpr, bool IsArrow,
 
     assert(!MemberQuals.hasAddressSpace());
 
+    #if ENABLE_BSC
+    // BSC ownership: unlike other quals, owned cannot inherit from base
+    // struct A owned a; a.b has not owned if b is not owned qualified
+    if (BaseQuals.hasOwned()) {
+      BaseQuals.removeOwned();
+    }
+    #endif
     Qualifiers Combined = BaseQuals + MemberQuals;
     if (Combined != MemberQuals)
       MemberType = Context.getQualifiedType(MemberType, Combined);

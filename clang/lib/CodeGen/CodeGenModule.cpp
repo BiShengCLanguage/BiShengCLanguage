@@ -2324,6 +2324,13 @@ CodeGenModule::getFunctionLinkage(GlobalDecl GD) {
 
   GVALinkage Linkage = getContext().GetGVALinkageForFunction(D);
 
+  #if ENABLE_BSC
+  if (const auto *MD = dyn_cast<BSCMethodDecl>(D)) {
+    if (MD->getDeclContext()->isRecord() && !MD->isOutOfLine()) {
+      return llvm::GlobalValue::LinkOnceODRLinkage;
+    }
+  }
+  #endif
   if (const auto *Dtor = dyn_cast<CXXDestructorDecl>(D))
     return getCXXABI().getCXXDestructorLinkage(Linkage, Dtor, GD.getDtorType());
 
@@ -7213,6 +7220,11 @@ void CodeGenModule::EmitTopLevelDecl(Decl *D) {
     AddDeferredUnusedCoverageMapping(D);
     break;
 
+  #if ENABLE_BSC
+  case Decl::ImplTrait:
+    // impl-trait decls, do not result in codegen.
+    break;
+  #endif
   case Decl::CXXDeductionGuide:
     // Function-like, but does not result in code emission.
     break;
@@ -7263,6 +7275,9 @@ void CodeGenModule::EmitTopLevelDecl(Decl *D) {
     // No code generation needed.
   case Decl::UsingShadow:
   case Decl::ClassTemplate:
+  #if ENABLE_BSC
+  case Decl::TraitTemplate:
+  #endif
   case Decl::VarTemplate:
   case Decl::Concept:
   case Decl::VarTemplatePartialSpecialization:
@@ -7472,12 +7487,23 @@ void CodeGenModule::EmitTopLevelDecl(Decl *D) {
           getContext().getTypedefType(cast<TypedefNameDecl>(D)));
     break;
 
-  case Decl::Record:
+  case Decl::Record: {
     if (CGDebugInfo *DI = getModuleDebugInfo())
       if (cast<RecordDecl>(D)->getDefinition())
         DI->EmitAndRetainType(getContext().getRecordType(cast<RecordDecl>(D)));
+#if ENABLE_BSC
+    RecordDecl *RD = cast<RecordDecl>(D);
+    for (auto *I : RD->decls()) {
+      if (isa<BSCMethodDecl>(I)) {
+        EmitTopLevelDecl(I);
+      } else if (isa<RecordDecl>(I)) {
+        if (dyn_cast<RecordDecl>(I)->isOwnedDecl())
+          EmitTopLevelDecl(I);
+      }
+    }
     break;
-
+  }
+#endif
   case Decl::Enum:
     if (CGDebugInfo *DI = getModuleDebugInfo())
       if (cast<EnumDecl>(D)->getDefinition())
@@ -7510,6 +7536,9 @@ void CodeGenModule::AddDeferredUnusedCoverageMapping(Decl *D) {
     return;
   switch (D->getKind()) {
   case Decl::CXXConversion:
+  #if ENABLE_BSC
+  case Decl::BSCMethod:
+  #endif
   case Decl::CXXMethod:
   case Decl::Function:
   case Decl::ObjCMethod:

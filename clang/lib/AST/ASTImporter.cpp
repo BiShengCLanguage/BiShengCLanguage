@@ -529,6 +529,9 @@ namespace clang {
     ExpectedDecl VisitRecordDecl(RecordDecl *D);
     ExpectedDecl VisitEnumConstantDecl(EnumConstantDecl *D);
     ExpectedDecl VisitFunctionDecl(FunctionDecl *D);
+#if ENABLE_BSC
+    ExpectedDecl VisitBSCMethodDecl(BSCMethodDecl *D);
+#endif
     ExpectedDecl VisitCXXMethodDecl(CXXMethodDecl *D);
     ExpectedDecl VisitCXXConstructorDecl(CXXConstructorDecl *D);
     ExpectedDecl VisitCXXDestructorDecl(CXXDestructorDecl *D);
@@ -1733,7 +1736,11 @@ ExpectedType ASTNodeImporter::VisitDeducedTemplateSpecializationType(
 
 ExpectedType ASTNodeImporter::VisitInjectedClassNameType(
     const InjectedClassNameType *T) {
+#if ENABLE_BSC
+  Expected<RecordDecl *> ToDeclOrErr = import(T->getDecl());
+#else
   Expected<CXXRecordDecl *> ToDeclOrErr = import(T->getDecl());
+#endif
   if (!ToDeclOrErr)
     return ToDeclOrErr.takeError();
 
@@ -1751,6 +1758,16 @@ ExpectedType ASTNodeImporter::VisitRecordType(const RecordType *T) {
 
   return Importer.getToContext().getTagDeclType(*ToDeclOrErr);
 }
+
+#if ENABLE_BSC
+ExpectedType ASTNodeImporter::VisitTraitType(const TraitType *T) {
+  Expected<TraitDecl *> ToDeclOrErr = import(T->getDecl());
+  if (!ToDeclOrErr)
+    return ToDeclOrErr.takeError();
+
+  return Importer.getToContext().getTagDeclType(*ToDeclOrErr);
+}
+#endif
 
 ExpectedType ASTNodeImporter::VisitEnumType(const EnumType *T) {
   Expected<EnumDecl *> ToDeclOrErr = import(T->getDecl());
@@ -3502,10 +3519,20 @@ ExpectedDecl ASTNodeImporter::VisitRecordDecl(RecordDecl *D) {
                    DCXX->getMemberSpecializationInfo()) {
         TemplateSpecializationKind SK =
             MemberInfo->getTemplateSpecializationKind();
+#if ENABLE_BSC
+        RecordDecl *FromInst = DCXX->getInstantiatedFromMemberClass();
+#else
         CXXRecordDecl *FromInst = DCXX->getInstantiatedFromMemberClass();
+#endif
 
-        if (Expected<CXXRecordDecl *> ToInstOrErr = import(FromInst))
-          D2CXX->setInstantiationOfMemberClass(*ToInstOrErr, SK);
+        if (
+#if ENABLE_BSC
+            Expected<RecordDecl *> ToInstOrErr = import(FromInst)
+#else
+            Expected<CXXRecordDecl *> ToInstOrErr = import(FromInst)
+#endif
+        )
+        D2CXX->setInstantiationOfMemberClass(*ToInstOrErr, SK);
         else
           return ToInstOrErr.takeError();
 
@@ -4227,7 +4254,12 @@ ExpectedDecl ASTNodeImporter::VisitFunctionDecl(FunctionDecl *D) {
             ToFunction, D, Importer.getToContext(), DC, ToInnerLocStart,
             NameInfo, T, TInfo, D->getStorageClass(), D->UsesFPIntrin(),
             D->isInlineSpecified(), D->hasWrittenPrototype(),
-            D->getConstexprKind(), TrailingRequiresClause))
+            D->getConstexprKind(), TrailingRequiresClause
+#if ENABLE_BSC
+            ,
+            D->isAsyncSpecified()
+#endif
+                ))
       return ToFunction;
   }
 
@@ -4357,6 +4389,12 @@ ExpectedDecl ASTNodeImporter::VisitFunctionDecl(FunctionDecl *D) {
 
   return ToFunction;
 }
+
+#if ENABLE_BSC
+ExpectedDecl ASTNodeImporter::VisitBSCMethodDecl(BSCMethodDecl *D) {
+  return VisitFunctionDecl(D);
+}
+#endif
 
 ExpectedDecl ASTNodeImporter::VisitCXXMethodDecl(CXXMethodDecl *D) {
   return VisitFunctionDecl(D);
@@ -7204,6 +7242,7 @@ ExpectedStmt ASTNodeImporter::VisitCompoundStmt(CompoundStmt *S) {
 
   FPOptionsOverride FPO =
       S->hasStoredFPFeatures() ? S->getStoredFPFeatures() : FPOptionsOverride();
+
   return CompoundStmt::Create(Importer.getToContext(), ToStmts, FPO,
                               *ToLBracLocOrErr, *ToRBracLocOrErr);
 }

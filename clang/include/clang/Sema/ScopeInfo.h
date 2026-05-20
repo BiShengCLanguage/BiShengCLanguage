@@ -227,6 +227,9 @@ public:
   /// function.
   SmallVector<CompoundScopeInfo, 4> CompoundScopes;
 
+#if ENABLE_BSC
+  SmallVector<InsCompoundSafeZoneInfo, 4> InsCompoundSafeZone;
+#endif
   /// The set of blocks that are introduced in this function.
   llvm::SmallPtrSet<const BlockDecl *, 1> Blocks;
 

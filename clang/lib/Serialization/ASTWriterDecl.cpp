@@ -12,6 +12,9 @@
 
 #include "ASTCommon.h"
 #include "clang/AST/Attr.h"
+#if ENABLE_BSC
+#include "clang/AST/BSC/DeclBSC.h"
+#endif
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/DeclVisitor.h"
@@ -87,12 +90,20 @@ namespace clang {
     void VisitUnresolvedUsingIfExistsDecl(UnresolvedUsingIfExistsDecl *D);
     void VisitTagDecl(TagDecl *D);
     void VisitEnumDecl(EnumDecl *D);
+    #if ENABLE_BSC
+    void VisitTraitDecl(TraitDecl *D);
+    void VisitImplTraitDecl(ImplTraitDecl *D);
+    #endif
     void VisitRecordDecl(RecordDecl *D);
     void VisitCXXRecordDecl(CXXRecordDecl *D);
     void VisitClassTemplateSpecializationDecl(
                                             ClassTemplateSpecializationDecl *D);
     void VisitClassTemplatePartialSpecializationDecl(
                                      ClassTemplatePartialSpecializationDecl *D);
+    #if ENABLE_BSC
+    void
+    VisitTraitTemplateSpecializationDecl(TraitTemplateSpecializationDecl *D);
+    #endif
     void VisitVarTemplateSpecializationDecl(VarTemplateSpecializationDecl *D);
     void VisitVarTemplatePartialSpecializationDecl(
         VarTemplatePartialSpecializationDecl *D);
@@ -103,6 +114,9 @@ namespace clang {
     void VisitDeclaratorDecl(DeclaratorDecl *D);
     void VisitFunctionDecl(FunctionDecl *D);
     void VisitCXXDeductionGuideDecl(CXXDeductionGuideDecl *D);
+    #if ENABLE_BSC
+    void VisitBSCMethodDecl(BSCMethodDecl *D);
+    #endif
     void VisitCXXMethodDecl(CXXMethodDecl *D);
     void VisitCXXConstructorDecl(CXXConstructorDecl *D);
     void VisitCXXDestructorDecl(CXXDestructorDecl *D);
@@ -126,6 +140,9 @@ namespace clang {
     void VisitRequiresExprBodyDecl(RequiresExprBodyDecl *D);
     void VisitRedeclarableTemplateDecl(RedeclarableTemplateDecl *D);
     void VisitClassTemplateDecl(ClassTemplateDecl *D);
+    #if ENABLE_BSC
+    void VisitTraitTemplateDecl(TraitTemplateDecl *D);
+    #endif
     void VisitVarTemplateDecl(VarTemplateDecl *D);
     void VisitFunctionTemplateDecl(FunctionTemplateDecl *D);
     void VisitTemplateTemplateParmDecl(TemplateTemplateParmDecl *D);
@@ -1706,6 +1723,7 @@ void ASTDeclWriter::VisitCXXRecordDecl(CXXRecordDecl *D) {
   } else {
     Record.push_back(CXXRecNotTemplate);
   }
+  #endif
 
   Record.push_back(D->isThisDeclarationADefinition());
   if (D->isThisDeclarationADefinition())
@@ -1724,6 +1742,24 @@ void ASTDeclWriter::VisitCXXRecordDecl(CXXRecordDecl *D) {
 
   Code = serialization::DECL_CXX_RECORD;
 }
+
+#if ENABLE_BSC
+void ASTDeclWriter::VisitBSCMethodDecl(BSCMethodDecl *D) {
+  VisitFunctionDecl(D);
+  Record.AddTypeRef(D->getExtendedType());
+  Record.push_back(D->getHasThisParam());
+
+  if (D->getDeclContext() == D->getLexicalDeclContext() &&
+      D->getFirstDecl() == D->getMostRecentDecl() && !D->isInvalidDecl() &&
+      !D->hasAttrs() && !D->isTopLevelDeclInObjCContainer() &&
+      D->getDeclName().getNameKind() == DeclarationName::Identifier &&
+      !D->hasExtInfo() && !D->hasInheritedPrototype() &&
+      D->hasWrittenPrototype())
+    AbbrevToUse = Writer.getDeclBSCMethodAbbrev();
+
+  Code = serialization::DECL_BSC_METHOD;
+}
+#endif
 
 void ASTDeclWriter::VisitCXXMethodDecl(CXXMethodDecl *D) {
   VisitFunctionDecl(D);
@@ -1993,6 +2029,45 @@ void ASTDeclWriter::VisitClassTemplatePartialSpecializationDecl(
 
   Code = serialization::DECL_CLASS_TEMPLATE_PARTIAL_SPECIALIZATION;
 }
+
+#if ENABLE_BSC
+void ASTDeclWriter::VisitTraitTemplateDecl(TraitTemplateDecl *D) {
+  VisitRedeclarableTemplateDecl(D);
+
+  if (D->isFirstDecl())
+    AddTemplateSpecializations(D);
+  Code = serialization::DECL_TRAIT_TEMPLATE;
+}
+
+void ASTDeclWriter::VisitTraitTemplateSpecializationDecl(
+    TraitTemplateSpecializationDecl *D) {
+  RegisterTemplateSpecialization(D->getSpecializedTemplate(), D);
+
+  VisitTraitDecl(D);
+
+  TraitTemplateDecl *TTD = D->getSpecializedTemplate();
+  Record.AddDeclRef(TTD);
+
+  Record.AddTemplateArgumentList(&D->getTemplateArgs());
+  Record.AddSourceLocation(D->getPointOfInstantiation());
+  Record.push_back(D->getSpecializationKind());
+  Record.push_back(D->isCanonicalDecl());
+
+  if (D->isCanonicalDecl()) {
+    // When reading, we'll add it to the folding set of the following template.
+    Record.AddDeclRef(D->getSpecializedTemplate()->getCanonicalDecl());
+  }
+
+  // Explicit info.
+  Record.AddTypeSourceInfo(D->getTypeAsWritten());
+  if (D->getTypeAsWritten()) {
+    Record.AddSourceLocation(D->getExternLoc());
+    Record.AddSourceLocation(D->getTemplateKeywordLoc());
+  }
+
+  Code = serialization::DECL_TRAIT_TEMPLATE_SPECIALIZATION;
+}
+#endif
 
 void ASTDeclWriter::VisitVarTemplateDecl(VarTemplateDecl *D) {
   VisitRedeclarableTemplateDecl(D);

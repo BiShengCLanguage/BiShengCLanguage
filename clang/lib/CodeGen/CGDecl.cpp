@@ -56,6 +56,9 @@ void CodeGenFunction::EmitDecl(const Decl &D, bool EvaluateConditionDecl) {
   case Decl::ExternCContext:
   case Decl::Namespace:
   case Decl::UnresolvedUsingTypename:
+  #if ENABLE_BSC
+  case Decl::TraitTemplateSpecialization: // trait X<int>; [bishengc]
+  #endif
   case Decl::ClassTemplateSpecialization:
   case Decl::ClassTemplatePartialSpecialization:
   case Decl::VarTemplateSpecialization:
@@ -65,6 +68,9 @@ void CodeGenFunction::EmitDecl(const Decl &D, bool EvaluateConditionDecl) {
   case Decl::NonTypeTemplateParm:
   case Decl::CXXDeductionGuide:
   case Decl::CXXMethod:
+  #if ENABLE_BSC
+  case Decl::BSCMethod:
+  #endif
   case Decl::CXXConstructor:
   case Decl::CXXDestructor:
   case Decl::CXXConversion:
@@ -75,6 +81,9 @@ void CodeGenFunction::EmitDecl(const Decl &D, bool EvaluateConditionDecl) {
   case Decl::ObjCAtDefsField:
   case Decl::ParmVar:
   case Decl::ImplicitParam:
+  #if ENABLE_BSC
+  case Decl::TraitTemplate: // trait X<T> {}; [bishengc]
+  #endif
   case Decl::ClassTemplate:
   case Decl::VarTemplate:
   case Decl::FunctionTemplate:
@@ -219,6 +228,11 @@ void CodeGenFunction::EmitVarDecl(const VarDecl &D) {
 
     return EmitStaticVarDecl(D, Linkage);
   }
+
+  #if ENABLE_BSC
+  if (getLangOpts().BSC && D.getType()->hasTraitType())
+    return;
+  #endif
 
   if (D.getType().getAddressSpace() == LangAS::opencl_local)
     return CGM.getOpenCLRuntime().EmitWorkGroupLocalVarDecl(*this, D);

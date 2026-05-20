@@ -18,6 +18,9 @@
 #include "clang/AST/ASTUnresolvedSet.h"
 #include "clang/AST/AbstractTypeWriter.h"
 #include "clang/AST/Attr.h"
+#if ENABLE_BSC
+#include "clang/AST/BSC/DeclBSC.h"
+#endif
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclBase.h"
 #include "clang/AST/DeclCXX.h"
@@ -575,6 +578,12 @@ void TypeLocWriter::VisitEnumTypeLoc(EnumTypeLoc TL) {
   addSourceLocation(TL.getNameLoc());
 }
 
+#if ENABLE_BSC
+void TypeLocWriter::VisitTraitTypeLoc(TraitTypeLoc TL) {
+  Record.AddSourceLocation(TL.getNameLoc());
+}
+#endif
+
 void TypeLocWriter::VisitAttributedTypeLoc(AttributedTypeLoc TL) {
   Record.AddAttr(TL.getAttr());
 }
@@ -638,6 +647,12 @@ void TypeLocWriter::VisitElaboratedTypeLoc(ElaboratedTypeLoc TL) {
 void TypeLocWriter::VisitInjectedClassNameTypeLoc(InjectedClassNameTypeLoc TL) {
   addSourceLocation(TL.getNameLoc());
 }
+
+#if ENABLE_BSC
+void TypeLocWriter::VisitInjectedTraitNameTypeLoc(InjectedTraitNameTypeLoc TL) {
+  addSourceLocation(TL.getNameLoc());
+}
+#endif
 
 void TypeLocWriter::VisitDependentNameTypeLoc(DependentNameTypeLoc TL) {
   addSourceLocation(TL.getElaboratedKeywordLoc());
@@ -1037,6 +1052,9 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(TYPE_SUBST_TEMPLATE_TYPE_PARM);
   RECORD(TYPE_UNRESOLVED_USING);
   RECORD(TYPE_INJECTED_CLASS_NAME);
+#if ENABLE_BSC
+  RECORD(TYPE_INJECTED_TRAIT_NAME);
+#endif
   RECORD(TYPE_OBJC_OBJECT);
   RECORD(TYPE_TEMPLATE_TYPE_PARM);
   RECORD(TYPE_TEMPLATE_SPECIALIZATION);
@@ -7714,6 +7732,20 @@ void ASTWriter::AddedCXXTemplateSpecialization(
 
   DeclsToEmitEvenIfUnreferenced.push_back(D);
 }
+
+#if ENABLE_BSC
+void ASTWriter::AddedCXXTemplateSpecialization(
+    const TraitTemplateDecl *TD, const TraitTemplateSpecializationDecl *D) {
+  assert(!WritingAST && "Already writing the AST!");
+
+  if (!TD->getFirstDecl()->isFromASTFile())
+    return;
+  if (Chain && Chain->isProcessingUpdateRecords())
+    return;
+
+  DeclsToEmitEvenIfUnreferenced.push_back(D);
+}
+#endif
 
 void ASTWriter::AddedCXXTemplateSpecialization(
     const VarTemplateDecl *TD, const VarTemplateSpecializationDecl *D) {

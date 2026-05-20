@@ -622,6 +622,13 @@ ExprResult InitListChecker::PerformEmptyInit(SourceLocation Loc,
   //   ...
   bool EmptyInitList = SemaRef.getLangOpts().CPlusPlus11 &&
       Entity.getType()->getBaseElementTypeUnsafe()->isRecordType();
+#if ENABLE_BSC
+  if (SemaRef.getLangOpts().BSC) {
+    auto* BaseTy = Entity.getType()->getBaseElementTypeUnsafe();
+    EmptyInitList =
+        BaseTy->isBSCTemplateRecordType() || BaseTy->isOwnedStructureType();
+  }
+#endif
   if (EmptyInitList) {
     // C++1y / DR1070:
     //   shall be initialized [...] from an empty initializer list.
@@ -1506,6 +1513,12 @@ void InitListChecker::CheckSubElementType(const InitializedEntity &Entity,
                                           unsigned &StructuredIndex,
                                           bool DirectlyDesignated) {
   Expr *expr = IList->getInit(Index);
+#if ENABLE_BSC
+  // Assign values to variables of TraitPointer type in struct, such as:
+  // "struct S<T> { trait F* a; };"
+  // "struct S<int> s = { &x };"
+  SemaRef.ActOnDesugarTraitExprInStruct(IList, expr, ElemType, Index, nullptr);
+#endif
 
   if (ElemType->isReferenceType())
     return CheckReferenceType(Entity, IList, ElemType, Index,
@@ -2769,6 +2782,15 @@ InitListChecker::CheckDesignatedInitializer(const InitializedEntity &Entity,
                                             unsigned &StructuredIndex,
                                             bool FinishSubobjectInit,
                                             bool TopLevelObject) {
+
+#if ENABLE_BSC
+  // Assign values to variables of TraitPointer type in struct, such as:
+  // "struct S<int> s = { .future = &x }"
+  // or "struct S<int> s = { .future = (trait F<int>*)&x }"
+  SemaRef.ActOnDesugarTraitExprInStruct(IList, DIE->getInit(),
+                                        CurrentObjectType, Index, &DIE);
+#endif
+
   if (DesigIdx == DIE->size()) {
     // C++20 designated initialization can result in direct-list-initialization
     // of the designated subobject. This is the only way that we can end up
@@ -5016,6 +5038,27 @@ static void TryListInitialization(Sema &S,
     }
   }
 
+#if ENABLE_BSC
+  if (S.getLangOpts().BSC && (DestType->isOwnedStructureType() ||
+                              DestType->isOwnedTemplateSpecializationType())) {
+    // Check explicit constructor for owned struct has private field.
+    RecordDecl *RD = DestType->getAsRecordDecl();
+    FunctionDecl *FD = nullptr;
+    if (S.getCurFunctionDecl())
+      FD = S.getCurFunctionDecl()->getFirstDecl();
+    bool IsInitedInMemberFunc = false;
+    if (FD && isa<RecordDecl>(FD->getLexicalDeclContext())) {
+      IsInitedInMemberFunc =
+          RD == dyn_cast<RecordDecl>(FD->getLexicalDeclContext());
+    }
+    for (const auto *field : RD->fields()) {
+      if (field->getAccess() == AS_private && !IsInitedInMemberFunc) {
+        Sequence.SetFailed(InitializationSequence::FK_NeedExplicitConstructor);
+        return;
+      }
+    }
+  }
+#endif
   // C++11 [dcl.init.list]p3:
   //   - If T is an aggregate, aggregate initialization is performed.
   if ((DestType->isRecordType() && !DestType->isAggregateType()) ||
@@ -9165,7 +9208,12 @@ bool InitializationSequence::Diagnose(Sema &S,
     S.Diag(Kind.getLocation(), diag::err_init_list_bad_dest_type)
       << (DestType->isRecordType()) << DestType << Args[0]->getSourceRange();
     break;
-
+#if ENABLE_BSC
+  case FK_NeedExplicitConstructor:
+    S.Diag(Kind.getLocation(), diag::err_need_explicit_constructor_owned_struct)
+        << DestType;
+    break;
+#endif
   case FK_ListConstructorOverloadFailed:
   case FK_ConstructorOverloadFailed: {
     SourceRange ArgsRange;

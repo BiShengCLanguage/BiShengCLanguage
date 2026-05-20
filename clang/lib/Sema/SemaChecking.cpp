@@ -2432,6 +2432,42 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
     }
     break;
   }
+  case Builtin::BI__builtin_va_end:
+#if ENABLE_BSC
+    // va_end is forbidden in safe zones
+    if (getLangOpts().BSC && IsInSafeZone()) {
+      return ExprError(Diag(TheCall->getBeginLoc(), diag::err_unsafe_action)
+                       << "va_end");
+    }
+#endif
+    break;
+
+#if ENABLE_BSC
+  case Builtin::BI__move_to_raw:
+    if (checkBSCRawTransferBuiltinCommon(*this, TheCall, "__move_to_raw")
+        || checkMoveToRawArgumentShape(*this, TheCall, false))
+      return ExprError();
+    handleBSCRawTransferBuiltin(*this, TheCall, BuiltinID);
+    break;
+  case Builtin::BI__move_array_to_raw:
+    if (checkBSCRawTransferBuiltinCommon(*this, TheCall, "__move_array_to_raw")
+        || checkMoveToRawArgumentShape(*this, TheCall, true))
+      return ExprError();
+    handleBSCRawTransferBuiltin(*this, TheCall, BuiltinID);
+    break;
+  case Builtin::BI__take_from_raw:
+    if (checkBSCRawTransferBuiltinCommon(*this, TheCall, "__take_from_raw")
+        || checkTakeFromRawArgumentShape(*this, TheCall, false))
+      return ExprError();
+    handleBSCRawTransferBuiltin(*this, TheCall, BuiltinID);
+    break;
+  case Builtin::BI__take_array_from_raw:
+    if (checkBSCRawTransferBuiltinCommon(*this, TheCall, "__take_array_from_raw")
+        || checkTakeFromRawArgumentShape(*this, TheCall, true))
+      return ExprError();
+    handleBSCRawTransferBuiltin(*this, TheCall, BuiltinID);
+    break;
+#endif
 
   // The acquire, release, and no fence variants are ARM and AArch64 only.
   case Builtin::BI_interlockedbittestandset_acq:
@@ -3330,6 +3366,12 @@ static bool CheckNonNullExpr(Sema &S, const Expr *Expr) {
 static void CheckNonNullArgument(Sema &S,
                                  const Expr *ArgExpr,
                                  SourceLocation CallSiteLoc) {
+#if ENABLE_BSC
+  // Suppress Clang's warning;
+  // BSC's CFG-based check produces errors when applicable.
+  if (S.getLangOpts().BSC)
+    return;
+#endif
   if (CheckNonNullExpr(S, ArgExpr))
     S.DiagRuntimeBehavior(CallSiteLoc, ArgExpr,
                           S.PDiag(diag::warn_null_arg)

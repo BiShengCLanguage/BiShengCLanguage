@@ -2496,6 +2496,9 @@ static bool CheckConstexprFunctionBody(Sema &SemaRef, const FunctionDecl *Dcl,
         for (unsigned I = 0; I < ReturnStmts.size() - 1; ++I)
           SemaRef.Diag(ReturnStmts[I],
                        diag::note_constexpr_body_previous_return);
+        #if ENABLE_BSC
+        }
+        #endif
         break;
 
       case Sema::CheckConstexprKind::CheckValid:
@@ -11198,8 +11201,12 @@ QualType Sema::CheckDestructorDeclarator(Declarator &D, QualType R,
     D.setInvalidType();
   }
 
+#if ENABLE_BSC
+  if (!getLangOpts().BSC && FTIHasNonVoidParameters(FTI)) {
+#else
   // Make sure we don't have any parameters.
   if (FTIHasNonVoidParameters(FTI)) {
+#endif
     Diag(D.getIdentifierLoc(), diag::err_destructor_with_params);
 
     // Delete the parameters.

@@ -892,13 +892,22 @@ TSTToUnaryTransformType(DeclSpec::TST SwitchTST) {
 /// to be converted, along with other associated processing state.
 /// \returns The type described by the declaration specifiers.  This function
 /// never returns null.
-static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
+static QualType ConvertDeclSpecToType(TypeProcessingState &state
+#if ENABLE_BSC
+                                      ,
+                                      DeclSpec &PDS
+#endif
+) {
   // FIXME: Should move the logic from DeclSpec::Finish to here for validity
   // checking.
 
   Sema &S = state.getSema();
   Declarator &declarator = state.getDeclarator();
+#if ENABLE_BSC
+  DeclSpec &DS = PDS;
+#else
   DeclSpec &DS = declarator.getMutableDeclSpec();
+#endif
   SourceLocation DeclLoc = declarator.getIdentifierLoc();
   if (DeclLoc.isInvalid())
     DeclLoc = DS.getBeginLoc();
@@ -953,6 +962,11 @@ static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
            "Unknown TSS value");
     Result = Context.Char32Ty;
     break;
+#if ENABLE_BSC
+  case DeclSpec::TST_This:
+    Result = Context.ThisTy;
+    break;
+#endif
   case DeclSpec::TST_unspecified:
     // If this is a missing declspec in a block literal return context, then it
     // is inferred from the return statements inside the block.
@@ -1192,6 +1206,9 @@ static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
     break;
   case DeclSpec::TST_class:
   case DeclSpec::TST_enum:
+#if ENABLE_BSC
+  case DeclSpec::TST_trait:
+#endif
   case DeclSpec::TST_union:
   case DeclSpec::TST_struct:
   case DeclSpec::TST_interface: {
@@ -1563,6 +1580,65 @@ static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
   return Result;
 }
 
+#if ENABLE_BSC
+QualType Sema::ConvertBSCScopeSpecToType(Declarator &D, SourceLocation Loc,
+                                         bool AddToContextMap,
+                                         BSCScopeSpec &BSS, DeclSpec &DS) {
+  TypeProcessingState state(*this, D);
+  QualType T = ConvertDeclSpecToType(state, DS);
+  NamedDecl *Def = nullptr;
+  if (!AddToContextMap && T.getTypePtr()->getAs<TemplateSpecializationType>())
+    return T;
+  const Type *BasedType = T.getCanonicalType().getTypePtr();
+  // Extended type of a BSC member function cannot be an instantiated type.
+  if (AddToContextMap)
+    if (auto *RT = BasedType->getAs<RecordType>())
+      if (isa<ClassTemplateSpecializationDecl>(RT->getDecl())) {
+        Diag(Loc, diag::err_extended_type_not_instantiated_type);
+        return T;
+      }
+  if (T->isIncompleteType(&Def)) {
+    BoundTypeDiagnoser<> Diagnoser(diag::err_typecheck_decl_incomplete_type);
+    Diagnoser.diagnose(*this, Loc, T);
+  } else {
+    BSS.setExtendedType(T);
+    // build declcontext map
+    AddToBSCDeclContextMap(BasedType);
+  }
+  return T;
+}
+
+void Sema::AddToBSCDeclContextMap(const Type *BasedType) {
+  if (getASTContext().BSCDeclContextMap.find(BasedType) !=
+      getASTContext().BSCDeclContextMap.end())
+    return;
+
+  if (const RecordType *RTy = dyn_cast<const RecordType>(
+          BasedType)) { // struct type or union type
+    getASTContext().BSCDeclContextMap[BasedType] = RTy->getDecl();
+  } else if (const EnumType *ETy =
+                  dyn_cast<const EnumType>(BasedType)) { // enum type
+    getASTContext().BSCDeclContextMap[BasedType] = ETy->getDecl();
+  } else if (const BuiltinType *BTy =
+                  dyn_cast<const BuiltinType>(BasedType)) { // builtin type
+    std::string Prefix = "__";
+    std::string BuiltinTypeName =
+        Prefix + BTy->getNameAsCString(getPrintingPolicy());
+    auto TmpRecord =
+        getASTContext().buildImplicitRecord(StringRef(BuiltinTypeName));
+    TmpRecord->startDefinition();
+    TmpRecord->completeDefinition();
+    getASTContext().BSCDeclContextMap[BasedType] = TmpRecord;
+  } else if (const TemplateSpecializationType *TemplateTy =
+                  dyn_cast<const TemplateSpecializationType>(BasedType)) {
+    auto DC = dyn_cast<DeclContext>(TemplateTy->getTemplateName()
+                                        .getAsTemplateDecl()
+                                        ->getTemplatedDecl());
+    getASTContext().BSCDeclContextMap[BasedType] = DC;
+  }
+}
+#endif
+
 static std::string getPrintableNameForEntity(DeclarationName Entity) {
   if (Entity)
     return Entity.getAsString();
@@ -1588,6 +1664,49 @@ QualType Sema::BuildQualifiedType(QualType T, SourceLocation Loc,
     Qs.removeConst();
     Qs.removeVolatile();
   }
+
+#if ENABLE_BSC
+  if (getLangOpts().BSC) {
+    Qualifiers TQs = T.getQualifiers();
+    TQs.addQualifiers(Qs);
+    if (TQs.hasOwned() && TQs.hasBorrow()) {
+      Diag(Loc, diag::err_owned_and_borrow_conflict);
+    }
+    if (Qs.hasArrayElem() && !T->isPointerType() && !T->isDependentType()) {
+      Diag(DS ? DS->getArrayElemSpecLoc() : Loc,
+           diag::err_owned_qualifier_non_pointer)
+          << "_ArrayElem" << T;
+      Qs.removeArrayElem();
+    } else if (Qs.hasArrayElem() && !T->isDependentType() &&
+               !TQs.hasOwned() && !TQs.hasBorrow()) {
+      Diag(DS ? DS->getArrayElemSpecLoc() : Loc,
+           diag::err_arrayelem_requires_safe_pointer);
+      Qs.removeArrayElem();
+    }
+    // Check _Borrow qualifier should only be applied to pointer types.
+    if (Qs.hasBorrow() && !T->isPointerType() && !T->isDependentType()) {
+      Diag(DS ? DS->getBorrowSpecLoc() : Loc,
+           diag::err_typecheck_invalid_borrow_not_pointer)
+          << T;
+      Qs.removeBorrow();
+    }
+    // Check _Owned/_Borrow qualifier cannot be applied to function pointer types.
+    if (T->isFunctionPointerType()) {
+      if (Qs.hasOwned()) {
+        Diag(DS ? DS->getOwnedSpecLoc() : Loc,
+             diag::err_owned_qualifier_non_pointer)
+            << "_Owned" << T;
+        Qs.removeOwned();
+      }
+      if (Qs.hasBorrow()) {
+        Diag(DS ? DS->getBorrowSpecLoc() : Loc,
+             diag::err_owned_qualifier_non_pointer)
+            << "_Borrow" << T;
+        Qs.removeBorrow();
+      }
+    }
+  }
+#endif
 
   // Enforce C99 6.7.3p2: "Types other than pointer types derived from
   // object or incomplete types shall not be restrict-qualified."
@@ -1628,7 +1747,13 @@ QualType Sema::BuildQualifiedType(QualType T, SourceLocation Loc,
     }
   }
 
-  return Context.getQualifiedType(T, Qs);
+  QualType Result = Context.getQualifiedType(T, Qs);
+#if ENABLE_BSC
+  if (getLangOpts().BSC && !T.isBorrowQualified() && Result.isBorrowQualified()) {
+    CheckNestedBorrowType(Loc, Result);
+  }
+#endif
+  return Result;
 }
 
 QualType Sema::BuildQualifiedType(QualType T, SourceLocation Loc,
@@ -1670,7 +1795,15 @@ QualType Sema::BuildQualifiedType(QualType T, SourceLocation Loc,
     return BuildQualifiedType(T, Loc, Split.Quals);
   }
 
+#if ENABLE_BSC
+  // Qualifiers::fromCVR[U]Mask will trigger assertion failure if we did not
+  // strip DeclSpec::TQ_arrayelem from CVR/CVRAU before the call
+  Qualifiers Q = Qualifiers::fromCVRMask(CVR & ~DeclSpec::TQ_arrayelem);
+  if (CVRAU & DeclSpec::TQ_arrayelem)
+    Q.addArrayElem();
+#else
   Qualifiers Q = Qualifiers::fromCVRMask(CVR);
+#endif
   Q.setUnaligned(CVRAU & DeclSpec::TQ_unaligned);
   return BuildQualifiedType(T, Loc, Q, DS);
 }
@@ -2027,6 +2160,19 @@ static ExprResult checkArraySize(Sema &S, Expr *&ArraySize,
 
   ExprResult R =
       S.VerifyIntegerConstantExpression(ArraySize, &SizeVal, Diagnoser);
+#if ENABLE_BSC
+  // For BSC, if strict ICE check fails due to overflow, fallback to loose C-style evaluation to salvage it as a constant.
+  if (S.getLangOpts().BSC && Diagnoser.IsVLA){
+    Expr::EvalResult LooseResult;
+    // Try loose C-style evaluation even if ICE check failed.
+    if (ArraySize->EvaluateAsInt(LooseResult, S.Context, Expr::SE_AllowSideEffects)) {
+      // Capture the overflowed value into SizeVal to trigger standard C-style negative-size diagnostics later.
+      SizeVal = LooseResult.Val.getInt(); 
+      Diagnoser.IsVLA = false;           
+      return ExprResult(ArraySize);      
+    }
+  }
+#endif
   if (Diagnoser.IsVLA)
     return ExprResult();
   return R;
@@ -3137,7 +3283,11 @@ static QualType GetDeclSpecTypeForDeclarator(TypeProcessingState &state,
   case UnqualifiedIdKind::IK_Identifier:
   case UnqualifiedIdKind::IK_LiteralOperatorId:
   case UnqualifiedIdKind::IK_TemplateId:
+#if ENABLE_BSC
+    T = ConvertDeclSpecToType(state, D.getMutableDeclSpec());
+#else
     T = ConvertDeclSpecToType(state);
+#endif
 
     if (!D.isInvalidType() && D.getDeclSpec().isTypeSpecOwned()) {
       OwnedTagDecl = cast<TagDecl>(D.getDeclSpec().getRepAsDecl());
@@ -4757,6 +4907,12 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
         D.setInvalidType(true);
       }
 
+#if ENABLE_BSC
+      // BSC rules: ele of array cannot be qualified by owned or owned-like
+      if (LangOpts.BSC)
+        S.CheckOwnedOrIndirectOwnedType(D.getIdentifierLoc(), T, "array");
+#endif
+
       // C99 6.7.5.2p1: The optional type qualifiers and the keyword static
       // shall appear only in a declaration of a function parameter with an
       // array type, ...
@@ -4800,6 +4956,20 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
       break;
     }
     case DeclaratorChunk::Function: {
+#if ENABLE_BSC
+      if (LangOpts.BSC) {
+        if (TraitDecl *TD = S.TryDesugarTrait(T)) {
+          if (!TD->getTrait()) {
+            D.setInvalidType(true);
+          }
+          T = S.DesugarTraitToStructTrait(TD, T, D.getBeginLoc());
+          // The trait pointer type has been desugar, so we need to remove it.
+          // And no need to obtain the source code information for trait pointer
+          // type.
+          D.DropTypeObject(chunkIndex + 1);
+        }
+      }
+#endif
       // If the function declarator has a prototype (i.e. it is not () and
       // does not have a K&R-style identifier list), then the arguments are part
       // of the type, otherwise the argument list is ().
@@ -5165,13 +5335,28 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
         EPI.Variadic = FTI.isVariadic;
         EPI.EllipsisLoc = FTI.getEllipsisLoc();
         EPI.HasTrailingReturn = FTI.hasTrailingReturnType();
+#if ENABLE_BSC
+        // _Atomic is DeclSpec-only; _ArrayElem is not part of addCVRUQualifiers.
+        if (FTI.MethodQualifiers) {
+          unsigned MethodTQ = FTI.MethodQualifiers->getTypeQualifiers();
+          unsigned tq = MethodTQ & ~DeclSpec::TQ_atomic;
+          Qualifiers MQ = Qualifiers::fromCVRUMask(tq & ~DeclSpec::TQ_arrayelem);
+          if (tq & DeclSpec::TQ_arrayelem)
+            MQ.addArrayElem();
+          EPI.TypeQuals = MQ;
+        }
+#else
         EPI.TypeQuals.addCVRUQualifiers(
             FTI.MethodQualifiers ? FTI.MethodQualifiers->getTypeQualifiers()
                                  : 0);
+#endif
         EPI.RefQualifier = !FTI.hasRefQualifier()? RQ_None
                     : FTI.RefQualifierIsLValueRef? RQ_LValue
                     : RQ_RValue;
 
+#if ENABLE_BSC
+        EPI.SafeZoneSpec = D.getDeclSpec().getSafeZoneSpecifier();
+#endif
         // Otherwise, we have a function with a parameter list that is
         // potentially variadic.
         SmallVector<QualType, 16> ParamTys;
@@ -5278,6 +5463,13 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
             HasAnyInterestingExtParameterInfos = true;
           }
 
+#if ENABLE_BSC
+          if (Param->hasAttr<EnsureInitAttr>()) {
+            ExtParameterInfos[i] = ExtParameterInfos[i].withIsEnsureInit(true);
+            HasAnyInterestingExtParameterInfos = true;
+          }
+#endif
+
           ParamTys.push_back(ParamTy);
         }
 
@@ -5348,6 +5540,12 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
                                         : ASIdx);
           EPI.TypeQuals.addAddressSpace(AS);
         }
+
+#if ENABLE_BSC
+        if (S.getLangOpts().BSC) {
+          S.CheckBorrowFunctionType(T, ParamTys, DeclType.Loc);
+        }
+#endif
         T = Context.getFunctionType(T, ParamTys, EPI);
       }
       break;
@@ -9208,7 +9406,11 @@ bool Sema::hasAcceptableDefinition(NamedDecl *D, NamedDecl **Suggested,
     // We're in the middle of defining it; this definition should be treated
     // as visible.
     return true;
+#if ENABLE_BSC
+  } else if (auto *RD = dyn_cast<RecordDecl>(D)) {
+#else
   } else if (auto *RD = dyn_cast<CXXRecordDecl>(D)) {
+#endif
     if (auto *Pattern = RD->getTemplateInstantiationPattern())
       RD = Pattern;
     D = RD->getDefinition();
@@ -9434,7 +9636,17 @@ bool Sema::RequireCompleteTypeImpl(SourceLocation Loc, QualType T,
   // If we have a class template specialization or a class member of a
   // class template specialization, or an array with known size of such,
   // try to instantiate it.
+#if ENABLE_BSC
+  RecordDecl *RD = nullptr;
+  if (getLangOpts().BSC) {
+    RD = dyn_cast_or_null<RecordDecl>(Tag);
+  } else {
+    RD = dyn_cast_or_null<CXXRecordDecl>(Tag);
+  }
+  if (RD) {
+#else
   if (auto *RD = dyn_cast_or_null<CXXRecordDecl>(Tag)) {
+#endif
     bool Instantiated = false;
     bool Diagnosed = false;
     if (RD->isDependentContext()) {
@@ -9452,18 +9664,34 @@ bool Sema::RequireCompleteTypeImpl(SourceLocation Loc, QualType T,
         Instantiated = true;
       }
     } else {
+#if ENABLE_BSC
+      RecordDecl *Pattern =
+          (static_cast<RecordDecl *>(RD))->getInstantiatedFromMemberClass();
+#else
       CXXRecordDecl *Pattern = RD->getInstantiatedFromMemberClass();
+#endif
       if (!RD->isBeingDefined() && Pattern) {
+#if ENABLE_BSC
+        MemberSpecializationInfo *MSI =
+            (static_cast<CXXRecordDecl *>(RD))->getMemberSpecializationInfo();
+#else
         MemberSpecializationInfo *MSI = RD->getMemberSpecializationInfo();
+#endif
         assert(MSI && "Missing member specialization information?");
         // This record was instantiated from a class within a template.
         if (MSI->getTemplateSpecializationKind() !=
             TSK_ExplicitSpecialization) {
           runWithSufficientStackSpace(Loc, [&] {
-            Diagnosed = InstantiateClass(Loc, RD, Pattern,
-                                         getTemplateInstantiationArgs(RD),
-                                         TSK_ImplicitInstantiation,
-                                         /*Complain=*/Diagnoser);
+            Diagnosed = InstantiateClass(
+                Loc,
+#if ENABLE_BSC
+                (static_cast<CXXRecordDecl *>(RD)),
+#else
+                RD,
+#endif
+                Pattern,
+                getTemplateInstantiationArgs(RD), TSK_ImplicitInstantiation,
+                /*Complain=*/Diagnoser);
           });
           Instantiated = true;
         }

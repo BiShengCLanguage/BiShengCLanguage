@@ -1,0 +1,128 @@
+#ifndef BISHENG_C_SAFETY_RC_H
+#define BISHENG_C_SAFETY_RC_H
+
+#include "option.hbs"
+#include <bsc_type_traits.hbs>
+struct RcData<T> {
+    T data;
+    unsigned strong_count;
+    unsigned weak_count;
+};
+
+_Owned struct Rc<T> {
+_Public:
+    RcData<T> * ptr;
+
+    ~Rc(Rc<T> this) {
+        if (this.ptr) {
+            this.ptr->strong_count--;
+            if (this.ptr->strong_count == 0) {
+                _BSC_UNUSED T temp = this.ptr->data;  // BSC cannot call destructor explicitly, so make a copy of `data` to call destructor.
+                if (this.ptr->weak_count == 0)
+                    free((void*)this.ptr);
+            }
+        }
+    }
+};
+
+_Safe Rc<T> Rc<T>::new(T data) {
+    _Unsafe _Static_assert(is_move_semantic<T>() == false || is_owned_struct<T>() == true,
+                    "Can only instantiate Rc with _Owned struct or copyable type, "
+				   	"because BSC doesn't know how to free memory for other types. "
+					"Fix: You can wrap T with an _Owned struct.");
+    _Unsafe {
+        struct RcData<T> * RcDataPtr = (struct RcData<T> *)malloc(sizeof(struct RcData<T>));
+        RcDataPtr->data = data;
+        RcDataPtr->strong_count = 1;
+        RcDataPtr->weak_count = 0;
+        Rc<T> rc = { .ptr = RcDataPtr };
+        return rc;
+    }
+}
+
+_Safe Rc<T> Rc<T>::clone(const This * _Borrow this) {
+    _Unsafe {
+        Rc<T> rc = { .ptr = this->ptr };
+        rc.ptr->strong_count++;
+        return rc;
+    }
+}
+
+_Safe unsigned Rc<T>::strong_ref_count(const This * _Borrow this) {
+    _Unsafe {
+        return this->ptr->strong_count;
+    }
+}
+
+_Safe unsigned Rc<T>::weak_ref_count(const This * _Borrow this) {
+    _Unsafe {
+        return this->ptr->weak_count;
+    }
+}
+
+_Safe const T * _Borrow Rc<T>::deref(const This * _Borrow this) {
+    _Unsafe {
+        return &_Const this->ptr->data;
+    }
+}
+
+_Owned struct Weak<T> {
+_Public:
+    RcData<T> * ptr;
+
+    ~Weak(Weak<T> this) {
+        if (this.ptr) {
+            this.ptr->weak_count--;
+            if (this.ptr->strong_count == 0 && this.ptr->weak_count == 0)
+                free((void*)this.ptr);
+        }
+    }
+};
+
+// Create a Weak ptr from a Rc.
+_Safe Weak<T> Weak<T>::new(const Rc<T> * _Borrow rc) {
+    _Unsafe {
+        Weak<T> weak = { .ptr = rc->ptr };
+        weak.ptr->weak_count++;
+        return weak;
+    }
+}
+
+// Clone a Weak ptr. 
+_Safe Weak<T> Weak<T>::clone(const This * _Borrow this) {
+    _Unsafe {
+        Weak<T> weak = { .ptr = this->ptr };
+        weak.ptr->weak_count++;
+        return weak;
+    }
+}
+
+_Safe unsigned Weak<T>::strong_ref_count(const This * _Borrow this) {
+    _Unsafe {
+        return this->ptr->strong_count;
+    }
+}
+
+_Safe unsigned Weak<T>::weak_ref_count(const This * _Borrow this) {
+    _Unsafe {
+        if (this->ptr->strong_count > 0)
+            return this->ptr->weak_count;
+        return 0;
+    }
+}
+
+_Safe Option<Rc<T>> Weak<T>::upgrade(const This * _Borrow this) {
+    // If `strong_count == 0`, this Weak cannot upgrade to a Rc, return None.
+    if (this->strong_ref_count() == 0) {
+        Option<Rc<T>> option_rc_none = Option<Rc<T> >::None();
+        return option_rc_none;
+    } else {
+        _Unsafe {
+            Rc<T> rc = { .ptr = this->ptr };
+            rc.ptr->strong_count++;
+            Option<Rc<T>> option_rc_some = Option<Rc<T> >::Some(rc);
+            return option_rc_some;
+        }
+    }
+}
+#endif

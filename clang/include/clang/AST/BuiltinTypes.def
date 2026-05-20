@@ -57,6 +57,11 @@
 // void
 BUILTIN_TYPE(Void, VoidTy)
 
+#if ENABLE_BSC
+// This
+BUILTIN_TYPE(This, ThisTy)
+#endif
+
 //===- Unsigned Types -----------------------------------------------------===//
 
 // 'bool' in C++, '_Bool' in C99

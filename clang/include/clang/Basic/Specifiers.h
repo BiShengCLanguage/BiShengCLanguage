@@ -429,6 +429,21 @@ namespace clang {
     }
     llvm_unreachable("Unknown AccessSpecifier");
   }
+
+#if ENABLE_BSC
+  enum SafeZoneSpecifier {
+    SZ_None = 0,
+    SZ_Safe = 1,
+    SZ_Unsafe = 2,
+  };
+
+  enum SafeZoneSource {
+    SZS_Inherit = 0,
+    SZS_Function = 1,
+    SZS_Compound = 2,
+    SZS_SafeStmt = 3,
+  };
+#endif
 } // end namespace clang
 
 #endif // LLVM_CLANG_BASIC_SPECIFIERS_H

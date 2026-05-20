@@ -1291,6 +1291,9 @@ static bool IsStructurallyEquivalent(StructuralEquivalenceContext &Context,
 
   case Type::Record:
   case Type::Enum:
+  #if ENABLE_BSC
+  case Type::Trait:
+  #endif
     if (!IsStructurallyEquivalent(Context, cast<TagType>(T1)->getDecl(),
                                   cast<TagType>(T2)->getDecl()))
       return false;
@@ -1379,6 +1382,18 @@ static bool IsStructurallyEquivalent(StructuralEquivalenceContext &Context,
       return false;
     break;
   }
+
+  #if ENABLE_BSC
+  case Type::InjectedTraitName: {
+    const auto *Inj1 = cast<InjectedTraitNameType>(T1);
+    const auto *Inj2 = cast<InjectedTraitNameType>(T2);
+    if (!IsStructurallyEquivalent(Context,
+                                  Inj1->getInjectedSpecializationType(),
+                                  Inj2->getInjectedSpecializationType()))
+      return false;
+    break;
+  }
+  #endif
 
   case Type::DependentName: {
     const auto *Typename1 = cast<DependentNameType>(T1);

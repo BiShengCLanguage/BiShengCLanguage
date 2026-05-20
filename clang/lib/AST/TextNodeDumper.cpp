@@ -925,6 +925,11 @@ void TextNodeDumper::dumpBareType(QualType T, bool Desugar) {
 void TextNodeDumper::dumpType(QualType T) {
   OS << ' ';
   dumpBareType(T);
+#if ENABLE_BSC
+  if (!T.isNull() && T->checkFunctionProtoType(SZ_Safe)) {
+    OS << " _Safe";
+  }
+#endif
 }
 
 void TextNodeDumper::dumpBareDeclRef(const Decl *D) {
@@ -2191,6 +2196,13 @@ void TextNodeDumper::VisitInjectedClassNameType(
   dumpDeclRef(T->getDecl());
 }
 
+#if ENABLE_BSC
+void TextNodeDumper::VisitInjectedTraitNameType(
+    const InjectedTraitNameType *T) {
+  dumpDeclRef(T->getDecl());
+}
+#endif
+
 void TextNodeDumper::VisitObjCInterfaceType(const ObjCInterfaceType *T) {
   dumpDeclRef(T->getDecl());
 }
@@ -2267,6 +2279,10 @@ void TextNodeDumper::VisitFunctionDecl(const FunctionDecl *D) {
     OS << ' ' << VarDecl::getStorageClassSpecifierString(SC);
   if (D->isInlineSpecified())
     OS << " inline";
+  #if ENABLE_BSC
+  if (D->isAsyncSpecified())
+    OS << " async";
+  #endif
   if (D->isVirtualAsWritten())
     OS << " virtual";
   if (D->isModulePrivate())
@@ -2435,6 +2451,13 @@ void TextNodeDumper::VisitVarDecl(const VarDecl *D) {
     }
   }
 }
+
+#if ENABLE_BSC
+void TextNodeDumper::VisitImplTraitDecl(const ImplTraitDecl *D) {
+  dumpName(D);
+  dumpType(D->getType());
+}
+#endif
 
 void TextNodeDumper::VisitBindingDecl(const BindingDecl *D) {
   dumpName(D);
@@ -2728,6 +2751,12 @@ void TextNodeDumper::VisitCXXRecordDecl(const CXXRecordDecl *D) {
 void TextNodeDumper::VisitFunctionTemplateDecl(const FunctionTemplateDecl *D) {
   dumpName(D);
 }
+
+#if ENABLE_BSC
+void TextNodeDumper::VisitTraitTemplateDecl(const TraitTemplateDecl *D) {
+  dumpName(D);
+}
+#endif
 
 void TextNodeDumper::VisitClassTemplateDecl(const ClassTemplateDecl *D) {
   dumpName(D);
@@ -3171,3 +3200,23 @@ void TextNodeDumper::VisitConvertVectorExpr(const ConvertVectorExpr *S) {
   if (S->hasStoredFPFeatures())
     printFPOptions(S->getStoredFPFeatures());
 }
+
+#if ENABLE_BSC
+void TextNodeDumper::VisitSafeStmt(const SafeStmt *SS) {
+  SafeZoneSpecifier SafeZoneSpec = SS->getSafeZoneSpecifier();
+  if (SafeZoneSpec == SZ_Safe) {
+    OS << " _Safe";
+  } else if (SafeZoneSpec == SZ_Unsafe) {
+    OS << " _Unsafe";
+  }
+}
+
+void TextNodeDumper::VisitSafeExpr(const SafeExpr *SE) {
+  SafeZoneSpecifier SafeZoneSpec = SE->getSafeZoneSpecifier();
+  if (SafeZoneSpec == SZ_Safe) {
+    OS << " _Safe";
+  } else if (SafeZoneSpec == SZ_Unsafe) {
+    OS << " _Unsafe";
+  }
+}
+#endif

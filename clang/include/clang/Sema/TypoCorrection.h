@@ -58,25 +58,49 @@ public:
 
   TypoCorrection(const DeclarationName &Name, NamedDecl *NameDecl,
                  NestedNameSpecifier *NNS = nullptr, unsigned CharDistance = 0,
-                 unsigned QualifierDistance = 0)
+                 unsigned QualifierDistance = 0
+                 #if ENABLE_BSC
+                 , Type *ET = nullptr
+                 #endif
+                 )
       : CorrectionName(Name), CorrectionNameSpec(NNS),
-        CharDistance(CharDistance), QualifierDistance(QualifierDistance) {
+        CharDistance(CharDistance), QualifierDistance(QualifierDistance)
+        #if ENABLE_BSC
+        , ExtendedType(ET)
+        #endif
+        {
     if (NameDecl)
       CorrectionDecls.push_back(NameDecl);
   }
 
   TypoCorrection(NamedDecl *Name, NestedNameSpecifier *NNS = nullptr,
-                 unsigned CharDistance = 0)
+                 unsigned CharDistance = 0
+                 #if ENABLE_BSC
+                 , Type *ET = nullptr
+                 #endif
+                 )
       : CorrectionName(Name->getDeclName()), CorrectionNameSpec(NNS),
-        CharDistance(CharDistance) {
+        CharDistance(CharDistance)
+        #if ENABLE_BSC
+        , ExtendedType(ET)
+        #endif
+        {
     if (Name)
       CorrectionDecls.push_back(Name);
   }
 
   TypoCorrection(DeclarationName Name, NestedNameSpecifier *NNS = nullptr,
-                 unsigned CharDistance = 0)
+                 unsigned CharDistance = 0
+                 #if ENABLE_BSC
+                 , Type *ET = nullptr
+                 #endif
+                 )
       : CorrectionName(Name), CorrectionNameSpec(NNS),
-        CharDistance(CharDistance) {}
+        CharDistance(CharDistance)
+        #if ENABLE_BSC
+        , ExtendedType(ET)
+        #endif
+        {}
 
   TypoCorrection() = default;
 
@@ -96,6 +120,13 @@ public:
     CorrectionNameSpec = NNS;
     ForceSpecifierReplacement = (NNS != nullptr);
   }
+
+  #if ENABLE_BSC
+  /// Gets the QualType needed to use the typo correction for BSC
+  Type *getExtendedType() const { return ExtendedType; }
+
+  void setExtendedType(Type *ET) { ExtendedType = ET; }
+  #endif
 
   void WillReplaceSpecifier(bool ForceReplacement) {
     ForceSpecifierReplacement = ForceReplacement;
@@ -268,6 +299,9 @@ private:
   SmallVector<NamedDecl *, 1> CorrectionDecls;
   unsigned CharDistance = 0;
   unsigned QualifierDistance = 0;
+  #if ENABLE_BSC
+  Type *ExtendedType = nullptr;
+  #endif
   unsigned CallbackDistance = 0;
   SourceRange CorrectionRange;
   bool ForceSpecifierReplacement = false;

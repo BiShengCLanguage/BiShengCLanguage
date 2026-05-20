@@ -576,6 +576,13 @@ public:
 
   bool alwaysAdd(const Stmt *stmt);
 
+#if ENABLE_BSC
+  // Only used by BSC, report error when the CFG is not structured.
+  DiagnosticsEngine& getDiagnostic() {
+    return Context->getDiagnostics();
+  }
+#endif
+
 private:
   // Visitors to walk an AST and construct the CFG.
   CFGBlock *VisitInitListExpr(InitListExpr *ILE, AddStmtChoice asc);
@@ -1670,6 +1677,16 @@ std::unique_ptr<CFG> CFGBuilder::buildCFG(const Decl *D, Stmt *Statement) {
     if (const CXXDestructorDecl *DD = dyn_cast_or_null<CXXDestructorDecl>(D))
       addImplicitDtorsForDestructor(DD);
 
+#if ENABLE_BSC
+  if (BuildOpts.BSCBorrowCk) {
+    if (const FunctionDecl *FD = dyn_cast<FunctionDecl>(D)) {
+      for (ParmVarDecl *PVD : FD->parameters()) {
+        addLocalScopeForVarDecl(PVD);
+      }
+    }
+  }
+#endif
+
   // Visit the statements and create the CFG.
   CFGBlock *B = addStmt(Statement);
 
@@ -2288,6 +2305,14 @@ CFGBlock *CFGBuilder::Visit(Stmt * S, AddStmtChoice asc,
     default:
       return VisitStmt(S, asc);
 
+#if ENABLE_BSC
+    case Stmt::SafeStmtClass:
+      return Visit(cast<SafeStmt>(S)->getSubStmt(), asc, ExternallyDestructed);
+
+    case Stmt::SafeExprClass:
+      return Visit(cast<SafeExpr>(S)->getSubExpr(), asc, ExternallyDestructed);
+#endif
+
     case Stmt::ImplicitValueInitExprClass:
       if (BuildOpts.OmitImplicitValueInitializers)
         return Block;
@@ -2715,7 +2740,12 @@ CFGBlock *CFGBuilder::VisitBinaryOperator(BinaryOperator *B,
 
   if (B->getOpcode() == BO_Comma) { // ,
     autoCreateBlock();
+#if ENABLE_BSC
+    if (!BuildOpts.BSCBorrowCk)
+      appendStmt(Block, B);
+#else
     appendStmt(Block, B);
+#endif
     addStmt(B->getRHS());
     return addStmt(B->getLHS());
   }
@@ -3135,7 +3165,11 @@ CFGBlock *CFGBuilder::VisitDeclSubExpr(DeclStmt *DS) {
   // statement-expression.
   CFGBlock *LastBlock = Block;
 
+#if ENABLE_BSC
+  if (Init && !BuildOpts.BSCBorrowCk) {
+#else
   if (Init) {
+#endif
     if (HasTemporaries) {
       // For expression with temporaries go directly to subexpression to omit
       // generating destructors for the second time.
@@ -3345,8 +3379,15 @@ CFGBlock *CFGBuilder::VisitReturnStmt(Stmt *S) {
 
   // Visit children
   if (ReturnStmt *RS = dyn_cast<ReturnStmt>(S)) {
+#if ENABLE_BSC
+    if (!BuildOpts.BSCBorrowCk) {
+      if (Expr *O = RS->getRetValue())
+        return Visit(O, AddStmtChoice::AlwaysAdd, /*ExternallyDestructed=*/true);
+    }
+#else
     if (Expr *O = RS->getRetValue())
       return Visit(O, AddStmtChoice::AlwaysAdd, /*ExternallyDestructed=*/true);
+#endif
     return Block;
   }
 
@@ -4431,7 +4472,11 @@ CFGBlock *CFGBuilder::VisitUnaryExprOrTypeTraitExpr(UnaryExprOrTypeTraitExpr *E,
 /// VisitStmtExpr - Utility method to handle (nested) statement
 ///  expressions (a GCC extension).
 CFGBlock *CFGBuilder::VisitStmtExpr(StmtExpr *SE, AddStmtChoice asc) {
+#if ENABLE_BSC
+  if (!BuildOpts.BSCBorrowCk && asc.alwaysAdd(*this, SE)) {
+#else
   if (asc.alwaysAdd(*this, SE)) {
+#endif
     autoCreateBlock();
     appendStmt(Block, SE);
   }
@@ -5012,6 +5057,12 @@ CFGBlock *CFGBuilder::VisitCXXTemporaryObjectExpr(CXXTemporaryObjectExpr *E,
 
 CFGBlock *CFGBuilder::VisitImplicitCastExpr(ImplicitCastExpr *E,
                                             AddStmtChoice asc) {
+#if ENABLE_BSC
+  if (BuildOpts.BSCBorrowCk) {
+    if (!asc.alwaysAdd(*this, E))
+      return Block;
+  }
+#endif
   if (asc.alwaysAdd(*this, E)) {
     autoCreateBlock();
     appendStmt(Block, E);

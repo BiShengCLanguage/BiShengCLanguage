@@ -84,6 +84,11 @@ namespace {
     void VisitLinkageSpecDecl(LinkageSpecDecl *D);
     void VisitTemplateDecl(const TemplateDecl *D);
     void VisitFunctionTemplateDecl(FunctionTemplateDecl *D);
+#if ENABLE_BSC
+    void VisitTraitTemplateDecl(TraitTemplateDecl *D);
+    void
+    VisitTraitTemplateSpecializationDecl(TraitTemplateSpecializationDecl *D);
+#endif
     void VisitClassTemplateDecl(ClassTemplateDecl *D);
     void VisitClassTemplateSpecializationDecl(
                                             ClassTemplateSpecializationDecl *D);
@@ -455,7 +460,17 @@ void DeclPrinter::VisitDeclContext(DeclContext *DC, bool Indent) {
   SmallVector<Decl*, 2> Decls;
   for (DeclContext::decl_iterator D = DC->decls_begin(), DEnd = DC->decls_end();
        D != DEnd; ++D) {
-
+#if ENABLE_BSC
+    if (auto *RD = dyn_cast<RecordDecl>(DC)) {
+      if (RD->isOwnedDecl()) {
+        if (auto VD = dyn_cast<VarDecl>(*D)) {
+          if (VD->getStorageClass() == SC_Static) {
+            continue;
+          }
+        }
+      }
+    }
+#endif
     // Don't print ObjCIvarDecls, as they are printed when visiting the
     // containing ObjCInterfaceDecl.
     if (isa<ObjCIvarDecl>(*D))
@@ -467,11 +482,22 @@ void DeclPrinter::VisitDeclContext(DeclContext *DC, bool Indent) {
 
     // Don't print implicit specializations, as they are printed when visiting
     // corresponding templates.
-    if (auto FD = dyn_cast<FunctionDecl>(*D))
+    if (auto FD = dyn_cast<FunctionDecl>(*D)) {
       if (FD->getTemplateSpecializationKind() == TSK_ImplicitInstantiation &&
           !isa<ClassTemplateSpecializationDecl>(DC))
         continue;
-
+#if ENABLE_BSC
+      // Skip member functions for BSC.
+      if (Context.getLangOpts().BSC && isa<RecordDecl>(FD->getParent()))
+        continue;
+#endif
+    }
+#if ENABLE_BSC
+    if (auto FD = dyn_cast<FunctionTemplateDecl>(*D))
+      // Skip generic member functions for BSC.
+      if (Context.getLangOpts().BSC && isa<RecordDecl>(FD->getDeclContext()))
+        continue;
+#endif
     // The next bits of code handle stuff like "struct {int x;} a,b"; we're
     // forced to merge the declarations because there's no other way to
     // refer to the struct in question.  When that struct is named instead, we
@@ -506,11 +532,17 @@ void DeclPrinter::VisitDeclContext(DeclContext *DC, bool Indent) {
     }
 
     if (isa<AccessSpecDecl>(*D)) {
-      Indentation -= Policy.Indentation;
-      this->Indent();
-      Print(D->getAccess());
-      Out << ":\n";
-      Indentation += Policy.Indentation;
+#if ENABLE_BSC
+      if (!Policy.RewriteBSC) {
+#endif
+        Indentation -= Policy.Indentation;
+        this->Indent();
+        Print(D->getAccess());
+        Out << ":\n";
+        Indentation += Policy.Indentation;
+#if ENABLE_BSC
+      }
+#endif
       continue;
     }
 
@@ -584,12 +616,51 @@ void DeclPrinter::VisitTypedefDecl(TypedefDecl *D) {
     if (D->isModulePrivate())
       Out << "__module_private__ ";
   }
+#if ENABLE_BSC
+  if (Policy.RewriteBSC) {
+    prettyPrintAttributes(D, true);
+  }
+#endif
   QualType Ty = D->getTypeSourceInfo()->getType();
+#if ENABLE_BSC
+  // Handling anonymous struct/union/enum defined through typedef for rewriting
+  if (Policy.RewriteBSC) {
+    if (D->getUnderlyingType()->getAs<TypedefType>()) {
+      // Just skip, do nothing
+    } else if (const RecordType *RT = D->getUnderlyingType()->getAs<RecordType>()) {
+      RecordDecl *RD = RT->getDecl();
+      if (!RD->getIdentifier()) {
+        if (RD->isStruct())
+          Out << "struct _TD_";
+        else if (RD->isUnion())
+          Out << "union _TD_";
+      }
+    } else if (const EnumType *ET = D->getUnderlyingType()->getAs<EnumType>()) {
+      EnumDecl *ED = ET->getDecl();
+      if (!ED->getIdentifier()) {
+        Out << "enum _TD_";
+      }
+    }
+  }
+#endif
   Ty.print(Out, Policy, D->getName(), Indentation);
-  prettyPrintAttributes(D);
+#if ENABLE_BSC
+  if (!Policy.RewriteBSC)
+#endif
+    prettyPrintAttributes(D);
 }
 
 void DeclPrinter::VisitTypeAliasDecl(TypeAliasDecl *D) {
+#if ENABLE_BSC
+  if (Policy.RewriteBSC && Context.getLangOpts().BSC) {
+    Out << "typedef ";
+    prettyPrintAttributes(D, true);
+    QualType Ty = D->getTypeSourceInfo()->getType();
+    Out << Ty.getAsString(Policy);
+    Out << " " << *D;
+    return;
+  }
+#endif
   Out << "using " << *D;
   prettyPrintAttributes(D);
   Out << " = " << D->getTypeSourceInfo()->getType().getAsString(Policy);
@@ -610,6 +681,13 @@ void DeclPrinter::VisitEnumDecl(EnumDecl *D) {
 
   if (D->getDeclName())
     Out << ' ' << D->getDeclName();
+#if ENABLE_BSC
+  // Handling anonymous enum defined through typedef for rewriting
+  else if (Context.getLangOpts().BSC) {
+    if (TypedefNameDecl *TND = D->getTypedefNameForAnonDecl())
+      Out << ' ' << "_TD_" << TND->getName();
+  }
+#endif
 
   if (D->isFixed())
     Out << " : " << D->getIntegerType().stream(Policy);
@@ -624,12 +702,30 @@ void DeclPrinter::VisitEnumDecl(EnumDecl *D) {
 void DeclPrinter::VisitRecordDecl(RecordDecl *D) {
   if (!Policy.SuppressSpecifiers && D->isModulePrivate())
     Out << "__module_private__ ";
-  Out << D->getKindName();
+#if ENABLE_BSC
+  if (Policy.RewriteBSC && D->isOwnedDecl()) {
+    Out << "struct";
+  } else {
+#endif
+    Out << D->getKindName();
+#if ENABLE_BSC
+  }
+#endif
 
   prettyPrintAttributes(D);
 
   if (D->getIdentifier())
     Out << ' ' << *D;
+#if ENABLE_BSC
+  // Handling anonymous struct/union defined through typedef for rewriting
+  else if (Policy.RewriteBSC) {
+    if (TypedefNameDecl *TND = D->getTypedefNameForAnonDecl())
+      Out << ' ' << "_TD_" << TND->getName();
+    else if (!D->isAnonymousStructOrUnion()) {
+      Out << ' ' << "__unnamed_" << D->getID();
+    }
+  }
+#endif
 
   if (D->isCompleteDefinition()) {
     Out << " {\n";
@@ -726,7 +822,21 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
         NS->print(OS, Policy);
       }
     }
-    D->getNameInfo().printName(OS, Policy);
+#if ENABLE_BSC
+    if (!Policy.RewriteBSC) {
+#endif
+      D->getNameInfo().printName(OS, Policy);
+#if ENABLE_BSC
+    } else {
+      // For instantiated functions which have same template arg type
+      // in different source files, linker will report multi definition error.
+      // Hence, we add weak attribute to solve this.
+      MangleBSCContext MBC = MangleBSCContext(Context, Policy);
+      if (!MBC.mangleBSCName(D, OS)) {
+        D->getNameInfo().printName(OS, Policy);
+      }
+    }
+    #endif
   }
 
   if (GuideDecl)
@@ -884,9 +994,15 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
         Indentation -= Policy.Indentation;
       }
 
-      if (D->getBody())
-        D->getBody()->printPrettyControlled(Out, nullptr, SubPolicy, Indentation, "\n",
-                                  &Context);
+#if ENABLE_BSC
+      if (!Policy.FunctionDeclarationOnly) {
+#endif
+        if (D->getBody())
+          D->getBody()->printPrettyControlled(Out, nullptr, SubPolicy,
+                                              Indentation, "\n", &Context);
+#if ENABLE_BSC
+      }
+#endif
     } else {
       if (!Policy.TerseOutput && isa<CXXConstructorDecl>(*D))
         Out << " {}";
@@ -947,7 +1063,10 @@ void DeclPrinter::VisitFieldDecl(FieldDecl *D) {
       Out << " = ";
     Init->printPretty(Out, nullptr, Policy, Indentation, "\n", &Context);
   }
-  prettyPrintAttributes(D);
+#if ENABLE_BSC
+  if (!Policy.RewriteBSC)
+#endif
+    prettyPrintAttributes(D);
 }
 
 void DeclPrinter::VisitLabelDecl(LabelDecl *D) {
@@ -1330,6 +1449,28 @@ void DeclPrinter::VisitFunctionTemplateDecl(FunctionTemplateDecl *D) {
   }
 }
 
+#if ENABLE_BSC
+void DeclPrinter::VisitTraitTemplateDecl(TraitTemplateDecl *D) {
+  VisitRedeclarableTemplateDecl(D);
+
+  if (PrintInstantiation) {
+    for (auto *I : D->specializations())
+      if (I->getSpecializationKind() == TSK_ImplicitInstantiation) {
+        if (D->isThisDeclarationADefinition())
+          Out << ";";
+        Out << "\n";
+        Indent();
+        Visit(I);
+      }
+  }
+}
+
+void DeclPrinter::VisitTraitTemplateSpecializationDecl(
+    TraitTemplateSpecializationDecl *D) {
+  VisitTraitDecl(D);
+}
+#endif
+
 void DeclPrinter::VisitClassTemplateDecl(ClassTemplateDecl *D) {
   VisitRedeclarableTemplateDecl(D);
 
@@ -1347,7 +1488,10 @@ void DeclPrinter::VisitClassTemplateDecl(ClassTemplateDecl *D) {
 
 void DeclPrinter::VisitClassTemplateSpecializationDecl(
                                            ClassTemplateSpecializationDecl *D) {
-  Out << "template<> ";
+#if ENABLE_BSC
+  if (!Context.getLangOpts().BSC)
+#endif
+    Out << "template<> ";
   VisitCXXRecordDecl(D);
 }
 

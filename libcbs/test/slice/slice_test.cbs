@@ -1,0 +1,134 @@
+// Always enable asserts.
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+
+#include "slice.hbs"
+#include <assert.h>
+#include <stdlib.h>
+#include <string.h>
+
+void test1() {
+    int arr[5] = {1, 2, 3, 4, 5};
+    Slice<int> slice = Slice<int>::new(&_Const *arr, 5);
+    const int *_Borrow _Nonnull first = slice.get(0);
+    assert(*first == 1);
+}
+
+void test2() {
+    int arr[5] = {1, 2, 3, 4, 5};
+    Slice<int> slice = Slice<int>::new(&_Const arr[1], 3);
+    const int *_Borrow _Nonnull first = slice.get(0);
+    assert(*first == 2);
+    Slice<int> slice_copy = slice;
+    assert(slice_copy.length() == 3);
+    const int *_Borrow _Nonnull second = slice.get(1);
+    assert(*second == 3);
+    assert(*slice_copy.get(2) == 4);
+}
+
+void test3() {
+    int *p = (int *)malloc(sizeof(int) * 10);
+    if (!p) return;
+    memset(p, 0, sizeof(int) * 10);
+    p[8] = 1;
+    p[9] = 10;
+    Slice<int> slice = Slice<int>::new(&_Const p[8], 2);
+    assert(*slice.get(0) == 1);
+    assert(*slice.get(1) == 10);
+    assert(slice.length() == 2);
+    free(p);
+}
+
+void test4() {
+    int *p = (int *)malloc(sizeof(int) * 10);
+    if (!p) return;
+    memset(p, 0, sizeof(int) * 10);
+    p[4] = 2;
+    p[5] = 3;
+    p[7] = 3;
+    Slice<int> slice = Slice<int>::new(&_Const p[4], 4);
+    assert(*slice.get(0) == 2);
+    assert(slice.length() == 4);
+    assert(slice.is_empty() == false);
+    assert(slice.as_ptr() == &p[4]);
+    Slice<int> sub_slice = slice.sub(1, 3);
+    assert(sub_slice.length() == 2);
+    assert(*sub_slice.get(0) == 3);
+    assert(slice.get(1) == sub_slice.get(0));
+}
+
+_Safe void test5(void) {
+    int arr[5] = {1, 2, 3, 4, 5};
+    _Unsafe Slice<int> slice = Slice<int>::new(&_Const arr[0], 10);
+    _Unsafe assert(*slice.get(4) == 5);
+    _Unsafe const int *p = slice.as_ptr();
+    _Unsafe assert(p[2] == 3);
+}
+
+void test6() {
+    int arr[5] = {1, 2, 3, 4, 5};
+    SliceMut<int> slice = SliceMut<int>::new(&_Mut *arr, 5);
+    assert(slice.is_empty() == false);
+    assert(slice.length() == 5);
+    assert(*slice.get(4) == 5);
+    *slice.get_mut(4) = 10;
+    assert(*slice.get(4) == 10);
+}
+
+void test7() {
+    char arr[] = "hello world";
+    char *first = &arr[5];
+    char last = arr[11];
+    SliceMut<char> slice = SliceMut<char>::new(&_Mut arr[5], 7);
+    assert(slice.is_empty() == false);
+    assert(slice.length() == 7);
+    assert(*slice.get(6) == last);
+    assert(*slice.get(6) == '\0');
+    *slice.get_mut(0) = ',';
+    assert(*first == ',');
+    const char *_Nonnull ptr = slice.as_ptr();
+    assert(ptr[3] == 'r');
+}
+
+_Safe void test8(void) {
+    char arr[] = "hello, bisheng c";
+    _Unsafe SliceMut<char> slice = SliceMut<char>::new(&_Mut *arr, 17);
+    _Unsafe assert(slice.is_empty() == false);
+    _Unsafe assert(slice.length() == 17);
+    _Unsafe char *ptr_mut = slice.as_mut_ptr();
+    _Unsafe ptr_mut[7] = 'B';
+    _Unsafe assert(*slice.get(7) == 'B');
+    *slice.get_mut(9) = 'S';
+    _Unsafe assert(ptr_mut[9] == 'S');
+}
+
+void test9() {
+    int arr[5] = {1, 2, 3, 4, 5};
+    SliceMut<int> slice = SliceMut<int>::new(&_Mut *arr, 5);
+    Slice<int> sub = slice.sub(0, 4);
+    assert(sub.is_empty() == false);
+    assert(sub.length() == 4);
+    assert(*sub.get(3) == 4);
+    assert(slice.length() == 5);
+    SliceMut<int> sub_mut = slice.sub_mut(0, 4);
+    assert(sub_mut.is_empty() == false);
+    assert(sub_mut.length() == 4);
+    assert(*sub_mut.get(3) == 4);
+    *sub_mut.get_mut(3) = 5;
+    assert(slice.length() == 5);
+    assert(arr[4] == 5);
+}
+
+int main(void) {
+    test1();
+    test2();
+    test3();
+    test4();
+    test5();
+    test6();
+    test7();
+    test8();
+    test9();
+    return 0;
+}

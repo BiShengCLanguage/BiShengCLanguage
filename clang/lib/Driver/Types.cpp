@@ -102,6 +102,9 @@ bool types::onlyPrecompileType(ID Id) {
 bool types::canTypeBeUserSpecified(ID Id) {
   static const clang::driver::types::ID kStaticLangageTypes[] = {
       TY_CUDA_DEVICE,   TY_HIP_DEVICE,    TY_PP_CHeader,
+#if ENABLE_BSC
+      TY_PP_BSCHeader,  TY_RewrittenBSC,  TY_RewrittenBSCHeader,
+#endif
       TY_PP_ObjCHeader, TY_PP_CXXHeader,  TY_PP_ObjCXXHeader,
       TY_PP_CXXModule,  TY_LTO_IR,        TY_LTO_BC,
       TY_Plist,         TY_RewrittenObjC, TY_RewrittenLegacyObjC,
@@ -141,6 +144,10 @@ bool types::isAcceptedByClang(ID Id) {
   case TY_ObjCXX: case TY_PP_ObjCXX: case TY_PP_ObjCXX_Alias:
   case TY_CHeader: case TY_PP_CHeader:
   case TY_CLHeader:
+#if ENABLE_BSC
+  case TY_BSCHeader:
+  case TY_PP_BSCHeader:
+#endif
   case TY_ObjCHeader: case TY_PP_ObjCHeader:
   case TY_CXXHeader: case TY_PP_CXXHeader:
   case TY_CXXSHeader:
@@ -262,6 +269,19 @@ bool types::isCXX(ID Id) {
     return true;
   }
 }
+
+#if ENABLE_BSC
+bool types::isBSC(ID Id) {
+  switch (Id) {
+  default:
+    return false;
+
+  case TY_BSC:
+  case TY_BSCHeader:
+    return true;
+  }
+}
+#endif
 
 bool types::isLLVMIR(ID Id) {
   switch (Id) {
@@ -436,6 +456,10 @@ ID types::lookupHeaderTypeForSourceType(ID Id) {
   case types::TY_CXX:
   case types::TY_CXXModule:
     return types::TY_CXXHeader;
+#if ENABLE_BSC
+  case types::TY_BSC:
+    return types::TY_BSCHeader;
+#endif
   case types::TY_ObjC:
     return types::TY_ObjCHeader;
   case types::TY_ObjCXX:

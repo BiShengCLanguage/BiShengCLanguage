@@ -3765,6 +3765,9 @@ LexStart:
   }
 
   unsigned SizeTmp, SizeTmp2;   // Temporaries for use in cases below.
+#if ENABLE_BSC
+  unsigned SizeTmp3, SizeTmp4, SizeTmp5, SizeTmp6;
+#endif
 
   // Read a character, advancing over it.
   char Char = getAndAdvanceChar(CurPtr, Result);
@@ -4100,7 +4103,44 @@ LexStart:
     } else if (Char == '=') {
       Kind = tok::ampequal;
       CurPtr = ConsumeChar(CurPtr, SizeTmp, Result);
-    } else {
+    }
+#if ENABLE_BSC
+    else if (LangOpts.BSC && Char == '_' &&
+             getCharAndSize(CurPtr + SizeTmp, SizeTmp2) == 'M' &&
+             getCharAndSize(CurPtr + SizeTmp + SizeTmp2, SizeTmp3) == 'u' &&
+             getCharAndSize(CurPtr + SizeTmp + SizeTmp2 + SizeTmp3, SizeTmp4) == 't') {
+      char After =
+          getCharAndSize(CurPtr + SizeTmp + SizeTmp2 + SizeTmp3 + SizeTmp4, SizeTmp5);
+      if ((After >= '0' && After <= '9') || (After >= 'a' && After <= 'z') ||
+          (After >= 'A' && After <= 'Z') || After == '_') {
+        Kind = tok::amp;
+      } else {
+        Kind = tok::ampmut;
+        CurPtr = ConsumeChar(ConsumeChar(
+            ConsumeChar(ConsumeChar(CurPtr, SizeTmp, Result), SizeTmp2, Result),
+            SizeTmp3, Result), SizeTmp4, Result);
+      }
+    } else if (LangOpts.BSC && Char == '_' &&
+             getCharAndSize(CurPtr + SizeTmp, SizeTmp2) == 'C' &&
+             getCharAndSize(CurPtr + SizeTmp + SizeTmp2, SizeTmp3) == 'o' &&
+             getCharAndSize(CurPtr + SizeTmp + SizeTmp2 + SizeTmp3, SizeTmp4) == 'n' &&
+             getCharAndSize(CurPtr + SizeTmp + SizeTmp2 + SizeTmp3 + SizeTmp4, SizeTmp5) == 's' &&
+             getCharAndSize(CurPtr + SizeTmp + SizeTmp2 + SizeTmp3 + SizeTmp4 + SizeTmp5, SizeTmp6) == 't') {
+      unsigned SizeTmpAfter;
+      char After =
+          getCharAndSize(CurPtr + SizeTmp + SizeTmp2 + SizeTmp3 + SizeTmp4 + SizeTmp5 + SizeTmp6, SizeTmpAfter);
+      if ((After >= '0' && After <= '9') || (After >= 'a' && After <= 'z') ||
+          (After >= 'A' && After <= 'Z') || After == '_') {
+        Kind = tok::amp;
+      } else {
+        Kind = tok::ampconst;
+        CurPtr = ConsumeChar(ConsumeChar(ConsumeChar(ConsumeChar(
+            ConsumeChar(ConsumeChar(CurPtr, SizeTmp, Result), SizeTmp2, Result),
+            SizeTmp3, Result), SizeTmp4, Result), SizeTmp5, Result), SizeTmp6, Result);
+      }
+    }
+#endif
+    else {
       Kind = tok::amp;
     }
     break;

@@ -588,6 +588,10 @@ public:
                                                  SmallVectorImpl<
                                                    PartialDiagnosticAt> &Diags);
 
+#if ENABLE_BSC
+  bool isNullExpr(ASTContext &Ctx) const;
+#endif
+
   /// isConstantInitializer - Returns true if this expression can be emitted to
   /// IR as a constant, and thus can be used as a constant initializer in C.
   /// If this expression is not constant and Culprit is non-null,
@@ -5245,6 +5249,13 @@ class InitListExpr : public Expr {
   ///  If this initializer list initializes a union, specifies which
   ///  field within the union will be initialized.
   llvm::PointerUnion<Expr *, FieldDecl *> ArrayFillerOrUnionFieldInit;
+
+#if ENABLE_BSC
+  // For BSC, it is used to determine which index has been desugared during
+  // struct initialization, for trait pointer type.
+  // 0 indicates that no InitExpr has been desugared in InitListExpr.
+  unsigned DesugaredIndex = 0;
+#endif
 
 public:
   InitListExpr(const ASTContext &C, SourceLocation lbraceloc,

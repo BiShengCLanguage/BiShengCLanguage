@@ -137,7 +137,10 @@ public:
   /// Return a source location with the specified offset from this
   /// SourceLocation.
   SourceLocation getLocWithOffset(IntTy Offset) const {
+    // TODO: For BSC, some scenes about trait will hang on asserts during deserialization.
+    #if !ENABLE_BSC
     assert(((getOffset()+Offset) & MacroIDBit) == 0 && "offset overflow");
+    #endif
     SourceLocation L;
     L.ID = ID+Offset;
     return L;

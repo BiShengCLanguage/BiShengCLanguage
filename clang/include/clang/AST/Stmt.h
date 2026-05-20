@@ -1738,9 +1738,19 @@ class CompoundStmt final
   /// The location of the closing "}".
   SourceLocation RBraceLoc;
 
+#if ENABLE_BSC
+  SafeZoneSpecifier SafeZoneSpec;
+
+  CompoundStmt(ArrayRef<Stmt *> Stmts, FPOptionsOverride FPFeatures,
+               SourceLocation LB, SourceLocation RB,
+               SafeZoneSpecifier SafeZoneSpec = SZ_None);
+  explicit CompoundStmt(EmptyShell Empty)
+      : Stmt(CompoundStmtClass, Empty), SafeZoneSpec(SZ_None) {}
+#else
   CompoundStmt(ArrayRef<Stmt *> Stmts, FPOptionsOverride FPFeatures,
                SourceLocation LB, SourceLocation RB);
   explicit CompoundStmt(EmptyShell Empty) : Stmt(CompoundStmtClass, Empty) {}
+#endif
 
   void setStmts(ArrayRef<Stmt *> Stmts);
 
@@ -1861,6 +1871,12 @@ public:
   const Stmt *getStmtExprResult() const {
     return const_cast<CompoundStmt *>(this)->getStmtExprResult();
   }
+
+#if ENABLE_BSC
+  SafeZoneSpecifier getCompSafeZoneSpecifier() const { return SafeZoneSpec; }
+
+  void setCompSafeZoneSpecifier(SafeZoneSpecifier sz) { SafeZoneSpec = sz; }
+#endif
 
   SourceLocation getBeginLoc() const { return LBraceLoc; }
   SourceLocation getEndLoc() const { return RBraceLoc; }

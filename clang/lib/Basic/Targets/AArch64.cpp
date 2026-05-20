@@ -128,7 +128,11 @@ static constexpr auto BuiltinAArch64Infos =
 AArch64TargetInfo::AArch64TargetInfo(const llvm::Triple &Triple,
                                      const TargetOptions &Opts)
     : TargetInfo(Triple), ABI("aapcs") {
-  if (getTriple().isOSOpenBSD()) {
+  if (getTriple().isOSOpenBSD()
+#if ENABLE_BSC
+      || getTriple().getEnvironment() == llvm::Triple::GNUILP32
+#endif
+  ) {
     Int64Type = SignedLongLong;
     IntMaxType = SignedLongLong;
   } else {

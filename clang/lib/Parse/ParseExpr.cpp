@@ -299,6 +299,15 @@ bool Parser::isNotExpressionStart() {
       K == tok::kw_if   || K == tok::kw_else  ||
       K == tok::kw_goto || K == tok::kw_try)
     return true;
+#if ENABLE_BSC
+  // _Safe(expr) and _Unsafe(expr) are valid expressions
+  // _Safe and _Unsafe are also declaration specifiers.
+  // We should prevent them falling into declaration specifier case.
+  if (getLangOpts().BSC &&
+      (K == tok::kw__Safe || K == tok::kw__Unsafe) &&
+      NextToken().is(tok::l_paren))
+    return false;
+#endif
   // If this is a decl-specifier, we can't be at the start of an expression.
   return isKnownToBeDeclarationSpecifier();
 }
@@ -316,7 +325,11 @@ ExprResult
 Parser::ParseRHSOfBinaryExpression(ExprResult LHS, prec::Level MinPrec) {
   prec::Level NextTokPrec = getBinOpPrecedence(Tok.getKind(),
                                                GreaterThanIsOperator,
-                                               getLangOpts().CPlusPlus11);
+                                               getLangOpts().CPlusPlus11
+#if ENABLE_BSC
+                                               || getLangOpts().BSC
+#endif
+                                              );
   SourceLocation ColonLoc;
 
   auto SavedType = PreferredType;
@@ -532,6 +545,11 @@ Parser::ParseRHSOfBinaryExpression(ExprResult LHS, prec::Level MinPrec) {
         ExprResult BinOp =
             Actions.ActOnBinOp(getCurScope(), OpToken.getLocation(),
                                OpToken.getKind(), LHS.get(), RHS.get());
+#if ENABLE_BSC
+        if (getLangOpts().BSC && OpToken.is(tok::equal)) {
+          Actions.CheckMoveVarMemoryLeak(RHS.get(), OpToken.getLocation());
+        }
+#endif
         if (BinOp.isInvalid())
           BinOp = Actions.CreateRecoveryExpr(LHS.get()->getBeginLoc(),
                                              RHS.get()->getEndLoc(),
@@ -1176,6 +1194,18 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
     return Res;
   }
 
+#if ENABLE_BSC
+  case tok::kw__Await: { // unary-expression: 'await' cast-expression
+    if (NotPrimaryExpression)
+      *NotPrimaryExpression = true;
+    SourceLocation AwaitLoc = ConsumeToken();
+    Res = ParseCastExpression(AnyCastExpr);
+    if (!Res.isInvalid())
+      Res = Actions.ActOnAwaitExpr(AwaitLoc, Res.get());
+    return Res;
+  }
+#endif
+
   case tok::kw___extension__:{//unary-expression:'__extension__' cast-expr [GNU]
     // __extension__ silences extension warnings in the subexpression.
     if (NotPrimaryExpression)
@@ -1395,6 +1425,13 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
   }
 
   case tok::annot_template_id: { // [C++]          template-id
+#if ENABLE_BSC
+    if (getLangOpts().BSC && NextToken().is(tok::coloncolon)) {
+      return ParseOptionalBSCScopeSpecifier(
+          ParseKind, isAddressOfOperand, NotCastExpr, isTypeCast,
+          isVectorLiteral, NotPrimaryExpression, HasBSCScopeSpec);
+    }
+#endif
     TemplateIdAnnotation *TemplateId = takeTemplateIdAnnotation(Tok);
     if (TemplateId->Kind == TNK_Type_template) {
       // We have a template-id that we know refers to a type,
@@ -1412,7 +1449,12 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
   }
 
   case tok::kw_operator: // [C++] id-expression: operator/conversion-function-id
-    Res = ParseCXXIdExpression(isAddressOfOperand);
+    Res = ParseCXXIdExpression(isAddressOfOperand
+#if ENABLE_BSC
+                               ,
+                               T
+#endif
+    );
     break;
 
   case tok::coloncolon: {
@@ -1619,6 +1661,16 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
 
   // These can be followed by postfix-expr pieces.
   PreferredType = SavedType;
+#if ENABLE_BSC
+  if (getLangOpts().BSC && Res.get()) {
+    if (HasBSCScopeSpec && BL.isValid()) {
+      Res.get()->HasBSCScopeSpec = HasBSCScopeSpec;
+      Res.get()->setExtendedTypeBeginLoc(BL);
+    }
+    Res = TryDesugarBSCTraitAddressExpr(Res);
+  }
+#endif
+
   Res = ParsePostfixExpressionSuffix(Res);
   if (getLangOpts().OpenCL &&
       !getActions().getOpenCLOptions().isAvailableOption(
@@ -1640,6 +1692,9 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
   // Now that the primary-expression piece of the postfix-expression has been
   // parsed, see if there are any postfix-expression pieces here.
   SourceLocation Loc;
+#if ENABLE_BSC
+  Expr *TraitParam = nullptr;
+#endif
   auto SavedType = PreferredType;
   while (true) {
     // Each iteration relies on preferred type for the whole expression.
@@ -1906,6 +1961,28 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
     case tok::period: {
       // postfix-expression: p-e '->' template[opt] id-expression
       // postfix-expression: p-e '.' template[opt] id-expression
+#if ENABLE_BSC
+      if (getLangOpts().BSC && LHS.get()) {
+        // FIXME: Should we desugar right here after we see "->"?
+        // Maybe we should consider doing "Desugar" at a more coarse level.
+        // FIXME: '(int)a->b' baseExpr should be 'a' rather than '(int)a'
+        QualType T = LHS.get()->getType();
+        if (!T.isNull() && Actions.TryDesugarTrait(T)) {
+          // @code
+          // void f(trait T* t) {
+          //   t->foo(); // see '->', desugar to "t.vtable->foo()" immediately;
+          // }
+          // @endcode
+          if (T->isPointerType()) {
+            Diag(LHS.get()->getExprLoc(), diag::err_multi_trait_call_func) << Actions.CompleteTraitType(T);
+            return ExprError();
+          }
+          TraitParam =
+              Actions.AddAfterStructTrait(LHS, Loc, "data").get(); // "t.data"
+          LHS = Actions.AddAfterStructTrait(LHS, Loc, "vtable");   // "t.vtable"
+        }
+      }
+#endif
       tok::TokenKind OpKind = Tok.getKind();
       SourceLocation OpLoc = ConsumeToken();  // Eat the "." or "->" token.
 
@@ -1916,7 +1993,15 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
 
       PreferredType.enterMemAccess(Actions, Tok.getLocation(), OrigLHS);
 
-      if (getLangOpts().CPlusPlus && !LHS.isInvalid()) {
+      if (
+#if ENABLE_BSC
+          (
+#endif
+              getLangOpts().CPlusPlus
+#if ENABLE_BSC
+              || getLangOpts().BSC)
+#endif
+          && !LHS.isInvalid()) {
         Expr *Base = OrigLHS;
         const Type* BaseType = Base->getType().getTypePtrOrNull();
         if (BaseType && Tok.is(tok::l_paren) &&
@@ -1977,9 +2062,15 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
       }
 
       if (MayBePseudoDestructor && !LHS.isInvalid()) {
+#if ENABLE_BSC
+        if (!getLangOpts().BSC) {
+#endif
         LHS = ParseCXXPseudoDestructor(LHS.get(), OpLoc, OpKind, SS,
                                        ObjectType);
         break;
+#if ENABLE_BSC
+        }
+#endif
       }
 
       // Either the action has told us that this cannot be a

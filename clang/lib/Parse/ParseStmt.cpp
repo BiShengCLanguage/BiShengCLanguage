@@ -140,6 +140,9 @@ StmtResult Parser::ParseStatementOrDeclarationAfterAttributes(
   // or they directly 'return;' if not.
 Retry:
   tok::TokenKind Kind  = Tok.getKind();
+#if ENABLE_BSC
+  CheckStmtTokInSafeZone(Kind);
+#endif
   SourceLocation AtLoc;
   switch (Kind) {
   case tok::at: // May be a @try or @throw statement
@@ -292,18 +295,33 @@ Retry:
   case tok::kw_goto:                // C99 6.8.6.1: goto-statement
     Res = ParseGotoStatement();
     SemiError = "goto";
+#if ENABLE_BSC
+    Actions.CollectDestructMap(Res.get(), getCurScope(), getCurScope());
+#endif
     break;
   case tok::kw_continue:            // C99 6.8.6.2: continue-statement
     Res = ParseContinueStatement();
     SemiError = "continue";
+#if ENABLE_BSC
+    Actions.CollectDestructMap(Res.get(), getCurScope(),
+                               getCurScope()->getContinueParent());
+#endif
     break;
   case tok::kw_break:               // C99 6.8.6.3: break-statement
     Res = ParseBreakStatement();
     SemiError = "break";
+#if ENABLE_BSC
+    Actions.CollectDestructMap(Res.get(), getCurScope(),
+                               getCurScope()->getBreakParent());
+#endif
     break;
   case tok::kw_return:              // C99 6.8.6.4: return-statement
     Res = ParseReturnStatement();
     SemiError = "return";
+#if ENABLE_BSC
+    Actions.CollectDestructMap(Res.get(), getCurScope(),
+                               getCurScope()->getFnParent());
+#endif
     break;
   case tok::kw_co_return:            // C++ Coroutines: co_return statement
     Res = ParseReturnStatement();
@@ -868,6 +886,19 @@ StmtResult Parser::ParseCaseStatement(ParsedStmtContext StmtCtx,
         Actions.ActOnCaseStmtBody(DeepestParsedCaseStmt, Case.get());
       DeepestParsedCaseStmt = NextDeepest;
     }
+
+#if ENABLE_BSC
+    // In the bsc safe zone, 'case' must appear directly inside the switch's
+    // '{ }', not nested inside any inner '{ }'. The note points at the
+    // innermost enclosing brace.
+    if (Actions.IsInSafeZone() && getCurScope()->getParent() &&
+        !(getCurScope()->getParent()->getFlags() & Scope::SwitchScope)) {
+      Diag(CaseLoc, diag::err_safe_zone_case_in_nested_braces);
+      SourceLocation BraceLoc = getCurScope()->getScopeBraceLoc();
+      if (BraceLoc.isValid())
+        Diag(BraceLoc, diag::note_safe_zone_case_in_nested_braces);
+    }
+#endif
 
     // Handle all case statements.
   } while (Tok.is(tok::kw_case));

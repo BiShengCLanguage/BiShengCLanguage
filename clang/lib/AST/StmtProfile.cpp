@@ -275,6 +275,11 @@ void StmtProfiler::VisitLabelStmt(const LabelStmt *S) {
   VisitDecl(S->getDecl());
 }
 
+#if ENABLE_BSC
+void StmtProfiler::VisitSafeStmt(const SafeStmt *S) { VisitStmt(S); }
+void StmtProfiler::VisitSafeExpr(const SafeExpr *S) { VisitExpr(S); }
+#endif
+
 void StmtProfiler::VisitAttributedStmt(const AttributedStmt *S) {
   VisitStmt(S);
   // TODO: maybe visit attributes?
@@ -2358,6 +2363,10 @@ void StmtProfiler::VisitCoawaitExpr(const CoawaitExpr *S) {
 void StmtProfiler::VisitDependentCoawaitExpr(const DependentCoawaitExpr *S) {
   VisitExpr(S);
 }
+
+#if ENABLE_BSC
+void StmtProfiler::VisitAwaitExpr(const AwaitExpr *S) { VisitExpr(S); }
+#endif
 
 void StmtProfiler::VisitCoyieldExpr(const CoyieldExpr *S) {
   VisitExpr(S);

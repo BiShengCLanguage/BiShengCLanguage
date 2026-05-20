@@ -1,0 +1,148 @@
+#ifndef BISHENG_C_SAFETY_VEC_H
+#define BISHENG_C_SAFETY_VEC_H
+
+#include "raw_vec.hbs"
+#include <bsc_type_traits.hbs>
+#include <string.h>
+
+_Owned struct Vec<T> {
+// FIXME: make it private later
+_Public:
+	RawVec<T> buf;
+	size_t len;
+
+_Public:
+	~Vec(Vec<T> this) {
+		for (size_t index = 0; index < this.len; index++) {
+			_BSC_UNUSED T tmp = this.buf.ptr[index];
+			// IF(`T` isa _Owned struct type) AUTO INSERT: ~T(tmp)
+		}
+		// AUTO INSERT: ~RawVec(this.buf)
+	}
+};
+
+_Safe size_t Vec<T>::capacity(const Vec<T>* _Borrow this) {
+	return this->buf.cap;
+}
+
+_Safe void Vec<T>::clear(Vec<T>* _Borrow this) {
+	_Unsafe {
+		for (size_t index = 0; index < this->len; index++) {
+			_BSC_UNUSED T tmp = this->buf.ptr[index];
+			// IF(`T` isa _Owned struct type) AUTO INSERT: ~T(tmp)
+		}
+		this->len = 0;
+	}
+}
+
+_Safe const T* _Borrow Vec<T>::get(const Vec<T>* _Borrow this, size_t index) {
+	_Unsafe {
+		if (this->len <= index) {
+			bsc_out_of_bound_handler(this->len, index);
+		}
+	}
+	_Unsafe return &_Const this->buf.ptr[index];
+}
+
+_Safe T* _Borrow Vec<T>::get_mut(Vec<T>* _Borrow this, size_t index) {
+	_Unsafe {
+		if (this->len <= index) {
+			bsc_out_of_bound_handler(this->len, index);
+		}
+	}
+	_Unsafe return &_Mut this->buf.ptr[index];
+}
+
+_Safe _Bool Vec<T>::is_empty(const Vec<T>* _Borrow this) {
+	_Unsafe {
+		return this->len == 0;
+	}
+}
+
+_Safe size_t Vec<T>::length(const Vec<T>* _Borrow this) {
+	return this->len;
+}
+
+_Safe Vec<T> Vec<T>::new(void) {
+    _Unsafe _Static_assert(is_move_semantic<T>() == false || is_owned_struct<T>() == true,
+                	"Can only instantiate Vec with _Owned struct or copyable type, "
+					"because BSC doesn't know how to free memory for other types. "
+					"Fix: You can wrap T with an _Owned struct.");
+	_Unsafe {
+		RawVec<T> buf = RawVec<T>::new();
+		Vec<T> v = { .buf = buf, .len = 0 };
+		return v;
+	}
+}
+
+_Safe T Vec<T>::pop(Vec<T>* _Borrow this) {
+	_Unsafe {
+		if (this->len == 0) {
+			bsc_out_of_bound_handler(0, 0);
+		}
+	}
+	this->len -= 1;
+	_Unsafe T ret = this->buf.ptr[this->len];
+	return ret;
+}
+
+_Safe void Vec<T>::push(Vec<T>* _Borrow this, T value) {
+	if (this->len == this->capacity()) {
+		this->buf.grow_one();
+	}
+	_Unsafe {
+		T* ptr = this->buf.ptr + this->len;
+		*ptr = value;
+	}
+	this->len += 1;
+}
+
+_Safe T Vec<T>::remove(Vec<T>* _Borrow this, size_t index) {
+	_Unsafe {
+		if (this->len <= index) {
+			bsc_out_of_bound_handler(this->len, index);
+		}
+		T ret = this->buf.ptr[index];
+		T* dest = this->buf.ptr + index;
+		T* src = this->buf.ptr + index + 1;
+		memcpy((void*)dest, (void*)src, sizeof(T) * (this->len - index - 1));
+		this->len -= 1;
+		return ret;
+	}
+}
+
+_Safe void Vec<T>::set(Vec<T>* _Borrow this, size_t index, T value) {
+	_Unsafe {
+		if (this->len < index) {
+			bsc_out_of_bound_handler(this->len, index);
+		}
+	}
+	if (index < this->len) {
+		_Unsafe {
+			_BSC_UNUSED T tmp = this->buf.ptr[index];
+			T* ptr = this->buf.ptr + index;
+			*ptr = value;
+		}
+		// IF(`T` isa _Owned struct type) AUTO INSERT: ~T(tmp)
+	} else {
+		this->push(value);
+	}
+}
+
+_Safe void Vec<T>::shrink_to_fit(Vec<T>* _Borrow this) {
+	if (this->capacity() > this->len) {
+		this->buf.shrink_to_fit(this->len);
+	}
+}
+
+_Safe Vec<T> Vec<T>::with_capacity(size_t cap) {
+    _Unsafe _Static_assert(is_move_semantic<T>() == false || is_owned_struct<T>() == true,
+					"Can only instantiate Vec with _Owned struct or copyable type, "
+					"because BSC doesn't know how to free memory for other types. "
+					"Fix: You can wrap T with an _Owned struct.");
+	RawVec<T> buf = RawVec<T>::with_capacity(cap);
+	Vec<T> v = { .buf = buf, .len = 0 };
+	return v;
+}
+
+#endif

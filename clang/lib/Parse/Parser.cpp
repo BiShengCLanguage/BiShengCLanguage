@@ -123,6 +123,39 @@ static bool IsCommonTypo(tok::TokenKind ExpectedTok, const Token &Tok) {
   }
 }
 
+#if ENABLE_BSC
+bool Parser::FindUntil(tok::TokenKind FindToken) {
+  if (Tok.isLiteral() ||
+      Tok.isOneOf(tok::star, tok::greater, tok::r_paren, tok::comma,
+                  tok::l_brace, tok::semi, tok::eof, tok::greatergreater,
+                  tok::equal, tok::l_paren, tok::l_square, tok::colon,
+                  tok::plus, tok::minus, tok::slash, tok::percent,
+                  tok::exclaim, tok::tilde, tok::question,
+                  tok::pipe, tok::caret, tok::r_brace))
+    return false;
+  std::vector<tok::TokenKind> StopTokens {tok::l_brace, tok::semi, tok::eof,
+                                          tok::equal, tok::l_paren, tok::l_square,
+                                          tok::colon, tok::plus, tok::minus,
+                                          tok::slash, tok::percent, tok::exclaim,
+                                          tok::tilde, tok::question, tok::pipe,
+                                          tok::caret, tok::r_brace};
+  int LookStep = 0;
+  tok::TokenKind KindToMatch;
+
+  while (1) {
+    LookStep ++;
+    KindToMatch = GetLookAheadToken(LookStep).getKind();
+    if (llvm::any_of(StopTokens, [KindToMatch](tok::TokenKind &Toke) {
+            return Toke == KindToMatch;
+        }))
+      return false;
+    if (FindToken == KindToMatch) {
+      return true;
+    }
+  }
+}
+#endif
+
 bool Parser::ExpectAndConsume(tok::TokenKind ExpectedTok, unsigned DiagID,
                               StringRef Msg) {
   if (Tok.is(ExpectedTok) || Tok.is(tok::code_completion)) {
@@ -1017,8 +1050,28 @@ Parser::ParseExternalDeclaration(ParsedAttributes &Attrs,
     SkipUntil(tok::semi);
     return nullptr;
 
+#if ENABLE_BSC
+  case tok::kw__Impl:
+    if (getLangOpts().BSC &&
+        NextToken().isOneOf(tok::kw__Trait, tok::identifier))
+      return ParseImplTraitDeclaration();
+    goto dont_know;
+#endif
+
   default:
   dont_know:
+#if ENABLE_BSC
+    // parse BSC template declaration
+    // TODO: change if entrance condition, abandon isBSCTemplateDecl()
+    if (isBSCTemplateDecl()) {
+      // parsing function (enter next level of parsing function)
+      SourceLocation DeclEnd;
+      ParsedAttributes EmptyDeclSpecAttrs(AttrFactory);
+      return ParseDeclaration(DeclaratorContext::File, DeclEnd, Attrs, EmptyDeclSpecAttrs);
+      break;
+    }
+#endif
+
     if (Tok.isEditorPlaceholder()) {
       ConsumeToken();
       return nullptr;
@@ -1113,6 +1166,10 @@ Parser::DeclGroupPtrTy Parser::ParseDeclOrFunctionDefInternal(
         return 4;
       case DeclSpec::TST_interface:
         return 9;
+#if ENABLE_BSC
+      case DeclSpec::TST_trait:
+        return 5;
+#endif
       default:
         llvm_unreachable("we only expect to get the length of the class/struct/union/enum");
       }
@@ -1135,6 +1192,13 @@ Parser::DeclGroupPtrTy Parser::ParseDeclOrFunctionDefInternal(
       Decl* decls[] = {AnonRecord, TheDecl};
       return Actions.BuildDeclaratorGroup(decls);
     }
+#if ENABLE_BSC
+    if (DS.getTypeSpecType() == DeclSpec::TST_struct &&
+        (DS.getTypeQualifiers() & DeclSpec::TQ_owned)) {
+      Actions.DesugarDestructor(dyn_cast<RecordDecl>(TheDecl));
+    }
+#endif
+
     return Actions.ConvertDeclToDeclGroup(TheDecl);
   }
 
@@ -1327,6 +1391,17 @@ Decl *Parser::ParseFunctionDefinition(ParsingDeclarator &D,
   // Enter a scope for the function body.
   ParseScope BodyScope(this, Scope::FnScope | Scope::DeclScope |
                                  Scope::CompoundStmtScope);
+#if ENABLE_BSC
+  // Update the current scope to a safe scope, will be used in the function
+  // body.
+  SafeZoneSpecifier SafeZoneSpec = D.getDeclSpec().getSafeZoneSpecifier();
+  if (SafeZoneSpec != SZ_None) {
+    getCurScope()->setScopeSafeZoneSpecifier(SafeZoneSpec);
+    getCurScope()->setScopeSafeZoneSource(SZS_Function);
+    getCurScope()->setScopeSafeZoneLoc(
+        D.getDeclSpec().getSafeZoneSpecifierLoc());
+  }
+#endif
 
   // Parse function body eagerly if it is either '= delete;' or '= default;' as
   // ActOnStartOfFunctionDef needs to know whether the function is deleted.
@@ -1692,7 +1767,16 @@ Parser::TryAnnotateName(CorrectionCandidateCallback *CCC,
   const bool WasScopeAnnotation = Tok.is(tok::annot_cxxscope);
 
   CXXScopeSpec SS;
-  if (getLangOpts().CPlusPlus &&
+  // Deal with BiShengC for the following case:
+  // @Code
+  //    int main() {
+  //      foo<int, int>(1, 2); // Call ParseOptionalCXXScopeSpecifier
+  //    }
+  if ((getLangOpts().CPlusPlus
+#if ENABLE_BSC
+       || getLangOpts().BSC
+#endif
+       ) &&
       ParseOptionalCXXScopeSpecifier(SS, /*ObjectType=*/nullptr,
                                      /*ObjectHasErrors=*/false,
                                      EnteringContext))

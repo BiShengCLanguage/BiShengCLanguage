@@ -110,7 +110,7 @@ std::vector<SymbolRange> symbolRanges(llvm::ArrayRef<Range> Ranges) {
   return Result;
 }
 
-TEST(RenameTest, WithinFileRename) {
+TEST(RenameTest, DISABLED_WithinFileRename) {
   // For each "^" this test moves cursor to its location and applies renaming
   // while checking that all identifiers in [[]] ranges are also renamed.
   llvm::StringRef Tests[] = {

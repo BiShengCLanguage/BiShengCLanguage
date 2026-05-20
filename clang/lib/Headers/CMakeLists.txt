@@ -448,6 +448,12 @@ foreach( f ${files} ${cuda_wrapper_files} ${cuda_wrapper_bits_files}
   copy_header_to_output_dir(${CMAKE_CURRENT_SOURCE_DIR} ${f})
 endforeach( f )
 
+if (ENABLE_BSC)
+  foreach( f ${bsc_include_files})
+    copy_header_to_output_dir(${CMAKE_CURRENT_SOURCE_DIR} ${f})
+  endforeach( f )
+endif()
+
 # Generate header files and copy them to the build directory
 if(ARM IN_LIST LLVM_TARGETS_TO_BUILD OR AArch64 IN_LIST LLVM_TARGETS_TO_BUILD)
   # Generate arm_neon.h
@@ -810,6 +816,14 @@ install(
   DESTINATION ${header_install_dir}
   EXCLUDE_FROM_ALL
   COMPONENT windows-resource-headers)
+
+if (ENABLE_BSC)
+  install(
+    FILES ${bsc_include_files}
+    DESTINATION ${header_install_dir}/bsc_include
+    EXCLUDE_FROM_ALL
+    COMPONENT bsc-resource-headers)
+endif()
 #############################################################
 
 if (NOT LLVM_ENABLE_IDE)
@@ -881,6 +895,11 @@ if (NOT LLVM_ENABLE_IDE)
   add_llvm_install_targets(install-utility-resource-headers
                            DEPENDS utility-resource-headers
                            COMPONENT utility-resource-headers)
+  if (ENABLE_BSC)
+    add_llvm_install_targets(install-bsc-resource-headers
+                             DEPENDS bsc-resource-headers
+                             COMPONENT bsc-resource-headers)
+  endif()                         
 endif()
 
 source_group("Clang Runtime Headers" FILES ${files})

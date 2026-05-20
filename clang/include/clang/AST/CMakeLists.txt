@@ -1,48 +1,48 @@
-clang_tablegen(Attrs.inc -gen-clang-attr-classes
+clang_tablegen(Attrs.inc -gen-clang-attr-classes ${BSC_OPTION}
   SOURCE ../Basic/Attr.td
   TARGET ClangAttrClasses)
 
-clang_tablegen(AttrImpl.inc -gen-clang-attr-impl
+clang_tablegen(AttrImpl.inc -gen-clang-attr-impl ${BSC_OPTION}
   SOURCE ../Basic/Attr.td
   TARGET ClangAttrImpl)
 
-clang_tablegen(AttrTextNodeDump.inc -gen-clang-attr-text-node-dump
+clang_tablegen(AttrTextNodeDump.inc -gen-clang-attr-text-node-dump ${BSC_OPTION}
   SOURCE ../Basic/Attr.td
   TARGET ClangAttrTextDump)
 
-clang_tablegen(AttrNodeTraverse.inc -gen-clang-attr-node-traverse
+clang_tablegen(AttrNodeTraverse.inc -gen-clang-attr-node-traverse ${BSC_OPTION}
   SOURCE ../Basic/Attr.td
   TARGET ClangAttrTraverse)
 
-clang_tablegen(AttrVisitor.inc -gen-clang-attr-ast-visitor
+clang_tablegen(AttrVisitor.inc -gen-clang-attr-ast-visitor ${BSC_OPTION}
   SOURCE ../Basic/Attr.td
   TARGET ClangAttrVisitor)
 
-clang_tablegen(StmtNodes.inc -gen-clang-stmt-nodes
+clang_tablegen(StmtNodes.inc -gen-clang-stmt-nodes ${BSC_OPTION}
   SOURCE ../Basic/StmtNodes.td
   TARGET ClangStmtNodes)
 
-clang_tablegen(DeclNodes.inc -gen-clang-decl-nodes
+clang_tablegen(DeclNodes.inc -gen-clang-decl-nodes ${BSC_OPTION}
   SOURCE ../Basic/DeclNodes.td
   TARGET ClangDeclNodes)
 
-clang_tablegen(TypeNodes.inc -gen-clang-type-nodes
+clang_tablegen(TypeNodes.inc -gen-clang-type-nodes ${BSC_OPTION}
   SOURCE ../Basic/TypeNodes.td
   TARGET ClangTypeNodes)
 
-clang_tablegen(AbstractBasicReader.inc -gen-clang-basic-reader
+clang_tablegen(AbstractBasicReader.inc -gen-clang-basic-reader ${BSC_OPTION}
   SOURCE PropertiesBase.td
   TARGET ClangAbstractBasicReader)
 
-clang_tablegen(AbstractBasicWriter.inc -gen-clang-basic-writer
+clang_tablegen(AbstractBasicWriter.inc -gen-clang-basic-writer ${BSC_OPTION}
   SOURCE PropertiesBase.td
   TARGET ClangAbstractBasicWriter)
 
-clang_tablegen(AbstractTypeReader.inc -gen-clang-type-reader
+clang_tablegen(AbstractTypeReader.inc -gen-clang-type-reader ${BSC_OPTION}
   SOURCE TypeProperties.td
   TARGET ClangAbstractTypeReader)
 
-clang_tablegen(AbstractTypeWriter.inc -gen-clang-type-writer
+clang_tablegen(AbstractTypeWriter.inc -gen-clang-type-writer ${BSC_OPTION}
   SOURCE TypeProperties.td
   TARGET ClangAbstractTypeWriter)
 

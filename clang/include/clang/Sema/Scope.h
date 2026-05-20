@@ -257,12 +257,24 @@ private:
 
   void setFlags(Scope *Parent, unsigned F);
 
+#if ENABLE_BSC
+  SafeZoneSpecifier SafeZoneSpec;
+  SafeZoneSource SafeZoneSrc;
+  SourceLocation SafeZoneLoc;
+  /// For a CompoundStmt scope, the location of its opening '{'.
+  /// Used by safe-zone diagnostics to point notes at the offending block.
+  SourceLocation BraceLoc;
+#endif
+
 public:
   Scope(Scope *Parent, unsigned ScopeFlags, DiagnosticsEngine &Diag)
       : ErrorTrap(Diag) {
     Init(Parent, ScopeFlags);
   }
-
+#if ENABLE_BSC
+  /// collect some decls that need to emit destructor call
+  std::stack<VarDecl *> DeclsInScopeToEmitDestructorCall;
+#endif
   /// getFlags - Return the flags for this scope.
   unsigned getFlags() const { return Flags; }
 
@@ -293,7 +305,25 @@ public:
   const Scope *getContinueParent() const {
     return const_cast<Scope*>(this)->getContinueParent();
   }
+#if ENABLE_BSC
+  void setScopeSafeZoneSpecifier(SafeZoneSpecifier SafeZoneSpec) {
+    const_cast<Scope *>(this)->SafeZoneSpec = SafeZoneSpec;
+  }
+  void setScopeSafeZoneSource(SafeZoneSource SafeZoneSrc) {
+    const_cast<Scope *>(this)->SafeZoneSrc = SafeZoneSrc;
+  }
+  void setScopeSafeZoneLoc(SourceLocation SafeZoneLoc) {
+    const_cast<Scope *>(this)->SafeZoneLoc = SafeZoneLoc;
+  }
+  void setScopeBraceLoc(SourceLocation Loc) {
+    const_cast<Scope *>(this)->BraceLoc = Loc;
+  }
 
+  SafeZoneSpecifier getScopeSafeZoneSpecifier() const { return SafeZoneSpec; }
+  SafeZoneSource getScopeSafeZoneSource() const { return SafeZoneSrc; }
+  SourceLocation getScopeSafeZoneLoc() const { return SafeZoneLoc; }
+  SourceLocation getScopeBraceLoc() const { return BraceLoc; }
+#endif
   // Set whether we're in the scope of a condition variable, where 'continue'
   // is disallowed despite being a continue scope.
   void setIsConditionVarScope(bool InConditionVarScope) {

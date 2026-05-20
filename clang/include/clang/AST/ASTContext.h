@@ -507,6 +507,24 @@ public:
   using TemplateOrSpecializationInfo =
       llvm::PointerUnion<VarTemplateDecl *, MemberSpecializationInfo *>;
 
+  #if ENABLE_BSC
+  mutable llvm::DenseMap<const Type *, DeclContext *> BSCDeclContextMap;
+
+  /// A mapping from TraitDecl to type implementation maps.
+  /// Maps (TraitDecl, QualType) -> VarDecl for trait implementations.
+  mutable llvm::DenseMap<std::pair<const TraitDecl *, QualType>, VarDecl *>
+      TraitImplMap;
+
+  mutable llvm::DenseMap<NamedDecl *,
+                         llvm::DenseMap<const Stmt *, SmallVector<VarDecl *>>>
+      DestructMap;
+  /// A mapping to contain the declaration and its desugared decls.
+  mutable llvm::DenseMap<const Decl *, SmallVector<NamedDecl *>>
+      BSCDesugaredMap;
+  llvm::SmallVector<RecordDecl *> InstantiationVec;
+
+  #endif
+
 private:
   friend class ASTDeclReader;
   friend class ASTReader;
@@ -1210,6 +1228,9 @@ public:
 
   // Builtin Types.
   CanQualType VoidTy;
+  #if ENABLE_BSC
+  CanQualType ThisTy;
+  #endif
   CanQualType BoolTy;
   CanQualType CharTy;
   CanQualType WCharTy;  // [C++ 3.9.1p5].

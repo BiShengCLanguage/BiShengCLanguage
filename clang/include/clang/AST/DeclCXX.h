@@ -472,6 +472,7 @@ private:
     return static_cast<LambdaDefinitionData&>(*DD);
   }
 
+  #if !ENABLE_BSC
   /// The template or declaration that this declaration
   /// describes or was instantiated from, respectively.
   ///
@@ -483,6 +484,7 @@ private:
   /// instantiated or specialized.
   llvm::PointerUnion<ClassTemplateDecl *, MemberSpecializationInfo *>
       TemplateOrInstantiation;
+  #endif
 
   /// Called from setBases and addedMember to notify the class that a
   /// direct or virtual base class or a member of class type has been added.
@@ -1500,6 +1502,7 @@ public:
   /// the CXXRecordDecl X<T>::A. When a complete definition of
   /// X<int>::A is required, it will be instantiated from the
   /// declaration returned by getInstantiatedFromMemberClass().
+  #if !ENABLE_BSC
   CXXRecordDecl *getInstantiatedFromMemberClass() const;
 
   /// If this class is an instantiation of a member class of a
@@ -1543,6 +1546,7 @@ public:
     return const_cast<CXXRecordDecl *>(const_cast<const CXXRecordDecl *>(this)
                                            ->getTemplateInstantiationPattern());
   }
+  #endif
 
   /// Returns the destructor decl for this class.
   CXXDestructorDecl *getDestructor() const;
@@ -1571,6 +1575,7 @@ public:
     return const_cast<FunctionDecl*>(
         const_cast<const CXXRecordDecl*>(this)->isLocalClass());
   }
+  #endif
 
   /// Determine whether this dependent class is a current instantiation,
   /// when viewed from within the given context.

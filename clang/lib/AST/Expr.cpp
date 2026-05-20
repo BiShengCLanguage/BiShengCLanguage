@@ -2650,6 +2650,12 @@ bool Expr::isUnusedResultAWarning(const Expr *&WarnE, SourceLocation &Loc,
     case UO_Plus:
     case UO_Minus:
     case UO_AddrOf:
+#if ENABLE_BSC
+    case UO_AddrMut:
+    case UO_AddrConst:
+    case UO_AddrMutDeref:
+    case UO_AddrConstDeref:
+#endif
     case UO_Not:
     case UO_LNot:
     case UO_Deref:
@@ -2794,6 +2800,13 @@ bool Expr::isUnusedResultAWarning(const Expr *&WarnE, SourceLocation &Loc,
     }
     return false;
   }
+
+  #if ENABLE_BSC
+  case AwaitExprClass: {
+    return cast<AwaitExpr>(this)->getSubExpr()->isUnusedResultAWarning(
+        WarnE, Loc, R1, R2, Ctx);
+  }
+  #endif
 
   // If we don't know precisely what we're looking at, let's not warn.
   case UnresolvedLookupExprClass:
@@ -3696,6 +3709,9 @@ bool Expr::HasSideEffects(const ASTContext &Ctx,
   case CoawaitExprClass:
   case DependentCoawaitExprClass:
   case CoyieldExprClass:
+  #if ENABLE_BSC
+  case AwaitExprClass:
+  #endif
     // These always have a side-effect.
     return true;
 

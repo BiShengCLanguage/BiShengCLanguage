@@ -1,0 +1,39 @@
+// Always enable asserts.
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+
+#include "rc.hbs"
+#include "cell.hbs"
+
+_Owned struct B;
+
+_Owned struct A {
+_Public:
+    int value;
+    RefCell<Rc<B>> c;
+};
+
+_Owned struct B {
+_Public:
+    int value;
+    RefCell<Weak<A>> d;
+};
+
+void test() {
+    B b = { .value = 5 };
+    Rc<B> bp = Rc<B>::new(b);
+
+    A a = { .value = 10 };
+    RefMut<Rc<B>> rm_a_b = a.c.borrow_mut();
+    *(rm_a_b.deref()) = bp.clone();
+    Rc<A> ap = Rc<A>::new(a);
+	
+    RefMut<Weak<A>> rm_b_a = bp.deref()->d.borrow_mut();
+    *(rm_b_a.deref()) = Weak<A>::new(&_Const ap);
+}
+
+int main() {
+    test();
+    return 0;
+}

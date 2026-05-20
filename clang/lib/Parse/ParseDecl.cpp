@@ -1919,6 +1919,28 @@ Parser::DeclGroupPtrTy Parser::ParseDeclaration(DeclaratorContext Context,
     SingleDecl = ParseStaticAssertDeclaration(DeclEnd);
     break;
   default:
+#if ENABLE_BSC
+    if (getLangOpts().BSC && Tok.is(tok::kw_typedef) &&
+        PP.LookAhead(0).is(tok::identifier) && PP.LookAhead(1).is(tok::equal)) {
+      // Only handle typealias declaration without template, for example:
+      //   typedef MyLongInt = long int;
+      //   typedef MyInt = typeof(3 + 5);
+      //   typedef MyS = struct S<int>;
+      // Typealias declaration with template will be handled in ParseDeclarationStartingWithTemplate().
+      ParsedAttributes Attrs(AttrFactory);
+      takeAndConcatenateAttrs(DeclAttrs, DeclSpecAttrs, Attrs);
+      return ParseUsingDirectiveOrDeclaration(Context, ParsedTemplateInfo(),
+                                              DeclEnd, Attrs);
+    }
+    // parse BSC generic declaration
+    // TODO: change if statement entrance condition, abandon isBSCTemplateDecl()
+    if (isBSCTemplateDecl()) {
+      ProhibitAttributes(DeclAttrs);
+      SingleDecl =
+          ParseDeclarationStartingWithTemplate(Context, DeclEnd, DeclAttrs);
+      break;
+    }
+#endif
     return ParseSimpleDeclaration(Context, DeclEnd, DeclAttrs, DeclSpecAttrs,
                                   true, nullptr, DeclSpecStart);
   }
@@ -2611,6 +2633,11 @@ Decl *Parser::ParseDeclarationAfterDeclaratorAndAttributes(
 
       PreferredType.enterVariableInit(Tok.getLocation(), ThisDecl);
       ExprResult Init = ParseInitializer();
+#if ENABLE_BSC
+      if (getLangOpts().BSC) {
+        Actions.CheckMoveVarMemoryLeak(Init.get(), EqualLoc);
+      }
+#endif
 
       // If this is the only decl in (possibly) range based for statement,
       // our best guess is that the user meant ':' instead of '='.
@@ -2755,6 +2782,10 @@ void Parser::ParseSpecifierQualifierList(
   if (Specs & DeclSpec::PQ_FunctionSpecifier) {
     if (DS.isInlineSpecified())
       Diag(DS.getInlineSpecLoc(), diag::err_typename_invalid_functionspec);
+#if ENABLE_BSC
+    if (DS.isAsyncSpecified())
+      Diag(DS.getAsyncSpecLoc(), diag::err_typename_invalid_functionspec);
+#endif
     if (DS.isVirtualSpecified())
       Diag(DS.getVirtualSpecLoc(), diag::err_typename_invalid_functionspec);
     if (DS.hasExplicitSpecifier())
@@ -2885,6 +2916,13 @@ bool Parser::ParseImplicitInt(DeclSpec &DS, CXXScopeSpec *SS,
         TagKind=tok::kw___interface;break;
       case DeclSpec::TST_class:
         TagName="class" ; FixitTagName = "class " ;TagKind=tok::kw_class ;break;
+#if ENABLE_BSC
+      case DeclSpec::TST_trait:
+        TagName = "_Trait";
+        FixitTagName = "_Trait ";
+        TagKind = tok::kw__Trait;
+        break;
+#endif
     }
 
     if (TagName) {
@@ -3383,7 +3421,6 @@ void Parser::ParseDeclarationSpecifiers(
     // This value needs to be set to the location of the last token if the last
     // token of the specifier is already consumed.
     SourceLocation ConsumedEnd;
-
     // HACK: MSVC doesn't consider _Atomic to be a keyword and its STL
     // implementation for VS2013 uses _Atomic as an identifier for one of the
     // classes in <atomic>.
@@ -3716,6 +3753,17 @@ void Parser::ParseDeclarationSpecifiers(
       TypeResult T = getTypeAnnotation(Tok);
       isInvalid = DS.SetTypeSpecType(DeclSpec::TST_typename, Loc, PrevSpec,
                                      DiagID, T, Policy);
+#if ENABLE_BSC
+      if (T.get() && !T.get().get().isNull() &&
+          (T.get().get().getCanonicalType()->isOwnedStructureType() ||
+           T.get()
+               .get()
+               .getCanonicalType()
+               ->isOwnedTemplateSpecializationType())) {
+        isInvalid = DS.SetTypeQual(DeclSpec::TQ_owned, Loc, PrevSpec, DiagID,
+                                   getLangOpts());
+      }
+#endif
       if (isInvalid)
         break;
 
@@ -3780,14 +3828,52 @@ void Parser::ParseDeclarationSpecifiers(
 
       // In C++, check to see if this is a scope specifier like foo::bar::, if
       // so handle it as such.  This is important for ctor parsing.
-      if (getLangOpts().CPlusPlus) {
+      // In BSC, these types may be a generic type without tag or a generic typealias which should be annotated here:
+      //     1) the return type of a function
+      //     2) the extended type of a member function
+      //     3) the type of an impl trait decl
+      // for example:
+      //     struct S<T> {};
+      //     typedef MyS<T> = struct S<T>;
+      //     S<T> foo1<T>();
+      //     MyS<T> foo2<T>();
+      //     S<int> foo3();
+      //     MyS<int> foo4();
+      //     void S<T>::foo5<T>(This* this);
+      //     void MyS<T>::foo6<T>(This* this);
+      //     impl trait F for S<int>;
+      //     impl trait F for MyS<int>;
+      if (getLangOpts().CPlusPlus
+#if ENABLE_BSC
+          || (getLangOpts().BSC && NextToken().is(tok::less))
+#endif
+      ) {
         // C++20 [temp.spec] 13.9/6.
         // This disables the access checking rules for function template
         // explicit instantiation and explicit specialization:
         // - `return type`.
         SuppressAccessChecks SAC(*this, IsTemplateSpecOrInst);
-
-        const bool Success = TryAnnotateCXXScopeToken(EnteringContext);
+        bool Success = false;
+#if ENABLE_BSC
+        // In BSC, extend type of a member function may be a generic type without tag, for example:
+        //   struct S<T> {};
+        //   void S<T>::foo<T>(This* this) {}
+        // extended type `S<T>` should be annotated,
+        if (DSContext == DeclSpecContext::DSC_BSC_scope_specifier) {
+          if (ExtendedTypeOfBSCMemberFunctionIsTypealias(DS)) {
+            continue;
+          }
+          CXXScopeSpec Spec;
+          if (ParseOptionalBSCGenericSpecifier(Spec, /*ObjectType=*/nullptr,
+                                               /*ObjectHadErrors=*/false,
+                                               EnteringContext,
+                                               /*IsTemplated=*/false))
+            Success = true;
+          if (Spec.isEmpty())
+            Success = false;
+        } else
+#endif
+        Success = TryAnnotateCXXScopeToken(EnteringContext);
 
         if (IsTemplateSpecOrInst)
           SAC.done();
@@ -3847,6 +3933,11 @@ void Parser::ParseDeclarationSpecifiers(
           goto DoneWithDeclSpec;
         if (Tok.isNot(tok::identifier))
           continue;
+#if ENABLE_BSC
+        if (getLangOpts().BSC && getCurScope() && getCurScope()->isTemplateParamScope() &&
+            HandleBSCUnknownTypeName(DS))
+          continue;
+#endif
         ParsedAttributes Attrs(AttrFactory);
         if (ParseImplicitInt(DS, nullptr, TemplateInfo, AS, DSContext, Attrs)) {
           if (!Attrs.empty()) {
@@ -3891,7 +3982,13 @@ void Parser::ParseDeclarationSpecifiers(
           DS.SetRangeEnd(NewEndLoc);
         }
       }
-
+#if ENABLE_BSC
+      if (getLangOpts().BSC &&
+          TypeRep.get().getTypePtr()->isOwnedStructureType()) {
+        DS.SetTypeQual(DeclSpec::TQ_owned, Loc, PrevSpec, DiagID,
+                       getLangOpts());
+      }
+#endif
       // Need to support trailing type qualifiers (e.g. "id<p> const").
       // If a type specifier follows, it will be diagnosed elsewhere.
       continue;
@@ -4441,6 +4538,22 @@ void Parser::ParseDeclarationSpecifiers(
                                      PrevSpec, DiagID, Policy);
       break;
 
+    // safe-specifier:
+#if ENABLE_BSC
+    case tok::kw__Async:
+      isInvalid = DS.setFunctionSpecAsync(Loc, PrevSpec, DiagID);
+      break;
+    case tok::kw__Safe:
+    case tok::kw__Unsafe: {
+      SafeZoneSpecifier SafeZoneSpec = SZ_Unsafe;
+      if (Tok.is(tok::kw__Safe)) {
+        SafeZoneSpec = SZ_Safe;
+      }
+      isInvalid =
+          DS.setFunctionSafeZoneSpecifier(Loc, PrevSpec, DiagID, SafeZoneSpec);
+      break;
+    }
+#endif
     // class-specifier:
     case tok::kw_class:
     case tok::kw_struct:
@@ -4471,6 +4584,17 @@ void Parser::ParseDeclarationSpecifiers(
       ParseEnumSpecifier(Loc, DS, TemplateInfo, AS, DSContext);
       continue;
 
+    // trait-specifier:
+#if ENABLE_BSC
+    case tok::kw__Trait: {
+      ConsumeToken();
+      ParsedAttributes Attributes(AttrFactory);
+      ParseTraitSpecifier(Loc, DS, TemplateInfo, EnteringContext, DSContext,
+                          Attributes);
+      continue;
+    }
+#endif
+
     // cv-qualifier:
     case tok::kw_const:
       isInvalid = DS.SetTypeQual(DeclSpec::TQ_const, Loc, PrevSpec, DiagID,
@@ -4484,6 +4608,25 @@ void Parser::ParseDeclarationSpecifiers(
       isInvalid = DS.SetTypeQual(DeclSpec::TQ_restrict, Loc, PrevSpec, DiagID,
                                  getLangOpts());
       break;
+
+    // owned-qualifier:
+#if ENABLE_BSC
+    case tok::kw__Owned:
+      isInvalid = DS.SetTypeQual(DeclSpec::TQ_owned, Loc, PrevSpec, DiagID,
+                                 getLangOpts());
+      break;
+
+    // borrow-qualifier:
+    case tok::kw__Borrow:
+      isInvalid = DS.SetTypeQual(DeclSpec::TQ_borrow, Loc, PrevSpec, DiagID,
+                                 getLangOpts());
+      break;
+    // array element qualifier:
+    case tok::kw__ArrayElem:
+      isInvalid = DS.SetTypeQual(DeclSpec::TQ_arrayelem, Loc, PrevSpec, DiagID,
+                                 getLangOpts());
+      break;
+#endif
 
     // C++ typename-specifier:
     case tok::kw_typename:
@@ -4500,6 +4643,13 @@ void Parser::ParseDeclarationSpecifiers(
     case tok::kw_typeof_unqual:
       ParseTypeofSpecifier(DS);
       continue;
+
+    // BSC conditional support.
+#if ENABLE_BSC
+    case tok::kw___conditional:
+      ParseConditionalSpecifier(DS);
+      continue;
+#endif
 
     case tok::annot_decltype:
       ParseDecltypeSpecifier(DS);
@@ -4621,6 +4771,15 @@ void Parser::ParseDeclarationSpecifiers(
 
     DS.SetRangeEnd(ConsumedEnd.isValid() ? ConsumedEnd : Tok.getLocation());
 
+#if ENABLE_BSC
+    // Handle the case where the "_Safe" keyword modifies the function pointer
+    if (getCurScope() &&
+        getCurScope()->getScopeSafeZoneSource() == SZS_SafeStmt) {
+      DS.SetSafeZoneSpecifier(getCurScope()->getScopeSafeZoneSpecifier());
+      DS.SetSafeZoneSpecifierLoc(getCurScope()->getScopeSafeZoneLoc());
+    }
+#endif
+
     // If the specifier wasn't legal, issue a diagnostic.
     if (isInvalid) {
       assert(PrevSpec && "Method did not return previous specifier!");
@@ -4639,9 +4798,10 @@ void Parser::ParseDeclarationSpecifiers(
         Diag(Loc, DiagID) << PrevSpec;
     }
 
-    if (DiagID != diag::err_bool_redeclaration && ConsumedEnd.isInvalid())
+    if (DiagID != diag::err_bool_redeclaration && ConsumedEnd.isInvalid()) {
       // After an error the next token can be an annotation token.
       ConsumeAnyToken();
+    }
 
     AttrsLastTime = false;
   }
@@ -5536,7 +5696,9 @@ bool Parser::isKnownToBeTypeSpecifier(const Token &Tok) const {
   case tok::kw_union:
     // enum-specifier
   case tok::kw_enum:
-
+#if ENABLE_BSC
+  case tok::kw__Trait:
+#endif
     // typedef-name
   case tok::annot_typename:
     return true;
@@ -5620,12 +5782,19 @@ bool Parser::isTypeSpecifierQualifier() {
   case tok::kw_union:
     // enum-specifier
   case tok::kw_enum:
-
+#if ENABLE_BSC
+  case tok::kw__Trait:
+#endif
     // type-qualifier
   case tok::kw_const:
   case tok::kw_volatile:
   case tok::kw_restrict:
   case tok::kw__Sat:
+#if ENABLE_BSC
+  case tok::kw__Owned:
+  case tok::kw__Borrow:
+  case tok::kw__ArrayElem:
+#endif
 
     // Debugger support.
   case tok::kw___unknown_anytype:
@@ -5834,15 +6003,29 @@ bool Parser::isDeclarationSpecifier(
   case tok::kw___interface:
     // enum-specifier
   case tok::kw_enum:
-
+#if ENABLE_BSC
+  case tok::kw__Trait:
+#endif
     // type-qualifier
   case tok::kw_const:
   case tok::kw_volatile:
   case tok::kw_restrict:
+#if ENABLE_BSC
+  case tok::kw__Owned:
+  case tok::kw__Borrow:
+  case tok::kw__ArrayElem:
+#endif
   case tok::kw__Sat:
 
     // function-specifier
   case tok::kw_inline:
+#if ENABLE_BSC
+  case tok::kw__Async:
+  case tok::kw__Safe:
+  case tok::kw__Unsafe:
+  // BSC conditional support.
+  case tok::kw___conditional:
+#endif
   case tok::kw_virtual:
   case tok::kw_explicit:
   case tok::kw__Noreturn:
@@ -6335,6 +6518,71 @@ void Parser::ParseDeclaratorInternal(Declarator &D,
   if (Diags.hasAllExtensionsSilenced())
     D.setExtension();
 
+#if ENABLE_BSC
+  // BSC
+  // Skip tentative extended-type parse inside a template-parameter list
+  // (e.g. `T Foo<T>(...)`) except for the class-key extended member form
+  // `void struct S<T>::member` / `void union U<T>::member`, where Sema may
+  // re-enter template parameter scope for the class template's parameters.
+  if (getLangOpts().BSC && FindUntil(tok::coloncolon)) {
+    const bool InTmplParamScope =
+        getCurScope() && getCurScope()->isTemplateParamScope();
+    bool AllowTentativeBSCScopeSpec = !InTmplParamScope;
+    if (InTmplParamScope) {
+      const bool BSCClassKeyExtendedMember =
+          Tok.isOneOf(tok::kw_struct, tok::kw_union, tok::kw_enum) &&
+          NextToken().is(tok::identifier) && GetLookAheadToken(2).is(tok::less);
+      const bool BSCIdTemplateExtendedMember =
+          BSCTemplateIdIsImmediatelyFollowedByColonColon() &&
+          !DeclSpec::isDeclRep(D.getDeclSpec().getTypeSpecType());
+      AllowTentativeBSCScopeSpec =
+          BSCClassKeyExtendedMember || BSCIdTemplateExtendedMember;
+    }
+    if (AllowTentativeBSCScopeSpec) {
+      TentativeParsingAction TPA(*this);
+      DeclSpec DS(AttrFactory);
+      ParseBSCScopeSpecifiers(DS);
+      // Qualified BSC member declarator requires `::` right after the extended-type
+      // specifier sequence. If not, we mis-disambiguated (e.g. `int i i::foo()`):
+      // revert the scope-spec parse and fall through so the declarator is parsed
+      // normally. (Without revert, the first `i` is already consumed and Sema may
+      // be driven down a bogus path before we bail.)
+      if (TryConsumeToken(tok::coloncolon)) {
+        TPA.Commit();
+        BSCScopeSpec BSS;
+        BSS.setBeginLoc(DS.getBeginLoc());
+        Actions.ConvertBSCScopeSpecToType(D, DS.getBeginLoc(), true, BSS, DS);
+        D.getBSCScopeSpec() = BSS;
+        (this->*DirectDeclParser)(D);
+        return;
+      }
+      TPA.Revert();
+    }
+  }
+
+  // Member function which is defined inside owned struct.
+  if (getLangOpts().BSC && Actions.CurContext->isRecord()) {
+    RecordDecl *RD = cast<RecordDecl>(Actions.CurContext);
+    if (RD->isOwnedDecl()) {
+      BSCScopeSpec BSS;
+      BSS.setBeginLoc(D.getBeginLoc());
+      QualType ExtendedTy(RD->getTypeForDecl(), 0);
+
+      const Type *BasedType = ExtendedTy.getCanonicalType().getTypePtr();
+      if (const InjectedClassNameType *ICT =
+              dyn_cast<const InjectedClassNameType>(BasedType)) {
+        ExtendedTy = ICT->getInjectedSpecializationType();
+        BasedType = ExtendedTy.getCanonicalType().getTypePtr();
+      }
+      // add owned qualifiers for ExtendedTy.
+      ExtendedTy.addFastQualifiers(Qualifiers::Owned);
+      BSS.setExtendedType(ExtendedTy);
+      Actions.AddToBSCDeclContextMap(BasedType);
+      D.getBSCScopeSpec() = BSS;
+    }
+  }
+#endif
+
   // C++ member pointers start with a '::' or a nested-name.
   // Member pointers get special handling, since there's no place for the
   // scope spec in the generic path below.
@@ -6534,7 +6782,15 @@ static SourceLocation getMissingDeclaratorIdLoc(Declarator &D,
 void Parser::ParseDirectDeclarator(Declarator &D) {
   DeclaratorScopeObj DeclScopeObj(*this, D.getCXXScopeSpec());
 
-  if (getLangOpts().CPlusPlus && D.mayHaveIdentifier()) {
+  // Add language judgement for BSC template entrance.
+  if ((getLangOpts().CPlusPlus
+#if ENABLE_BSC
+       ||
+       (getLangOpts().BSC && (Actions.getCurScope()->isTemplateParamScope() ||
+                              Actions.getCurScope()->isClassScope()))
+#endif
+           ) &&
+      D.mayHaveIdentifier()) {
     // This might be a C++17 structured binding.
     if (Tok.is(tok::l_square) && !D.mayOmitIdentifier() &&
         D.getCXXScopeSpec().isEmpty())
@@ -6857,7 +7113,15 @@ void Parser::ParseDirectDeclarator(Declarator &D) {
       if (IsFunctionDeclaration)
         Actions.ActOnStartFunctionDeclarationDeclarator(D,
                                                         TemplateParameterDepth);
-      ParseFunctionDeclarator(D, attrs, T, IsAmbiguous);
+#if ENABLE_BSC
+      bool isTraitMem = D.getIsTraitMember();
+#endif
+      ParseFunctionDeclarator(D, attrs, T, IsAmbiguous
+#if ENABLE_BSC
+                              ,
+                              false, isTraitMem
+#endif
+      );
       if (IsFunctionDeclaration)
         Actions.ActOnFinishFunctionDeclarationDeclarator(D);
       PrototypeScope.Exit();
@@ -7151,8 +7415,12 @@ void Parser::InitCXXThisScopeForDeclaratorIfRelevant(
 void Parser::ParseFunctionDeclarator(Declarator &D,
                                      ParsedAttributes &FirstArgAttrs,
                                      BalancedDelimiterTracker &Tracker,
-                                     bool IsAmbiguous,
-                                     bool RequiresArg) {
+                                     bool IsAmbiguous, bool RequiresArg
+#if ENABLE_BSC
+                                     ,
+                                     bool isTraitMem
+#endif
+) {
   assert(getCurScope()->isFunctionPrototypeScope() &&
          "Should call from a Function scope");
   // lparen is already consumed!
@@ -7187,6 +7455,18 @@ void Parser::ParseFunctionDeclarator(Declarator &D,
   LParenLoc = Tracker.getOpenLocation();
   StartLoc = LParenLoc;
 
+#if ENABLE_BSC
+  // Update the current scope to a safe scope, will be used by function
+  // parameters.
+  SafeZoneSpecifier SafeZoneSpec = D.getDeclSpec().getSafeZoneSpecifier();
+  if (SafeZoneSpec != SZ_None) {
+    getCurScope()->setScopeSafeZoneSpecifier(SafeZoneSpec);
+    getCurScope()->setScopeSafeZoneSource(SZS_Function);
+    getCurScope()->setScopeSafeZoneLoc(
+        D.getDeclSpec().getSafeZoneSpecifierLoc());
+  }
+#endif
+
   if (isFunctionDeclaratorIdentifierList()) {
     if (RequiresArg)
       Diag(Tok, diag::err_argument_required_after_attribute);
@@ -7220,7 +7500,12 @@ void Parser::ParseFunctionDeclarator(Declarator &D,
     LocalEndLoc = RParenLoc;
     EndLoc = RParenLoc;
 
-    if (getLangOpts().CPlusPlus) {
+    // Change branch entering condition, reusing C++ parse code when parsing
+    if (getLangOpts().CPlusPlus
+#if ENABLE_BSC
+        || getLangOpts().BSC
+#endif
+    ) {
       // FIXME: Accept these components in any order, and produce fixits to
       // correct the order if the user gets it wrong. Ideally we should deal
       // with the pure-specifier in the same way.
@@ -7657,6 +7942,17 @@ void Parser::ParseParameterDeclarationClause(
           }
         }
       }
+      // the trait's function params must begin with This * this
+#if ENABLE_BSC
+      if (ParamInfo.empty() && isTraitMem) {
+        if (DS.getTypeSpecType() != TST_This ||
+            !ParmDeclarator.getIdentifier() ||
+            ParmDeclarator.getIdentifier()->getName() != "this") {
+          Diag(ParmDeclarator.getIdentifierLoc(),
+               diag::invalid_param_for_trait_member);
+        }
+      }
+#endif
 
       ParamInfo.push_back(DeclaratorChunk::ParamInfo(ParmII,
                                           ParmDeclarator.getIdentifierLoc(),

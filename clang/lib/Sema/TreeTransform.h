@@ -15,6 +15,10 @@
 
 #include "CoroutineStmtBuilder.h"
 #include "TypeLocBuilder.h"
+#if ENABLE_BSC
+#include "clang/AST/BSC/ExprBSC.h"
+#include "clang/AST/BSC/StmtBSC.h"
+#endif
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
@@ -1038,7 +1042,15 @@ public:
   QualType RebuildRecordType(RecordDecl *Record) {
     return SemaRef.Context.getTypeDeclType(Record);
   }
+  #if ENABLE_BSC
+  QualType RebuildTraitType(TraitDecl *Trait) {
+    return SemaRef.Context.getTypeDeclType(Trait);
+  }
 
+  QualType RebuildConditionalType(llvm::Optional<bool> CondRes, Expr* CondE, QualType T1, QualType T2) {
+    return SemaRef.Context.getConditionalType(CondRes, CondE, T1, T2);
+  }
+  #endif
   /// Build a new Enum type.
   QualType RebuildEnumType(EnumDecl *Enum) {
     return SemaRef.Context.getTypeDeclType(Enum);
@@ -1389,6 +1401,26 @@ public:
                               SourceLocation ColonLoc, Stmt *SubStmt) {
     return SemaRef.ActOnLabelStmt(IdentLoc, L, ColonLoc, SubStmt);
   }
+
+#if ENABLE_BSC
+  /// Build a new safe statement.
+  ///
+  /// By default, performs semantic analysis to build the new statement.
+  /// Subclasses may override this routine to provide different behavior.
+  StmtResult RebuildSafeStmt(SourceLocation SafeZoneLoc,
+                             SafeZoneSpecifier safeZoneSpec, Stmt *SubStmt) {
+    return SemaRef.ActOnSafeStmt(SafeZoneLoc, safeZoneSpec, SubStmt);
+  }
+
+  /// Build a new safe expression.
+  ///
+  /// By default, performs semantic analysis to build the new statement.
+  /// Subclasses may override this routine to provide different behavior.
+  ExprResult RebuildSafeExpr(SourceLocation SafeZoneLoc,
+                             SafeZoneSpecifier safeZoneSpec, Expr *SubExpr) {
+    return SemaRef.ActOnSafeExpr(SafeZoneLoc, safeZoneSpec, SubExpr);
+  }
+#endif
 
   /// Build a new attributed statement.
   ///
@@ -3046,10 +3078,20 @@ public:
   ///
   /// By default, performs semantic analysis to build the new expression.
   /// Subclasses may override this routine to provide different behavior.
-  ExprResult RebuildInitList(SourceLocation LBraceLoc,
-                             MultiExprArg Inits,
+  ExprResult RebuildInitList(SourceLocation LBraceLoc, MultiExprArg Inits,
+#if ENABLE_BSC
+                             unsigned DesugaredIndex,
+#endif
                              SourceLocation RBraceLoc) {
+#if ENABLE_BSC
+    auto res = SemaRef.BuildInitList(LBraceLoc, Inits, RBraceLoc);
+    if (res.isUsable() && isa<InitListExpr>(res.get())) {
+      res.template getAs<InitListExpr>()->setDesugaredIndex(DesugaredIndex);
+    }
+    return res;
+#else
     return SemaRef.BuildInitList(LBraceLoc, Inits, RBraceLoc);
+#endif
   }
 
   /// Build a new designated initializer expression.
@@ -4095,6 +4137,16 @@ public:
                                      Sema::AtomicArgumentOrder::AST);
   }
 
+  #if ENABLE_BSC
+  /// Build a new await operation expression.
+  ///
+  /// By default, performs semantic analysis to build the new expression.
+  /// Subclasses may override this routine to provide different behavior.
+  ExprResult RebuildAwaitExpr(SourceLocation BuiltinLoc, Expr *SubExprs) {
+    return getSema().BuildAwaitExpr(BuiltinLoc, SubExprs);
+  }
+  #endif
+
   ExprResult RebuildRecoveryExpr(SourceLocation BeginLoc, SourceLocation EndLoc,
                                  ArrayRef<Expr *> SubExprs, QualType Type) {
     return getSema().CreateRecoveryExpr(BeginLoc, EndLoc, SubExprs, Type);
@@ -4424,13 +4476,23 @@ ExprResult TreeTransform<Derived>::TransformInitializer(Expr *Init,
   SmallVector<Expr*, 8> NewArgs;
   bool ArgChanged = false;
   if (getDerived().TransformExprs(Construct->getArgs(), Construct->getNumArgs(),
-                                  /*IsCall*/true, NewArgs, &ArgChanged))
+                                  /*IsCall*/ true, NewArgs, &ArgChanged))
     return ExprError();
 
   // If this was list initialization, revert to syntactic list form.
-  if (Construct->isListInitialization())
+  if (Construct->isListInitialization()) {
+#if ENABLE_BSC
+    unsigned DesugaredIndex = 0;
+    if (auto ILE = dyn_cast<InitListExpr>(Construct)) {
+      DesugaredIndex = ILE->getDesugaredIndex();
+    }
+    return getDerived().RebuildInitList(Construct->getBeginLoc(), NewArgs,
+                                        DesugaredIndex, Construct->getEndLoc());
+#else
     return getDerived().RebuildInitList(Construct->getBeginLoc(), NewArgs,
                                         Construct->getEndLoc());
+#endif
+  }
 
   // Build a ParenListExpr to represent anything else.
   SourceRange Parens = Construct->getParenOrBraceRange();
@@ -6822,6 +6884,58 @@ QualType TreeTransform<Derived>::TransformTypeOfType(TypeLocBuilder &TLB,
   return Result;
 }
 
+#if ENABLE_BSC
+template<typename Derived>
+QualType TreeTransform<Derived>::TransformConditionalType(TypeLocBuilder &TLB,
+                                                          ConditionalTypeLoc TL) {
+  SourceLocation ConditionalLoc = TL.getConditionalLoc();
+  llvm::Optional<bool> CondResult = TL.getCondResult();
+  Expr* Old_CondExpr = TL.getCondExpr();
+  Expr* New_CondExpr = Old_CondExpr;
+  if (!CondResult) {
+    ExprResult CondExpr = getDerived().TransformExpr(Old_CondExpr);
+    if (CondExpr.isInvalid())
+      return QualType();
+    Sema::ConditionResult Cond = getSema().ActOnCondition(nullptr, ConditionalLoc, CondExpr.get(),
+                                                        Sema::ConditionKind::ConstexprIf,
+                                                        /*MissingOK=*/false);
+    if (Cond.isInvalid())
+      return QualType();
+    CondResult = Cond.getKnownValue();
+    New_CondExpr = CondExpr.get();
+  }
+
+  TypeSourceInfo* Old_ConditionalTypeInfo1 = TL.getConditionalTInfo1();
+  TypeSourceInfo* New_ConditionalTypeInfo1 = getDerived().TransformType(Old_ConditionalTypeInfo1);
+  if (!New_ConditionalTypeInfo1)
+    return QualType();
+
+  TypeSourceInfo* Old_ConditionalTypeInfo2 = TL.getConditionalTInfo2();
+  TypeSourceInfo* New_ConditionalTypeInfo2 = getDerived().TransformType(Old_ConditionalTypeInfo2);
+  if (!New_ConditionalTypeInfo2)
+    return QualType();
+
+  QualType Result = TL.getType();
+  if (getDerived().AlwaysRebuild()
+      || Old_CondExpr != New_CondExpr
+      || Old_ConditionalTypeInfo1 != New_ConditionalTypeInfo1
+      || Old_ConditionalTypeInfo2 != New_ConditionalTypeInfo2) {
+    Result = getDerived().RebuildConditionalType(CondResult, New_CondExpr,
+                                                 New_ConditionalTypeInfo1->getType(),
+                                                 New_ConditionalTypeInfo2->getType());
+    if (Result.isNull())
+      return QualType();
+  }
+
+  ConditionalTypeLoc NewTL = TLB.push<ConditionalTypeLoc>(Result);
+  NewTL.setConditionalLoc(TL.getConditionalLoc());
+  NewTL.setConditionalTInfo1(New_ConditionalTypeInfo1);
+  NewTL.setConditionalTInfo2(New_ConditionalTypeInfo2);
+  NewTL.setUnderlyingTInfo(CondResult ? New_ConditionalTypeInfo1 : New_ConditionalTypeInfo2);
+  return Result;
+}
+#endif
+
 template<typename Derived>
 QualType TreeTransform<Derived>::TransformDecltypeType(TypeLocBuilder &TLB,
                                                        DecltypeTypeLoc TL) {
@@ -7046,6 +7160,30 @@ QualType TreeTransform<Derived>::TransformRecordType(TypeLocBuilder &TLB,
   return Result;
 }
 
+#if ENABLE_BSC
+template <typename Derived>
+QualType TreeTransform<Derived>::TransformTraitType(TypeLocBuilder &TLB,
+                                                    TraitTypeLoc TL) {
+  const TraitType *T = TL.getTypePtr();
+  TraitDecl *Trait = cast_or_null<TraitDecl>(
+      getDerived().TransformDecl(TL.getNameLoc(), T->getDecl()));
+  if (!Trait)
+    return QualType();
+
+  QualType Result = TL.getType();
+  if (getDerived().AlwaysRebuild() || Trait != T->getDecl()) {
+    Result = getDerived().RebuildTraitType(Trait);
+    if (Result.isNull())
+      return QualType();
+  }
+
+  TraitTypeLoc NewTL = TLB.push<TraitTypeLoc>(Result);
+  NewTL.setNameLoc(TL.getNameLoc());
+
+  return Result;
+}
+#endif
+
 template<typename Derived>
 QualType TreeTransform<Derived>::TransformEnumType(TypeLocBuilder &TLB,
                                                    EnumTypeLoc TL) {
@@ -7082,6 +7220,21 @@ QualType TreeTransform<Derived>::TransformInjectedClassNameType(
   TLB.pushTypeSpec(T).setNameLoc(TL.getNameLoc());
   return T;
 }
+
+#if ENABLE_BSC
+template <typename Derived>
+QualType TreeTransform<Derived>::TransformInjectedTraitNameType(
+    TypeLocBuilder &TLB, InjectedTraitNameTypeLoc TL) {
+  Decl *D =
+      getDerived().TransformDecl(TL.getNameLoc(), TL.getTypePtr()->getDecl());
+  if (!D)
+    return QualType();
+
+  QualType T = SemaRef.Context.getTypeDeclType(cast<TypeDecl>(D));
+  TLB.pushTypeSpec(T).setNameLoc(TL.getNameLoc());
+  return T;
+}
+#endif
 
 template<typename Derived>
 QualType TreeTransform<Derived>::TransformTemplateTypeParmType(
@@ -8142,11 +8295,18 @@ TreeTransform<Derived>::TransformCompoundStmt(CompoundStmt *S,
   if (!getDerived().AlwaysRebuild() &&
       !SubStmtChanged)
     return S;
-
-  return getDerived().RebuildCompoundStmt(S->getLBracLoc(),
-                                          Statements,
-                                          S->getRBracLoc(),
-                                          IsStmtExpr);
+#if ENABLE_BSC
+  StmtResult Stmt = getDerived().RebuildCompoundStmt(
+      S->getLBracLoc(), Statements, S->getRBracLoc(), IsStmtExpr);
+  if (!Stmt.isInvalid()) {
+    auto *CS = dyn_cast<CompoundStmt>(Stmt.get());
+    CS->setCompSafeZoneSpecifier(S->getCompSafeZoneSpecifier());
+  }
+  return Stmt;
+#else
+  return getDerived().RebuildCompoundStmt(S->getLBracLoc(), Statements,
+                                          S->getRBracLoc(), IsStmtExpr);
+#endif
 }
 
 template<typename Derived>
@@ -8227,6 +8387,41 @@ TreeTransform<Derived>::TransformLabelStmt(LabelStmt *S, StmtDiscardKind SDK) {
                                        cast<LabelDecl>(LD), SourceLocation(),
                                        SubStmt.get());
 }
+
+#if ENABLE_BSC
+template <typename Derived>
+StmtResult TreeTransform<Derived>::TransformSafeStmt(SafeStmt *S) {
+  SafeZoneSpecifier OldSafeZoneSpec =
+      getSema().getInstantiationSafeZoneSpecifier();
+  getSema().setInstantiationSafeZoneSpecifier(S->getSafeZoneSpecifier());
+  StmtResult SubStmt = getDerived().TransformStmt(S->getSubStmt());
+  if (SubStmt.isInvalid()) {
+    getSema().setInstantiationSafeZoneSpecifier(OldSafeZoneSpec);
+    return StmtError();
+  }
+  StmtResult Stmt = getDerived().RebuildSafeStmt(
+      S->getSafeLoc(), S->getSafeZoneSpecifier(), SubStmt.get());
+  getSema().setInstantiationSafeZoneSpecifier(OldSafeZoneSpec);
+  return Stmt;
+}
+
+template <typename Derived>
+ExprResult TreeTransform<Derived>::TransformSafeExpr(SafeExpr *E) {
+  SafeZoneSpecifier OldSafeZoneSpec =
+      getSema().getInstantiationSafeZoneSpecifier();
+  getSema().setInstantiationSafeZoneSpecifier(E->getSafeZoneSpecifier());
+  ExprResult SubExpr = getDerived().TransformExpr(E->getSubExpr());
+  if (SubExpr.isInvalid()) {
+    getSema().setInstantiationSafeZoneSpecifier(OldSafeZoneSpec);
+    return ExprError();
+  }
+
+  ExprResult Stmt = getDerived().RebuildSafeExpr(
+      E->getSafeLoc(), E->getSafeZoneSpecifier(), SubExpr.get());
+  getSema().setInstantiationSafeZoneSpecifier(OldSafeZoneSpec);
+  return Stmt;
+}
+#endif
 
 template <typename Derived>
 const Attr *TreeTransform<Derived>::TransformAttr(const Attr *R) {
@@ -13404,6 +13599,14 @@ TreeTransform<Derived>::TransformCallExpr(CallExpr *E) {
   if (Callee.isInvalid())
     return ExprError();
 
+  #if ENABLE_BSC
+  // Keep flag unchanged in transformation.
+  Callee.get()->IsDesugaredBSCMethodCall = E->getCallee()->IsDesugaredBSCMethodCall;
+  Callee.get()->HasBSCScopeSpec = E->getCallee()->HasBSCScopeSpec;
+  Callee.get()->IgnoreImplicit()->HasBSCScopeSpec =
+      E->getCallee()->IgnoreImplicit()->HasBSCScopeSpec;
+  #endif
+
   // Transform arguments.
   bool ArgChanged = false;
   SmallVector<Expr*, 8> Args;
@@ -13773,10 +13976,13 @@ TreeTransform<Derived>::TransformInitListExpr(InitListExpr *E) {
   }
 
   return getDerived().RebuildInitList(E->getLBraceLoc(), Inits,
+#if ENABLE_BSC
+                                      E->getDesugaredIndex(),
+#endif
                                       E->getRBraceLoc());
 }
 
-template<typename Derived>
+template <typename Derived>
 ExprResult
 TreeTransform<Derived>::TransformDesignatedInitExpr(DesignatedInitExpr *E) {
   Designation Desig;
@@ -17094,6 +17300,24 @@ TreeTransform<Derived>::TransformAtomicExpr(AtomicExpr *E) {
   return getDerived().RebuildAtomicExpr(E->getBuiltinLoc(), SubExprs,
                                         E->getOp(), E->getRParenLoc());
 }
+
+#if ENABLE_BSC
+//===----------------------------------------------------------------------===//
+// BSC await expression transform
+//===----------------------------------------------------------------------===//
+template <typename Derived>
+ExprResult TreeTransform<Derived>::TransformAwaitExpr(AwaitExpr *E) {
+  ExprResult SubExpr = getDerived().TransformExpr(E->getSubExpr());
+  if (SubExpr.isInvalid())
+    return ExprError();
+
+  // If nothing changed, just retain the existing expression.
+  if (!getDerived().AlwaysRebuild() && SubExpr.get() == E->getSubExpr())
+    return E;
+
+  return getDerived().RebuildAwaitExpr(E->getBeginLoc(), SubExpr.get());
+}
+#endif
 
 //===----------------------------------------------------------------------===//
 // Type reconstruction

@@ -121,6 +121,12 @@ static CCMangling getCallingConvMangling(const ASTContext &Context,
 bool MangleContext::shouldMangleDeclName(const NamedDecl *D) {
   const ASTContext &ASTContext = getASTContext();
 
+  #if ENABLE_BSC
+  const auto *MD = dyn_cast<BSCMethodDecl>(D);
+  if (MD && (!MD->getExtendedType().isNull() || MD->isDestructor()))
+    return true;
+  #endif
+
   CCMangling CC = getCallingConvMangling(ASTContext, D);
   if (CC != CCM_Other)
     return true;
@@ -135,6 +141,18 @@ bool MangleContext::shouldMangleDeclName(const NamedDecl *D) {
   if (!getASTContext().getLangOpts().CPlusPlus &&
       isUniqueInternalLinkageDecl(D))
     return true;
+
+  #if ENABLE_BSC
+  // In BSC, generic function always does mangling.
+  if (getASTContext().getLangOpts().BSC) {
+    if (auto FD = dyn_cast<FunctionDecl>(D)) {
+      if (FD->getTemplatedKind() ==
+          FunctionDecl::TemplatedKind::TK_FunctionTemplateSpecialization) {
+        return true;
+      }
+    }
+  }
+  #endif
 
   // In C, functions with no attributes never need to be mangled. Fastpath them.
   if (!getASTContext().getLangOpts().CPlusPlus && !D->hasAttrs())
@@ -198,6 +216,16 @@ void MangleContext::mangleName(GlobalDecl GD, raw_ostream &Out) {
     Out << "__main_argc_argv";
     return;
   }
+
+#if ENABLE_BSC
+  if (ASTContext.getLangOpts().BSC) {
+    clang::PrintingPolicy ManglePolicy(Context.getLangOpts());
+    MangleBSCContext MBC = MangleBSCContext(ASTContext, ManglePolicy);
+    // If the decl cannot mangled by current BSC mangler, continue using the original mangler.
+    if (MBC.mangleBSCName(D, Out))
+      return;
+  }
+#endif
 
   bool MCXX = shouldMangleCXXName(D);
   const TargetInfo &TI = Context.getTargetInfo();

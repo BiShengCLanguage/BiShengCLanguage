@@ -9211,6 +9211,10 @@ public:
   /// disabled.
   bool DisableTypoCorrection;
 
+#if ENABLE_BSC
+  /// Marking into the data flow analysis process
+  bool BSCDataflowAnalysisFlag;
+#endif
   /// The number of typos corrected by CorrectTypo.
   unsigned TyposCorrected;
 

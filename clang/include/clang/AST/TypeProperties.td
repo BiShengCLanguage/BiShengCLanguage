@@ -610,7 +610,11 @@ let Class = InjectedClassNameType in {
     // FIXME: ASTContext::getInjectedClassNameType is not currently suitable
     // for AST reading, too much interdependencies.
     const Type *T = nullptr;
+    #if ENABLE_BSC
+    auto typeDecl = cast<RecordDecl>(declaration);
+    #else
     auto typeDecl = cast<CXXRecordDecl>(declaration);
+    #endif
     for (auto *DI = typeDecl; DI; DI = DI->getPreviousDecl()) {
       if (const Type *existing = DI->getTypeForDecl()) {
         T = existing;
@@ -1028,3 +1032,8 @@ let Class = DependentBitIntType in {
     return ctx.getDependentBitIntType(isUnsigned, numBitsExpr);
   }]>;
 }
+
+// BSC Extensions.
+#ifdef BSC
+include "clang/AST/BSC/BSCTypeProperties.td"
+#endif

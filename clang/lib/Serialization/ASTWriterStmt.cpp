@@ -188,6 +188,24 @@ void ASTStmtWriter::VisitLabelStmt(LabelStmt *S) {
   Code = serialization::STMT_LABEL;
 }
 
+#if ENABLE_BSC
+void ASTStmtWriter::VisitSafeStmt(SafeStmt *S) {
+  VisitStmt(S);
+  Record.push_back(S->getSafeZoneSpecifier());
+  Record.AddStmt(S->getSubStmt());
+  Record.AddSourceLocation(S->getSafeLoc());
+  Code = serialization::STMT_SAFE;
+}
+
+void ASTStmtWriter::VisitSafeExpr(SafeExpr *E) {
+  VisitExpr(E);
+  Record.push_back(E->getSafeZoneSpecifier());
+  Record.AddStmt(E->getSubExpr());
+  Record.AddSourceLocation(E->getSafeLoc());
+  Code = serialization::EXPR_SAFE;
+}
+#endif
+
 void ASTStmtWriter::VisitAttributedStmt(AttributedStmt *S) {
   VisitStmt(S);
   Record.push_back(S->getAttrs().size());
@@ -1651,6 +1669,19 @@ void ASTStmtWriter::VisitObjCAvailabilityCheckExpr(ObjCAvailabilityCheckExpr *E)
 }
 
 //===----------------------------------------------------------------------===//
+// BSC Expressions.
+//===----------------------------------------------------------------------===//
+#if ENABLE_BSC
+void ASTStmtWriter::VisitAwaitExpr(AwaitExpr *E) {
+  VisitExpr(E);
+  Record.AddSourceLocation(E->getBeginLoc());
+  for (Stmt *S : E->children())
+    Record.AddStmt(S);
+  Code = serialization::EXPR_BSC_AWAIT;
+}
+#endif
+
+//===----------------------------------------------------------------------===//
 // C++ Expressions and Statements.
 //===----------------------------------------------------------------------===//
 
@@ -3101,6 +3132,12 @@ void ASTWriter::WriteSubStmt(ASTContext &Context, Stmt *S) {
   ParentStmtInserterRAII ParentStmtInserter(S, ParentStmts);
 #endif
 
+#if ENABLE_BSC
+  if (auto UO = dyn_cast<UnaryOperator>(S)) {
+    if (UO->getOpcode() == UO_AddrMutDeref || UO->getOpcode() == UO_AddrConstDeref)
+      S = UO->getSubExpr();
+  }
+#endif
   Writer.Visit(S);
 
   uint64_t Offset = Writer.Emit();

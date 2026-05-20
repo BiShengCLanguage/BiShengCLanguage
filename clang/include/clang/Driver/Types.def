@@ -61,6 +61,10 @@ TYPE("hlsl",                     HLSL,         PP_CXX,          "hlsl",   phases
 TYPE("c-header-cpp-output",      PP_CHeader,   INVALID,         "i",      phases::Precompile)
 TYPE("c-header",                 CHeader,      PP_CHeader,      "h",      phases::Preprocess, phases::Precompile)
 TYPE("cl-header",                CLHeader,     PP_CHeader,      "h",      phases::Preprocess, phases::Precompile)
+#if ENABLE_BSC
+TYPE("bsc-header-cpp-output",    PP_BSCHeader, INVALID,         "i",      phases::Precompile)
+TYPE("bsc-header",               BSCHeader,    PP_BSCHeader,    "hbs",    phases::Preprocess, phases::Precompile)
+#endif
 TYPE("objective-c-header-cpp-output", PP_ObjCHeader, INVALID,   "mi",     phases::Precompile)
 TYPE("objective-c-header",       ObjCHeader,   PP_ObjCHeader,   "h",      phases::Preprocess, phases::Precompile)
 TYPE("c++-header-cpp-output",    PP_CXXHeader, INVALID,         "ii",     phases::Precompile)

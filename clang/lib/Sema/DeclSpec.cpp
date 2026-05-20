@@ -442,6 +442,14 @@ void DeclSpec::forEachCVRUQualifier(
     llvm::function_ref<void(TQ, StringRef, SourceLocation)> Handle) {
   if (TypeQualifiers & TQ_const)
     Handle(TQ_const, "const", TQ_constLoc);
+  #if ENABLE_BSC
+  if (TypeQualifiers & TQ_owned)
+    Handle(TQ_owned, "_Owned", TQ_ownedLoc);
+  if (TypeQualifiers & TQ_borrow)
+    Handle(TQ_borrow, "_Borrow", TQ_borrowLoc);
+  if (TypeQualifiers & TQ_arrayelem)
+    Handle(TQ_arrayelem, "_ArrayElem", TQ_arrayelemLoc);
+  #endif
   if (TypeQualifiers & TQ_volatile)
     Handle(TQ_volatile, "volatile", TQ_volatileLoc);
   if (TypeQualifiers & TQ_restrict)
@@ -478,7 +486,11 @@ unsigned DeclSpec::getParsedSpecifiers() const {
     Res |= PQ_TypeSpecifier;
 
   if (FS_inline_specified || FS_virtual_specified || hasExplicitSpecifier() ||
-      FS_noreturn_specified || FS_forceinline_specified)
+      FS_noreturn_specified || FS_forceinline_specified
+#if ENABLE_BSC
+      || FS_async_specified
+#endif
+      )
     Res |= PQ_FunctionSpecifier;
   return Res;
 }
@@ -560,6 +572,10 @@ const char *DeclSpec::getSpecifierName(DeclSpec::TST T,
   switch (T) {
   case DeclSpec::TST_unspecified: return "unspecified";
   case DeclSpec::TST_void:        return "void";
+  #if ENABLE_BSC
+  case DeclSpec::TST_This:
+    return "This";
+  #endif
   case DeclSpec::TST_char:        return "char";
   case DeclSpec::TST_wchar:       return Policy.MSWChar ? "__wchar_t" : "wchar_t";
   case DeclSpec::TST_char8:       return "char8_t";
@@ -634,6 +650,11 @@ const char *DeclSpec::getSpecifierName(TQ T) {
   switch (T) {
   case DeclSpec::TQ_unspecified: return "unspecified";
   case DeclSpec::TQ_const:       return "const";
+  #if ENABLE_BSC
+  case DeclSpec::TQ_owned:       return "_Owned";
+  case DeclSpec::TQ_borrow:      return "_Borrow";
+  case DeclSpec::TQ_arrayelem:   return "_ArrayElem";
+  #endif
   case DeclSpec::TQ_restrict:    return "restrict";
   case DeclSpec::TQ_volatile:    return "volatile";
   case DeclSpec::TQ_atomic:      return "_Atomic";
@@ -1020,6 +1041,17 @@ bool DeclSpec::SetTypeQual(TQ T, SourceLocation Loc) {
   switch (T) {
   case TQ_unspecified: break;
   case TQ_const:    TQ_constLoc = Loc; return false;
+  #if ENABLE_BSC
+  case TQ_owned:
+    TQ_ownedLoc = Loc;
+    return false;
+  case TQ_borrow:
+    TQ_borrowLoc = Loc;
+    return false;
+  case TQ_arrayelem:
+    TQ_arrayelemLoc = Loc;
+    return false;
+  #endif
   case TQ_restrict: TQ_restrictLoc = Loc; return false;
   case TQ_volatile: TQ_volatileLoc = Loc; return false;
   case TQ_unaligned: TQ_unalignedLoc = Loc; return false;

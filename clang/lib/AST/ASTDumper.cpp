@@ -166,9 +166,27 @@ void ASTDumper::VisitClassTemplateDecl(const ClassTemplateDecl *D) {
   dumpTemplateDecl(D, false);
 }
 
+#if ENABLE_BSC
+void ASTDumper::VisitTraitTemplateDecl(const TraitTemplateDecl *D) {
+  dumpTemplateDecl(D, false);
+}
+#endif
+
 void ASTDumper::VisitVarTemplateDecl(const VarTemplateDecl *D) {
   dumpTemplateDecl(D, false);
 }
+
+#if ENABLE_BSC
+void ASTDumper::VisitCompoundStmt(const CompoundStmt *Node) {
+  VisitStmt(Node);
+  SafeZoneSpecifier SafeZoneSpec = Node->getCompSafeZoneSpecifier();
+  if (SafeZoneSpec == SZ_Safe) {
+    OS << " _Safe";
+  } else if (SafeZoneSpec == SZ_Unsafe) {
+    OS << " _Unsafe";
+  }
+}
+#endif
 
 //===----------------------------------------------------------------------===//
 // Type method implementations

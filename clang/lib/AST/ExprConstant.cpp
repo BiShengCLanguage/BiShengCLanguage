@@ -8100,6 +8100,10 @@ public:
 
   bool VisitParenExpr(const ParenExpr *E)
     { return StmtVisitorTy::Visit(E->getSubExpr()); }
+#if ENABLE_BSC
+  bool VisitSafeExpr(const SafeExpr *E)
+    { return StmtVisitorTy::Visit(E->getSubExpr()); }
+#endif
   bool VisitUnaryExtension(const UnaryOperator *E)
     { return StmtVisitorTy::Visit(E->getSubExpr()); }
   bool VisitUnaryPlus(const UnaryOperator *E)
@@ -11738,6 +11742,10 @@ static bool EvaluateArrayNewConstructExpr(EvalInfo &Info, LValue &This,
 
 // Return true iff the given array filler may depend on the element index.
 static bool MaybeElementDependentArrayFiller(const Expr *FillerExpr) {
+  #if ENABLE_BSC
+  if (!FillerExpr)
+    return false;
+  #endif
   // For now, just allow non-class value-initialization and initialization
   // lists comprised of them.
   if (isa<ImplicitValueInitExpr>(FillerExpr))
@@ -12395,6 +12403,9 @@ GCCTypeClass EvaluateBuiltinClassifyType(QualType T,
     case BuiltinType::SatUShortFract:
     case BuiltinType::SatUFract:
     case BuiltinType::SatULongFract:
+    #if ENABLE_BSC
+    case BuiltinType::This:
+    #endif
       return GCCTypeClass::None;
 
     case BuiltinType::NullPtr:
@@ -12457,6 +12468,11 @@ GCCTypeClass EvaluateBuiltinClassifyType(QualType T,
   case Type::Record:
     return CanTy->isUnionType() ? GCCTypeClass::Union
                                 : GCCTypeClass::ClassOrStruct;
+
+  #if ENABLE_BSC
+  case Type::Trait:
+    return GCCTypeClass::ClassOrStruct;
+  #endif
 
   case Type::Atomic:
     // GCC classifies _Atomic T the same as T.
@@ -14678,6 +14694,11 @@ EvaluateComparisonBinaryOperator(EvalInfo &Info, const BinaryOperator *E,
   }
 
   if (LHSTy->isNullPtrType()) {
+#if ENABLE_BSC
+    // not support compile-time evaluation of null pointer comparisons for bsc
+    if (Info.getLangOpts().BSC && RHSTy->isPointerType())
+      return false;
+#endif
     assert(E->isComparisonOp() && "unexpected nullptr operation");
     assert(RHSTy->isNullPtrType() && "missing pointer conversion");
     // C++11 [expr.rel]p4, [expr.eq]p3: If two operands of type std::nullptr_t
@@ -17366,6 +17387,9 @@ static ICEDiag CheckICE(const Expr* E, const ASTContext &Ctx) {
   case Expr::AtomicExprClass:
   case Expr::LambdaExprClass:
   case Expr::CXXFoldExprClass:
+  #if ENABLE_BSC
+  case Expr::AwaitExprClass:
+  #endif
   case Expr::CoawaitExprClass:
   case Expr::DependentCoawaitExprClass:
   case Expr::CoyieldExprClass:
@@ -17404,6 +17428,10 @@ static ICEDiag CheckICE(const Expr* E, const ASTContext &Ctx) {
 
   case Expr::ParenExprClass:
     return CheckICE(cast<ParenExpr>(E)->getSubExpr(), Ctx);
+#if ENABLE_BSC
+  case Expr::SafeExprClass:
+    return CheckICE(cast<SafeExpr>(E)->getSubExpr(), Ctx);
+#endif
   case Expr::GenericSelectionExprClass:
     return CheckICE(cast<GenericSelectionExpr>(E)->getResultExpr(), Ctx);
   case Expr::IntegerLiteralClass:
@@ -17461,6 +17489,12 @@ static ICEDiag CheckICE(const Expr* E, const ASTContext &Ctx) {
     case UO_PreInc:
     case UO_PreDec:
     case UO_AddrOf:
+#if ENABLE_BSC
+    case UO_AddrMut:
+    case UO_AddrConst:
+    case UO_AddrMutDeref:
+    case UO_AddrConstDeref:
+#endif
     case UO_Deref:
     case UO_Coawait:
       // C99 6.6/3 allows increment and decrement within unevaluated
@@ -17781,7 +17815,12 @@ bool Expr::isCXX11ConstantExpr(const ASTContext &Ctx, APValue *Result,
 
   // We support this checking in C++98 mode in order to diagnose compatibility
   // issues.
+
+  #if ENABLE_BSC
+  assert(Ctx.getLangOpts().CPlusPlus || Ctx.getLangOpts().BSC);
+  #else
   assert(Ctx.getLangOpts().CPlusPlus);
+  #endif
 
   // Build evaluation settings.
   Expr::EvalStatus Status;

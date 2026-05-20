@@ -5162,7 +5162,12 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
       CmdArgs.push_back("-Eonly");
     else {
       CmdArgs.push_back("-E");
+#if ENABLE_BSC
+      if ((Args.hasArg(options::OPT_rewrite_objc) ||
+           Args.hasArg(options::OPT_rewrite_bsc)) &&
+#else
       if (Args.hasArg(options::OPT_rewrite_objc) &&
+#endif
           !Args.hasArg(options::OPT_g_Group))
         CmdArgs.push_back("-P");
       else if (JA.getType() == types::TY_PP_CXXHeaderUnit)
@@ -5310,6 +5315,33 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   if (Args.getLastArg(options::OPT_save_temps_EQ))
     Args.AddLastArg(CmdArgs, options::OPT_save_temps_EQ);
+
+#if ENABLE_BSC
+  if (Args.hasArg(options::OPT_nullability_check)) {
+    Arg *A = Args.getLastArg(options::OPT_nullability_check);
+    StringRef v = A->getValue();
+    if (v.empty())
+      D.Diag(diag::err_drv_missing_argument) << A->getSpelling() << 1;
+    else
+      CmdArgs.push_back(Args.MakeArgString("-nullability-check=" + v));
+  }
+  if (Args.hasArg(options::OPT_uninit_check)) {
+    Arg *A = Args.getLastArg(options::OPT_uninit_check);
+    StringRef v = A->getValue();
+    if (v.empty())
+      D.Diag(diag::err_drv_missing_argument) << A->getSpelling() << 1;
+    else
+      CmdArgs.push_back(Args.MakeArgString("-uninit-check=" + v));
+  }
+  if (Args.hasArg(options::OPT_spatial_check)) {
+    Arg *A = Args.getLastArg(options::OPT_spatial_check);
+    StringRef v = A->getValue();
+    if (v.empty())
+      D.Diag(diag::err_drv_missing_argument) << A->getSpelling() << 1;
+    else
+      CmdArgs.push_back(Args.MakeArgString("-spatial-check=" + v));
+  }
+#endif
 
   auto *MemProfArg = Args.getLastArg(options::OPT_fmemory_profile,
                                      options::OPT_fmemory_profile_EQ,

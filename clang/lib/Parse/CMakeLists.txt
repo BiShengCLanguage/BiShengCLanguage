@@ -8,6 +8,9 @@ set(LLVM_LINK_COMPONENTS
   )
 
 add_clang_library(clangParse
+  BSC/ParseDeclBSC.cpp
+  BSC/ParseExprBSC.cpp
+  BSC/ParseStmtBSC.cpp
   ParseAST.cpp
   ParseCXXInlineMethods.cpp
   ParseDecl.cpp

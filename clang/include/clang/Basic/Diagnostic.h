@@ -550,6 +550,14 @@ private:
   /// Number of errors reported
   unsigned NumErrors;
 
+  /// Number of ownership errors reported
+  #if ENABLE_BSC
+  unsigned NumOwnershipErrors;
+  unsigned NumBorrowCheckErrors;
+  unsigned NumNullabilityCheckErrors;
+  unsigned NumInitCheckErrors;
+  #endif
+
   /// A function pointer that converts an opaque diagnostic
   /// argument to a strings.
   ///

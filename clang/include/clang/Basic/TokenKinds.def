@@ -368,7 +368,11 @@ KEYWORD(friend                      , KEYCXX)
 KEYWORD(mutable                     , KEYCXX)
 KEYWORD(namespace                   , KEYCXX)
 KEYWORD(new                         , KEYCXX)
+#if ENABLE_BSC
+KEYWORD(operator                    , KEYCXX|KEYBSC)
+#else
 KEYWORD(operator                    , KEYCXX)
+#endif
 KEYWORD(private                     , KEYCXX)
 KEYWORD(protected                   , KEYCXX)
 KEYWORD(public                      , KEYCXX)
@@ -522,7 +526,11 @@ TYPE_TRAIT_2(__is_base_of, IsBaseOf, KEYCXX)
 TYPE_TRAIT_1(__is_class, IsClass, KEYCXX)
 TYPE_TRAIT_2(__is_convertible_to, IsConvertibleTo, KEYCXX)
 TYPE_TRAIT_1(__is_empty, IsEmpty, KEYCXX)
+#if ENABLE_BSC
+TYPE_TRAIT_1(__is_enum, IsEnum, KEYCXX|KEYBSC)
+#else
 TYPE_TRAIT_1(__is_enum, IsEnum, KEYCXX)
+#endif
 TYPE_TRAIT_1(__is_final, IsFinal, KEYCXX)
 TYPE_TRAIT_1(__is_literal, IsLiteral, KEYCXX)
 // Name for GCC 4.6 compatibility - people have already written libraries using
@@ -570,13 +578,24 @@ EXPRESSION_TRAIT(__is_lvalue_expr, IsLValueExpr, KEYCXX)
 EXPRESSION_TRAIT(__is_rvalue_expr, IsRValueExpr, KEYCXX)
 
 // Embarcadero Unary Type Traits
-TYPE_TRAIT_1(__is_arithmetic, IsArithmetic, KEYCXX)
+#if ENABLE_BSC
+TYPE_TRAIT_1(__is_floating_point, IsFloatingPoint, KEYCXX|KEYBSC)
+TYPE_TRAIT_1(__is_integral, IsIntegral, KEYCXX|KEYBSC)
+#else
 TYPE_TRAIT_1(__is_floating_point, IsFloatingPoint, KEYCXX)
 TYPE_TRAIT_1(__is_integral, IsIntegral, KEYCXX)
+#endif
+TYPE_TRAIT_1(__is_arithmetic, IsArithmetic, KEYCXX)
 TYPE_TRAIT_1(__is_complete_type, IsCompleteType, KEYCXX)
+#if ENABLE_BSC
+TYPE_TRAIT_1(__is_void, IsVoid, KEYCXX|KEYBSC)
+TYPE_TRAIT_1(__is_array, IsArray, KEYCXX|KEYBSC)
+TYPE_TRAIT_1(__is_function, IsFunction, KEYCXX|KEYBSC)
+#else
 TYPE_TRAIT_1(__is_void, IsVoid, KEYCXX)
 TYPE_TRAIT_1(__is_array, IsArray, KEYCXX)
 TYPE_TRAIT_1(__is_function, IsFunction, KEYCXX)
+#endif
 TYPE_TRAIT_1(__is_reference, IsReference, KEYCXX)
 TYPE_TRAIT_1(__is_lvalue_reference, IsLvalueReference, KEYCXX)
 TYPE_TRAIT_1(__is_rvalue_reference, IsRvalueReference, KEYCXX)

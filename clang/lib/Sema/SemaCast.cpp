@@ -3029,6 +3029,108 @@ void CastOperation::CheckCStyleCast() {
     return;
   }
 
+#if ENABLE_BSC
+  if (Self.getLangOpts().BSC) {
+    // If the type is dependent, we won't do any other semantic analysis now.
+    if (DestType->isDependentType() || SrcExpr.get()->isTypeDependent() ||
+        SrcExpr.get()->isValueDependent()) {
+      assert(Kind == CK_Dependent);
+      return;
+    }
+    // The type nullptr_t shall not be converted to any type other than void,
+    // bool, or a pointer type. No type other than nullptr_t shall be converted
+    // to nullptr_t.
+    if (SrcExpr.get()->getType()->isNullPtrType()) {
+      if (!DestType->isVoidType() && !DestType->isBooleanType() &&
+          !DestType->isPointerType() && !DestType->isNullPtrType()) {
+        Self.Diag(SrcExpr.get()->getExprLoc(), diag::err_bsc_nullptr_cast)
+            << /*nullptr to type*/ 0 << DestType;
+        SrcExpr = ExprError();
+        return;
+      }
+      if (DestType->isBooleanType()) {
+        SrcExpr = ImplicitCastExpr::Create(
+            Self.Context, DestType, CK_PointerToBoolean, SrcExpr.get(), nullptr,
+            VK_PRValue, Self.CurFPFeatureOverrides());
+      } else if (!DestType->isNullPtrType()) {
+        // Implicitly cast from the null pointer type to the type of the
+        // destination.
+        CastKind CK = DestType->isPointerType() ? CK_NullToPointer : CK_BitCast;
+        SrcExpr = ImplicitCastExpr::Create(Self.Context, DestType, CK,
+                                           SrcExpr.get(), nullptr, VK_PRValue,
+                                           Self.CurFPFeatureOverrides());
+      }
+    }
+    if (DestType->isNullPtrType() &&
+        !SrcExpr.get()->getType()->isNullPtrType()) {
+      Self.Diag(SrcExpr.get()->getExprLoc(), diag::err_bsc_nullptr_cast)
+          << /*type to nullptr*/ 1 << SrcExpr.get()->getType();
+      SrcExpr = ExprError();
+      return;
+    }
+    if (!Self.IsSafeConversion(DestType, SrcExpr.get(), /*IsExplicitCast=*/true)) {
+      SrcExpr = ExprError();
+      return;
+    }
+    if (!Self.IsSafeFunctionPointerTypeCast(DestType, SrcExpr.get())) {
+      SrcExpr = ExprError();
+      return;
+    }
+    // bsc owned type CStyleCast
+    if (SrcExpr.get()->getType().getCanonicalType().isOwnedQualified() ||
+       DestType.getCanonicalType().isOwnedQualified()) {
+      if (!Self.CheckOwnedQualTypeCStyleCast(DestType, SrcExpr.get()->getType(), SrcExpr.get()->getExprLoc())) {
+        SrcExpr = ExprError();
+        return;
+      }
+    }
+    // bsc borrow type CStyleCast
+    if (SrcExpr.get()->getType().getCanonicalType().isBorrowQualified() ||
+        DestType.getCanonicalType().isBorrowQualified()) {
+      if (!Self.CheckBorrowQualTypeCStyleCast(DestType,
+                                              SrcExpr.get()->getType(),
+                                              SrcExpr.get()->getExprLoc())) {
+        SrcExpr = ExprError();
+        return;
+      }
+    }
+    {
+      auto hasOwnedInPtrChain = [](const PointerType *PT) -> bool {
+        QualType Pointee = PT->getPointeeType();
+        while (true) {
+          if (Pointee.isOwnedQualified())
+            return true;
+          if (const auto *InnerPT = Pointee->getAs<PointerType>()) {
+            Pointee = InnerPT->getPointeeType();
+          } else {
+            return false;
+          }
+        }
+      };
+      if (const auto *LHSPtrType = DestType->getAs<PointerType>()) {
+        if (const auto *RHSPtrType = SrcExpr.get()->getType()->getAs<PointerType>()) {
+          if (hasOwnedInPtrChain(LHSPtrType) || hasOwnedInPtrChain(RHSPtrType)) {
+            if (!Self.CheckOwnedQualTypeCStyleCast(DestType, SrcExpr.get()->getType(), SrcExpr.get()->getExprLoc())) {
+              SrcExpr = ExprError();
+              return;
+            }
+          }
+        }
+      }
+    }
+    if (Self.IsTraitExpr(SrcExpr.get()) && DestType->isPointerType()) {
+      if (!DestType->hasTraitType())
+        SrcExpr = Self.ActOnTraitPointerCast(SrcExpr.get());
+      if (DestType->isVoidPointerType()) {
+        Kind = CK_NoOp;
+      } else {
+        Kind = CK_BitCast;
+      }
+      return;
+    }
+  }
+#endif
+
   // If the type is dependent, we won't do any other semantic analysis now.
   if (Self.getASTContext().isDependenceAllowed() &&
       (DestType->isDependentType() || SrcExpr.get()->isTypeDependent() ||
@@ -3348,6 +3450,7 @@ void CastOperation::CheckCStyleCast() {
   DiagnoseCastOfObjCSEL(Self, SrcExpr, DestType);
   DiagnoseCallingConvCast(Self, SrcExpr, DestType, OpRange);
   DiagnoseBadFunctionCast(Self, SrcExpr, DestType);
+
   Kind = Self.PrepareScalarCast(SrcExpr, DestType);
   if (SrcExpr.isInvalid())
     return;

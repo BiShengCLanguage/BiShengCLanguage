@@ -1660,6 +1660,21 @@ Decl *TemplateDeclInstantiator::VisitVarDecl(VarDecl *D,
     return nullptr;
   }
 
+#if ENABLE_BSC
+  if (SemaRef.getLangOpts().BSC) {
+    // Check owned qualifiers
+    if (!SemaRef.CheckInstantiatedTypeOwnedQualifiers(DI->getType(),
+                                                      D->getLocation()))
+      return nullptr;
+    if (!SemaRef.CheckInstantiatedTypeBorrowQualifiers(DI->getType(),
+                                                       D->getLocation()))
+      return nullptr;
+    if (!SemaRef.CheckInstantiatedTypeArrayElemQualifiers(DI->getType(),
+                                                          D->getLocation()))
+      return nullptr;
+  }
+#endif
+
   DeclContext *DC = Owner;
   if (D->isLocalExternDecl())
     SemaRef.adjustContextForLocalExternDecl(DC);
@@ -1761,6 +1776,24 @@ Decl *TemplateDeclInstantiator::VisitFieldDecl(FieldDecl *D) {
   } else {
     SemaRef.MarkDeclarationsReferencedInType(D->getLocation(), DI->getType());
   }
+
+#if ENABLE_BSC
+  if (SemaRef.getLangOpts().BSC && !Invalid) {
+    // Check owned qualifiers
+    if (!SemaRef.CheckInstantiatedTypeOwnedQualifiers(DI->getType(),
+                                                      D->getLocation())) {
+      Invalid = true;
+    }
+    if (!SemaRef.CheckInstantiatedTypeBorrowQualifiers(DI->getType(),
+                                                       D->getLocation())) {
+      Invalid = true;
+    }
+    if (!SemaRef.CheckInstantiatedTypeArrayElemQualifiers(DI->getType(),
+                                                          D->getLocation())) {
+      Invalid = true;
+    }
+  }
+#endif
 
   Expr *BitWidth = D->getBitWidth();
   if (Invalid)
@@ -2460,6 +2493,12 @@ TemplateDeclInstantiator::VisitFunctionTemplateDecl(FunctionTemplateDecl *D) {
   if (CXXMethodDecl *DMethod = dyn_cast<CXXMethodDecl>(D->getTemplatedDecl()))
     Instantiated = cast_or_null<FunctionDecl>(VisitCXXMethodDecl(DMethod,
                                                                  InstParams));
+#if ENABLE_BSC
+  else if (BSCMethodDecl *DMethod =
+               dyn_cast<BSCMethodDecl>(D->getTemplatedDecl()))
+    Instantiated =
+        cast_or_null<FunctionDecl>(VisitBSCMethodDecl(DMethod, InstParams));
+#endif
   else
     Instantiated = cast_or_null<FunctionDecl>(VisitFunctionDecl(
                                                           D->getTemplatedDecl(),
@@ -2677,6 +2716,48 @@ Decl *TemplateDeclInstantiator::VisitFunctionDecl(
   if (!TInfo)
     return nullptr;
   QualType T = adjustFunctionTypeForInstantiation(SemaRef.Context, D, TInfo);
+
+#if ENABLE_BSC
+  // FIXME: It's more proper to move those type checking to BuildFunctionType.
+  if (SemaRef.getLangOpts().BSC) {
+    if (const FunctionProtoType *FPT = T->getAs<FunctionProtoType>()) {
+      if (!SemaRef.CheckBorrowFunctionType(
+              FPT->getReturnType(), FPT->getParamTypes(), D->getLocation())) {
+        return nullptr;
+      }
+
+      // Check return type
+      if (!SemaRef.CheckInstantiatedTypeOwnedQualifiers(FPT->getReturnType(),
+                                                        D->getLocation())) {
+        return nullptr;
+      }
+      if (!SemaRef.CheckInstantiatedTypeBorrowQualifiers(FPT->getReturnType(),
+                                                         D->getLocation())) {
+        return nullptr;
+      }
+      if (!SemaRef.CheckInstantiatedTypeArrayElemQualifiers(FPT->getReturnType(),
+                                                            D->getLocation())) {
+        return nullptr;
+      }
+
+      // Check parameter types
+      for (QualType ParamType : FPT->param_types()) {
+        if (!SemaRef.CheckInstantiatedTypeOwnedQualifiers(ParamType,
+                                                          D->getLocation())) {
+          return nullptr;
+        }
+        if (!SemaRef.CheckInstantiatedTypeBorrowQualifiers(ParamType,
+                                                           D->getLocation())) {
+          return nullptr;
+        }
+        if (!SemaRef.CheckInstantiatedTypeArrayElemQualifiers(
+                ParamType, D->getLocation())) {
+          return nullptr;
+        }
+      }
+    }
+  }
+#endif
 
   if (TemplateParams && TemplateParams->size()) {
     auto *LastParam =
@@ -4386,7 +4467,21 @@ Decl *TemplateDeclInstantiator::VisitCXXMethodDecl(CXXMethodDecl *D) {
 }
 
 Decl *TemplateDeclInstantiator::VisitRecordDecl(RecordDecl *D) {
+#if ENABLE_BSC
+  if (SemaRef.getLangOpts().BSC) {
+    if (D->isCompleteDefinition() && D->isLocalClass()) {
+      SemaRef.Diag(D->getLocation(), diag::err_invalid_struct_definition);
+    }
+    return RecordDecl::Create(SemaRef.Context, D->getTagKind(), Owner,
+                              D->getBeginLoc(), D->getLocation(),
+                              D->getIdentifier(), /*prevDecl=*/nullptr,
+                              /*prevDecl=*/false);
+  } else {
+    llvm_unreachable("There are only CXXRecordDecls in C++");
+  }
+#else
   llvm_unreachable("There are only CXXRecordDecls in C++");
+#endif
 }
 
 Decl *
@@ -5152,7 +5247,12 @@ bool Sema::addInstantiatedParametersToScope(
           return true;
         FunctionParam->setType(T);
       }
-
+#if ENABLE_BSC
+      if (IsInSafeZone() && IsUnsafeType(FunctionParam->getType())) {
+        Diag(FunctionParam->getLocation(), diag::err_safe_function)
+            << "unsafe parameter type";
+      }
+#endif
       Scope.InstantiatedLocal(PatternParam, FunctionParam);
       ++FParamIdx;
       continue;
@@ -5177,7 +5277,12 @@ bool Sema::addInstantiatedParametersToScope(
             return true;
           FunctionParam->setType(T);
         }
-
+#if ENABLE_BSC
+        if (IsInSafeZone() && IsUnsafeType(FunctionParam->getType())) {
+          Diag(FunctionParam->getLocation(), diag::err_safe_function)
+              << "unsafe parameter type";
+        }
+#endif
         Scope.InstantiatedLocalPackArg(PatternParam, FunctionParam);
         ++FParamIdx;
       }
@@ -5707,7 +5812,24 @@ void Sema::InstantiateFunctionDefinition(SourceLocation PointOfInstantiation,
     MergeWithParentScope =
         Rec->isLocalClass() && !Function->isFunctionTemplateSpecialization();
 
-  LocalInstantiationScope Scope(*this, MergeWithParentScope);
+#if ENABLE_BSC
+  SafeZoneSpecifier SafeZoneSpec = SZ_None;
+  if (const FunctionProtoType *Proto =
+          Function->getType()->getAs<FunctionProtoType>()) {
+    SafeZoneSpec = Proto->getExtProtoInfo().SafeZoneSpec;
+  }
+  if (SafeZoneSpec == SZ_Safe && IsUnsafeType(Function->getReturnType())) {
+    Diag(PatternDecl->getLocation(), diag::err_safe_function)
+        << "unsafe return type";
+  }
+#endif
+
+  LocalInstantiationScope Scope(*this, MergeWithParentScope
+#if ENABLE_BSC
+                                ,
+                                SafeZoneSpec
+#endif
+  );
   auto RebuildTypeSourceInfoForDefaultSpecialMembers = [&]() {
     // Special members might get their TypeSourceInfo set up w.r.t the
     // PatternDecl context, in which case parameters could still be pointing
@@ -6576,12 +6698,21 @@ isInstantiationOf(ClassTemplatePartialSpecializationDecl *Pattern,
   return false;
 }
 
+#if ENABLE_BSC
+static bool isInstantiationOf(RecordDecl *Pattern, RecordDecl *Instance) {
+  Pattern = dyn_cast<RecordDecl>(Pattern->getCanonicalDecl());
+#else
 static bool isInstantiationOf(CXXRecordDecl *Pattern,
                               CXXRecordDecl *Instance) {
   Pattern = Pattern->getCanonicalDecl();
+#endif
 
   do {
+#if ENABLE_BSC
+    Instance = dyn_cast<RecordDecl>(Instance->getCanonicalDecl());
+#else
     Instance = Instance->getCanonicalDecl();
+#endif
     if (Pattern == Instance) return true;
     Instance = Instance->getInstantiatedFromMemberClass();
   } while (Instance);
@@ -6859,6 +6990,64 @@ NamedDecl *Sema::FindInstantiatedDecl(SourceLocation Loc, NamedDecl *D,
     CurrentInstantiationScope->InstantiatedLocal(D, Inst);
     return cast<LabelDecl>(Inst);
   }
+#if ENABLE_BSC
+  if (getLangOpts().BSC) {
+    if (RecordDecl *Record = dyn_cast<RecordDecl>(D)) {
+      if (!Record->isDependentContext())
+        return D;
+
+      // Determine whether this record is the "templated" declaration describing
+      // a class template or class template partial specialization.
+      ClassTemplateDecl *ClassTemplate = Record->getDescribedClassTemplate();
+      if (ClassTemplate)
+        ClassTemplate = ClassTemplate->getCanonicalDecl();
+      else if (ClassTemplatePartialSpecializationDecl *PartialSpec =
+                   dyn_cast<ClassTemplatePartialSpecializationDecl>(Record))
+        ClassTemplate =
+            PartialSpec->getSpecializedTemplate()->getCanonicalDecl();
+
+      // Walk the current context to find either the record or an instantiation
+      // of it.
+      DeclContext *DC = CurContext;
+      while (!DC->isFileContext()) {
+        // If we're performing substitution while we're inside the template
+        // definition, we'll find our own context. We're done.
+        if (DC->Equals(Record))
+          return Record;
+
+        if (RecordDecl *InstRecord = dyn_cast<RecordDecl>(DC)) {
+          // Check whether we're in the process of instantiating a class
+          // template specialization of the template we're mapping.
+          if (ClassTemplateSpecializationDecl *InstSpec =
+                  dyn_cast<ClassTemplateSpecializationDecl>(InstRecord)) {
+            ClassTemplateDecl *SpecTemplate =
+                InstSpec->getSpecializedTemplate();
+            if (ClassTemplate && isInstantiationOf(ClassTemplate, SpecTemplate))
+              return InstRecord;
+          }
+
+          // Check whether we're in the process of instantiating a member class.
+          if (isInstantiationOf(Record, InstRecord))
+            return InstRecord;
+        }
+
+        // Move to the outer template scope.
+        if (FunctionDecl *FD = dyn_cast<FunctionDecl>(DC)) {
+          if (FD->getFriendObjectKind() &&
+              FD->getDeclContext()->isFileContext()) {
+            DC = FD->getLexicalDeclContext();
+            continue;
+          }
+        }
+
+        DC = DC->getParent();
+      }
+
+      // Fall through to deal with other dependent record types (e.g.,
+      // anonymous unions in class templates).
+    }
+  }
+#endif
 
   if (CXXRecordDecl *Record = dyn_cast<CXXRecordDecl>(D)) {
     if (!Record->isDependentContext())

@@ -58,6 +58,10 @@ namespace clang {
 class ASTContext;
 struct ASTTemplateArgumentListInfo;
 class CompoundStmt;
+#if ENABLE_BSC
+class ClassTemplateDecl;
+class BSCMethodDecl;
+#endif
 class DependentFunctionTemplateSpecializationInfo;
 class EnumDecl;
 class Expr;
@@ -1395,6 +1399,9 @@ private:
   APValue *evaluateValueImpl(SmallVectorImpl<PartialDiagnosticAt> &Notes,
                              bool IsConstantInitialization) const;
 
+#if ENABLE_BSC
+  bool IsDefInTopLevelSwitchBlock = false;
+#endif
 public:
   /// Return the already-evaluated value of this variable's
   /// initializer, or NULL if the value is not yet known. Returns pointer
@@ -1793,6 +1800,10 @@ public:
   static ParmVarDecl *CreateDeserialized(ASTContext &C, GlobalDeclID ID);
 
   SourceRange getSourceRange() const override LLVM_READONLY;
+
+#if ENABLE_BSC
+  bool IsThisParam = false;
+#endif
 
   void setObjCMethodScopeInfo(unsigned parameterIndex) {
     ParmVarDeclBits.IsObjCMethodParam = true;
@@ -2866,6 +2877,23 @@ public:
   void setStorageClass(StorageClass SClass) {
     FunctionDeclBits.SClass = SClass;
   }
+
+#if ENABLE_BSC
+  /// Determine whether the "async" keyword was specified for this
+  /// function.
+  bool isAsyncSpecified() const { return FunctionDeclBits.IsAsyncSpecified; }
+
+  /// Set whether the "async" keyword was specified for this function.
+  void setAsyncSpecified(bool I) { FunctionDeclBits.IsAsyncSpecified = I; }
+
+  void setSafeZoneSpecifier(SafeZoneSpecifier I) {
+    FunctionDeclBits.SafeZoneSpecifier = I;
+  }
+
+  SafeZoneSpecifier getSafeZoneSpecifier() const {
+    return (SafeZoneSpecifier)FunctionDeclBits.SafeZoneSpecifier;
+  }
+#endif
 
   /// Determine whether the "inline" keyword was specified for this
   /// function.
@@ -4296,6 +4324,13 @@ public:
   void setHasFlexibleArrayMember(bool V) {
     RecordDeclBits.HasFlexibleArrayMember = V;
   }
+
+#if ENABLE_BSC
+  void setDesugaredTraitDecl(TraitDecl *TD) { DesugaredTD = TD; }
+
+  TraitDecl *getDesugaredTraitDecl() { return DesugaredTD; }
+  BSCMethodDecl *getBSCDestructor() const;
+#endif
 
   /// Whether this is an anonymous struct or union. To be an anonymous
   /// struct or union, it must have been declared without a name and

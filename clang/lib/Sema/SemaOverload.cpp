@@ -390,7 +390,13 @@ NarrowingKind StandardConversionSequence::getNarrowingKind(
   //    the original value when converted back to the original type, or
   case ICK_Floating_Integral:
   FloatingIntegralConversion:
-    if (FromType->isRealFloatingType() && ToType->isIntegralType(Ctx)) {
+    if (FromType->isRealFloatingType() &&
+#if ENABLE_BSC
+        ToType->isIntegralTypeInBSC(Ctx)
+#else
+        ToType->isIntegralType(Ctx)
+#endif
+    ) {
       return NK_Type_Narrowing;
     } else if (FromType->isIntegralOrUnscopedEnumerationType() &&
                ToType->isRealFloatingType()) {
@@ -1789,7 +1795,11 @@ TryImplicitConversion(Sema &S, Expr *From, QualType ToType,
     return ICS;
   }
 
-  if (!S.getLangOpts().CPlusPlus) {
+  if (!S.getLangOpts().CPlusPlus
+#if ENABLE_BSC
+      && !S.getLangOpts().BSC
+#endif
+  ) {
     ICS.setBad(BadConversionSequence::no_conversion, From, ToType);
     return ICS;
   }
@@ -2426,7 +2436,12 @@ static bool IsStandardConversion(Sema &S, Expr* From, QualType ToType,
     SCS.Second = ICK_Boolean_Conversion;
     FromType = S.Context.BoolTy;
   } else if (FromType->isIntegralOrUnscopedEnumerationType() &&
-             ToType->isIntegralType(S.Context)) {
+#if ENABLE_BSC
+             ToType->isIntegralTypeInBSC(S.Context)
+#else
+             ToType->isIntegralType(S.Context)
+#endif
+  ) {
     // Integral conversions (C++ 4.7).
     SCS.Second = ICK_Integral_Conversion;
     FromType = ToType.getUnqualifiedType();
@@ -6988,7 +7003,11 @@ static bool IsAcceptableNonMemberOperatorCandidate(ASTContext &Context,
 
   if (T1->isRecordType() || (!T2.isNull() && T2->isRecordType()))
     return true;
-
+#if ENABLE_BSC
+  if (T1->isPointerType() && T1->getPointeeType()->isRecordType()) {
+    return true;
+  }
+#endif
   const auto *Proto = Fn->getType()->castAs<FunctionProtoType>();
   if (Proto->getNumParams() < 1)
     return false;
@@ -8680,8 +8699,28 @@ void Sema::AddNonMemberOperatorCandidates(
     FunctionDecl *FD =
         FunTmpl ? FunTmpl->getTemplatedDecl() : cast<FunctionDecl>(D);
 
+#if ENABLE_BSC
+    QualType QT = FD->getType();
+    const Type *T = QT.getTypePtrOrNull();
+    if (!T || isa<FunctionNoProtoType>(T))
+      continue;
+
+    Expr *ArgsArray[2];
+    if (getLangOpts().BSC) {
+      if (IsDesugarNeededOperatorKind(FD->getOverloadedOperator())) {
+        Expr *DesugaredArg = DesugarOperatorFirstArg(FD, Args);
+        ArgsArray[0] = DesugaredArg;
+        ArgsArray[1] = Args.size() >= 2 ? Args[1] : nullptr;
+        FunctionArgs = {ArgsArray, Args.size()};
+      }
+    }
+#endif
     // Don't consider rewritten functions if we're not rewriting.
-    if (!CandidateSet.getRewriteInfo().isAcceptableCandidate(FD))
+    if (
+#if ENABLE_BSC
+        !getLangOpts().BSC &&
+#endif
+        !CandidateSet.getRewriteInfo().isAcceptableCandidate(FD))
       continue;
 
     assert(!isa<CXXMethodDecl>(FD) &&
@@ -8719,6 +8758,10 @@ void Sema::AddMemberOperatorCandidates(OverloadedOperatorKind Op,
                                        ArrayRef<Expr *> Args,
                                        OverloadCandidateSet &CandidateSet,
                                        OverloadCandidateParamOrder PO) {
+#if ENABLE_BSC
+  if (getLangOpts().BSC)
+    return;
+#endif
   DeclarationName OpName = Context.DeclarationNames.getCXXOperatorName(Op);
 
   // C++ [over.match.oper]p3:
@@ -8943,12 +8986,28 @@ BuiltinCandidateTypeSet::AddPointerWithMoreQualifiedTypeVariants(QualType Ty,
   unsigned BaseCVR = PointeeTy.getCVRQualifiers();
   bool hasVolatile = VisibleQuals.hasVolatile();
   bool hasRestrict = VisibleQuals.hasRestrict();
+  #if ENABLE_BSC
+  bool hasOwned = VisibleQuals.hasOwned();
+  bool hasBorrow = VisibleQuals.hasBorrow();
+  bool hasArrayElem = VisibleQuals.hasArrayElem();
+  #endif
 
   // Iterate through all strict supersets of BaseCVR.
   for (unsigned CVR = BaseCVR+1; CVR <= Qualifiers::CVRMask; ++CVR) {
     if ((CVR | BaseCVR) != CVR) continue;
     // Skip over volatile if no volatile found anywhere in the types.
     if ((CVR & Qualifiers::Volatile) && !hasVolatile) continue;
+
+    #if ENABLE_BSC
+    // Skip over owned if no owned found anywhere in the types.
+    if ((CVR & Qualifiers::Owned) && !hasOwned) continue;
+
+    // Skip over borrow if no borrow found anywhere in the types.
+    if ((CVR & Qualifiers::Borrow) && !hasBorrow) continue;
+
+    // Skip over _ArrayElem if no _ArrayElem found anywhere in the types.
+    if ((CVR & Qualifiers::ArrayElem) && !hasArrayElem) continue;
+    #endif
 
     // Skip over restrict if no restrict found anywhere in the types, or if
     // the type cannot be restrict-qualified.
@@ -9087,22 +9146,29 @@ BuiltinCandidateTypeSet::AddTypesConvertedFrom(QualType Ty,
     if (!SemaRef.isCompleteType(Loc, Ty))
       return;
 
-    CXXRecordDecl *ClassDecl = cast<CXXRecordDecl>(TyRec->getDecl());
-    for (NamedDecl *D : ClassDecl->getVisibleConversionFunctions()) {
-      if (isa<UsingShadowDecl>(D))
-        D = cast<UsingShadowDecl>(D)->getTargetDecl();
+    #if ENABLE_BSC
+    // Don`t do anything here to avoid cast if is BSC.
+    if (!SemaRef.getLangOpts().BSC) {
+    #endif
+      CXXRecordDecl *ClassDecl = cast<CXXRecordDecl>(TyRec->getDecl());
+      for (NamedDecl *D : ClassDecl->getVisibleConversionFunctions()) {
+        if (isa<UsingShadowDecl>(D))
+          D = cast<UsingShadowDecl>(D)->getTargetDecl();
 
-      // Skip conversion function templates; they don't tell us anything
-      // about which builtin types we can convert to.
-      if (isa<FunctionTemplateDecl>(D))
-        continue;
+        // Skip conversion function templates; they don't tell us anything
+        // about which builtin types we can convert to.
+        if (isa<FunctionTemplateDecl>(D))
+          continue;
 
-      CXXConversionDecl *Conv = cast<CXXConversionDecl>(D);
-      if (AllowExplicitConversions || !Conv->isExplicit()) {
-        AddTypesConvertedFrom(Conv->getConversionType(), Loc, false, false,
-                              VisibleQuals);
+        CXXConversionDecl *Conv = cast<CXXConversionDecl>(D);
+        if (AllowExplicitConversions || !Conv->isExplicit()) {
+          AddTypesConvertedFrom(Conv->getConversionType(), Loc, false, false,
+                                VisibleQuals);
+        }
       }
+    #if ENABLE_BSC
     }
+    #endif
   }
 }
 /// Helper function for adjusting address spaces for the pointer or reference
@@ -14589,7 +14655,12 @@ bool Sema::buildOverloadedCallSet(Scope *S, Expr *Fn,
       llvm_unreachable("performing ADL for builtin");
 
     // We don't perform ADL in C.
+    #if ENABLE_BSC
+    assert((getLangOpts().CPlusPlus || getLangOpts().BSC) &&
+           "ADL enabled in C");
+    #else
     assert(getLangOpts().CPlusPlus && "ADL enabled in C");
+    #endif
   }
 #endif
 
@@ -15103,6 +15174,13 @@ Sema::CreateOverloadedUnaryOp(SourceLocation OpLoc, UnaryOperatorKind Opc,
       if (CheckFunctionCall(FnDecl, TheCall,
                             FnDecl->getType()->castAs<FunctionProtoType>()))
         return ExprError();
+#if ENABLE_BSC
+      if (getLangOpts().BSC && ArgDesugared) {
+        ExprResult InputRes =
+            CheckForImmediateInvocation(MaybeBindToTemporary(TheCall), FnDecl);
+        return DesugarOperatorCallExpr(FnDecl, InputRes.get());
+      }
+#endif
       return CheckForImmediateInvocation(MaybeBindToTemporary(TheCall), FnDecl);
     } else {
       // We matched a built-in operator. Convert the arguments, then
@@ -15614,7 +15692,10 @@ ExprResult Sema::CreateOverloadedBinOp(SourceLocation OpLoc,
         if (E.isInvalid() || E.isUsable())
           return E;
       }
-
+      #if ENABLE_BSC
+      if (getLangOpts().BSC && Opc >= BO_Assign && Opc <= BO_OrAssign)
+          break;
+      #endif
       // For class as left operand for assignment or compound assignment
       // operator do not fall through to handling in built-in, but report that
       // no overloaded assignment operator found
@@ -15881,6 +15962,13 @@ ExprResult Sema::CreateOverloadedArraySubscriptExpr(SourceLocation LLoc,
 
   // Add operator candidates that are member functions.
   AddMemberOperatorCandidates(OO_Subscript, LLoc, Args, CandidateSet);
+#if ENABLE_BSC
+  if (getLangOpts().BSC) {
+    UnresolvedSet<16> Functions;
+    LookupOverloadedOperatorName(OO_Subscript, getCurScope(), Functions);
+    AddNonMemberOperatorCandidates(Functions, Args, CandidateSet);
+  }
+#endif
 
   // Add builtin operator candidates.
   if (Args.size() == 2)
@@ -15898,7 +15986,67 @@ ExprResult Sema::CreateOverloadedArraySubscriptExpr(SourceLocation LLoc,
       if (FnDecl) {
         // We matched an overloaded operator. Build a call to that
         // operator.
+#if ENABLE_BSC
+        if (getLangOpts().BSC) {
+          Expr *FirstArg = Args[0];
+          bool ArgDesugared = false;
+          Base = DesugarOperatorFirstArg(FnDecl, Args);
+          if (Base != FirstArg) {
+            ArgDesugared = true;
+          }
+          ExprResult FnExpr =
+              CreateFunctionRefExpr(*this, FnDecl, Best->FoundDecl, Base,
+                                    HadMultipleCandidates, LLoc);
+          if (FnExpr.isInvalid())
+            return ExprError();
+          if (CheckIsUnsafeOverloadCall(FnExpr.get()))
+            return ExprError();
+          // Determine the result type
+          QualType ResultTy = FnDecl->getReturnType();
+          ExprValueKind VK = Expr::getValueKindForType(ResultTy);
+          ResultTy = ResultTy.getNonLValueExprType(Context);
+          SmallVector<Expr *, 2> Arguments;
+          if (Base->isLValue()) {
+            Expr *CastBase = ImplicitCastExpr::Create(
+                Context, Base->getType(), clang::CK_LValueToRValue, Base,
+                nullptr, VK_PRValue, FPOptionsOverride());
+            Arguments.push_back(CastBase);
+          } else {
+            Arguments.push_back(Base);
+          }
 
+          for (auto Arg : ArgExpr) {
+            if (Arg->isLValue()) {
+              Expr *CastArg = ImplicitCastExpr::Create(
+                  Context, Arg->getType(), clang::CK_LValueToRValue, Arg,
+                  nullptr, VK_PRValue, FPOptionsOverride());
+              Arguments.push_back(CastArg);
+            } else {
+              Arguments.push_back(Arg);
+            }
+          }
+
+          CallExpr *TheCall =
+              CallExpr::Create(Context, FnExpr.get(), Arguments, ResultTy, VK,
+                               LLoc, CurFPFeatureOverrides());
+
+          if (CheckCallReturnType(FnDecl->getReturnType(), LLoc, TheCall,
+                                  FnDecl))
+            return ExprError();
+
+          if (CheckFunctionCall(FnDecl, TheCall,
+                                FnDecl->getType()->castAs<FunctionProtoType>()))
+            return ExprError();
+
+          ExprResult InputRes = CheckForImmediateInvocation(
+              MaybeBindToTemporary(TheCall), FnDecl);
+          if (ArgDesugared) {
+            return DesugarOperatorCallExpr(FnDecl, InputRes.get());
+          } else {
+            return InputRes;
+          }
+        }
+#endif
         CheckMemberOperatorAccess(LLoc, Args[0], ArgExpr, Best->FoundDecl);
 
         // Convert the arguments.
@@ -15986,8 +16134,17 @@ ExprResult Sema::CreateOverloadedArraySubscriptExpr(SourceLocation LLoc,
                  << Args[0]->getSourceRange() << Range)
               : (PDiag(diag::err_ovl_no_viable_subscript)
                  << Args[0]->getType() << Args[0]->getSourceRange() << Range);
-      CandidateSet.NoteCandidates(PartialDiagnosticAt(LLoc, PD), *this,
-                                  OCD_AllCandidates, ArgExpr, "[]", LLoc);
+#if ENABLE_BSC
+      if (getLangOpts().BSC) {
+        CandidateSet.NoteCandidates(PartialDiagnosticAt(LLoc, PD), *this,
+                                    OCD_AllCandidates, Args, "[]", LLoc);
+      } else {
+#endif
+        CandidateSet.NoteCandidates(PartialDiagnosticAt(LLoc, PD), *this,
+                                    OCD_AllCandidates, ArgExpr, "[]", LLoc);
+#if ENABLE_BSC
+      }
+#endif
       return ExprError();
     }
 

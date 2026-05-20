@@ -3622,12 +3622,48 @@ Sema::InstantiateClass(SourceLocation PointOfInstantiation,
   Pattern = PatternDef;
 
   // Record the point of instantiation.
-  if (MemberSpecializationInfo *MSInfo
-        = Instantiation->getMemberSpecializationInfo()) {
+#if ENABLE_BSC
+  if (getLangOpts().CPlusPlus || getLangOpts().BSC) {
+    if (MemberSpecializationInfo *MSInfo =
+            (static_cast<RecordDecl *>(Instantiation))
+                ->getMemberSpecializationInfo()) {
+#if ENABLE_BSC
+      // Since for BSC, we may enter InstantiateClass multi times for the same
+      // class template specialization, we only update pointOfInstantiation at
+      // the first time.
+      if (MSInfo->getPointOfInstantiation().isInvalid()) {
+#endif
+        MSInfo->setTemplateSpecializationKind(TSK);
+        MSInfo->setPointOfInstantiation(PointOfInstantiation);
+#if ENABLE_BSC
+      }
+#endif
+    } else if (ClassTemplateSpecializationDecl *Spec =
+                   dyn_cast<ClassTemplateSpecializationDecl>(Instantiation)) {
+#if ENABLE_BSC
+      // Since for BSC, we may enter InstantiateClass multi times for the same
+      // class template specialization, we only update pointOfInstantiation at
+      // the first time.
+      if (Spec->getPointOfInstantiation().isInvalid()) {
+        if (PointOfInstantiation.isInvalid())
+          return true;
+#endif
+        Spec->setTemplateSpecializationKind(TSK);
+        Spec->setPointOfInstantiation(PointOfInstantiation);
+#if ENABLE_BSC
+      }
+#endif
+    }
+  } else if (ClassTemplateSpecializationDecl *Spec =
+                 dyn_cast<ClassTemplateSpecializationDecl>(Instantiation)) {
+#else
+  if (MemberSpecializationInfo *MSInfo =
+          Instantiation->getMemberSpecializationInfo()) {
     MSInfo->setTemplateSpecializationKind(TSK);
     MSInfo->setPointOfInstantiation(PointOfInstantiation);
-  } else if (ClassTemplateSpecializationDecl *Spec
-        = dyn_cast<ClassTemplateSpecializationDecl>(Instantiation)) {
+  } else if (ClassTemplateSpecializationDecl *Spec =
+                 dyn_cast<ClassTemplateSpecializationDecl>(Instantiation)) {
+#endif
     Spec->setTemplateSpecializationKind(TSK);
     Spec->setPointOfInstantiation(PointOfInstantiation);
   }
@@ -3681,6 +3717,31 @@ Sema::InstantiateClass(SourceLocation PointOfInstantiation,
   LateInstantiatedAttrVec LateAttrs;
   Instantiator.enableLateAttributeInstantiation(&LateAttrs);
 
+#if ENABLE_BSC
+  if (getLangOpts().BSC) {
+    StoredDeclsMap *Map = Instantiation->getLookupPtr();
+    for (auto *Member : getASTContext().getTranslationUnitDecl()->decls()) {
+      if (BSCMethodDecl *Method = dyn_cast<BSCMethodDecl>(Member)) {
+        // For generic struct, BSCMethod should be hung below its first declaration
+        RecordDecl *DC = Pattern;
+        while (DC->getPreviousDecl())
+          DC = DC->getPreviousDecl();
+        if (Method->getDeclContext() == cast<DeclContext>(DC) &&
+            (Map == nullptr || !Map->count(Method->getDeclName()))) {
+          Instantiator.Visit(Method);
+          getASTContext().BSCDeclContextMap[Instantiation->getTypeForDecl()] =
+              Instantiation;
+        }
+      }
+    }
+
+    if (Map) {
+      Instantiation->setCompleteDefinition(true);
+      return Instantiation->isInvalidDecl();
+    }
+  }
+#endif
+
   bool MightHaveConstexprVirtualFunctions = false;
   for (auto *Member : Pattern->decls()) {
     // Don't instantiate members not belonging in this semantic context.
@@ -3707,8 +3768,16 @@ Sema::InstantiateClass(SourceLocation PointOfInstantiation,
       Instantiation->setInvalidDecl();
       continue;
     }
-
-    Decl *NewMember = Instantiator.Visit(Member);
+    Decl *NewMember = nullptr;
+#if ENABLE_BSC
+      if (isa<BSCMethodDecl>(Member) &&
+          !dyn_cast<BSCMethodDecl>(Member)->isThisDeclarationADefinition()) {
+      } else {
+#endif
+        NewMember = Instantiator.Visit(Member);
+#if ENABLE_BSC
+      }
+#endif
     if (NewMember) {
       if (FieldDecl *Field = dyn_cast<FieldDecl>(NewMember)) {
         Fields.push_back(Field);
@@ -3732,8 +3801,15 @@ Sema::InstantiateClass(SourceLocation PointOfInstantiation,
           break;
         }
       } else if (CXXMethodDecl *MD = dyn_cast<CXXMethodDecl>(NewMember)) {
+#if ENABLE_BSC
+        if (getLangOpts().CPlusPlus && MD->isConstexpr() &&
+            !MD->getFriendObjectKind() &&
+            (MD->isVirtualAsWritten() ||
+             (static_cast<CXXRecordDecl *>(Instantiation))->getNumBases()))
+#else
         if (MD->isConstexpr() && !MD->getFriendObjectKind() &&
             (MD->isVirtualAsWritten() || Instantiation->getNumBases()))
+#endif
           MightHaveConstexprVirtualFunctions = true;
       }
 
@@ -3750,7 +3826,15 @@ Sema::InstantiateClass(SourceLocation PointOfInstantiation,
   // Finish checking fields.
   ActOnFields(nullptr, Instantiation->getLocation(), Instantiation, Fields,
               SourceLocation(), SourceLocation(), ParsedAttributesView());
+  #if ENABLE_BSC
+  if (getLangOpts().CPlusPlus) {
+    CheckCompletedCXXClass(
+        nullptr, (static_cast<CXXRecordDecl *>(
+                     Instantiation))); // FIXME: make it work for BSC RecordDecl
+  }
+  #else
   CheckCompletedCXXClass(nullptr, Instantiation);
+  #endif
 
   // Default arguments are parsed, if not instantiated. We can go instantiate
   // default arg exprs for default constructors if necessary now. Unless we're
@@ -3793,7 +3877,11 @@ Sema::InstantiateClass(SourceLocation PointOfInstantiation,
 
   if (!Instantiation->isInvalidDecl()) {
     // Perform any dependent diagnostics from the pattern.
-    if (Pattern->isDependentContext())
+    if (
+#if ENABLE_BSC
+        getLangOpts().CPlusPlus &&
+#endif
+        Pattern->isDependentContext())
       PerformDependentDiagnostics(Pattern, TemplateArgs);
 
     // Instantiate any out-of-line class template partial
@@ -3831,14 +3919,29 @@ Sema::InstantiateClass(SourceLocation PointOfInstantiation,
     // of a polymorphic class template specialization. Otherwise, eagerly
     // instantiate only constexpr virtual functions in preparation for their use
     // in constant evaluation.
+#if ENABLE_BSC
+    if (getLangOpts().CPlusPlus) {
+      if (TSK == TSK_ExplicitInstantiationDefinition)
+        MarkVTableUsed(PointOfInstantiation,
+                       (static_cast<CXXRecordDecl *>(Instantiation)), true);
+      else if (MightHaveConstexprVirtualFunctions)
+        MarkVirtualMembersReferenced(
+            PointOfInstantiation, static_cast<CXXRecordDecl *>(Instantiation),
+            /*ConstexprOnly*/ true);
+    }
+#else
     if (TSK == TSK_ExplicitInstantiationDefinition)
       MarkVTableUsed(PointOfInstantiation, Instantiation, true);
     else if (MightHaveConstexprVirtualFunctions)
       MarkVirtualMembersReferenced(PointOfInstantiation, Instantiation,
                                    /*ConstexprOnly*/ true);
+#endif
   }
 
   Consumer.HandleTagDeclDefinition(Instantiation);
+#if ENABLE_BSC
+  Context.InstantiationVec.push_back(Instantiation);
+#endif
 
   return Instantiation->isInvalidDecl();
 }
@@ -4134,7 +4237,11 @@ static ActionResult<CXXRecordDecl *> getPatternForClassTemplateSpecialization(
     }
   }
 
+#if ENABLE_BSC
+  RecordDecl *Pattern = nullptr;
+#else
   CXXRecordDecl *Pattern = nullptr;
+#endif
   Specialized = ClassTemplateSpec->getSpecializedTemplateOrPartial();
   if (auto *PartialSpec =
           Specialized.dyn_cast<ClassTemplatePartialSpecializationDecl *>()) {
@@ -4158,7 +4265,15 @@ static ActionResult<CXXRecordDecl *> getPatternForClassTemplateSpecialization(
 
       Template = Template->getInstantiatedFromMemberTemplate();
     }
-    Pattern = Template->getTemplatedDecl();
+#if ENABLE_BSC
+    if (S.Context.getLangOpts().BSC) {
+      Pattern = Template->getBSCTemplatedDecl();
+    } else {
+#endif
+      Pattern = Template->getTemplatedDecl();
+#if ENABLE_BSC
+    }
+    #endif
   }
 
   return Pattern;
@@ -4343,7 +4458,11 @@ Sema::InstantiateClassMembers(SourceLocation PointOfInstantiation,
           SuppressNew)
         continue;
 
+#if ENABLE_BSC
+      RecordDecl *Pattern = Record->getInstantiatedFromMemberClass();
+#else
       CXXRecordDecl *Pattern = Record->getInstantiatedFromMemberClass();
+#endif
       assert(Pattern && "Missing instantiated-from-template information");
 
       if (!Record->getDefinition()) {

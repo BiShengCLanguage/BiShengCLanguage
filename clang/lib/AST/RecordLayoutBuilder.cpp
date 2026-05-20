@@ -188,6 +188,11 @@ void EmptySubobjectMap::ComputeEmptySubobjectSizes() {
   for (const CXXBaseSpecifier &Base : Class->bases()) {
     const CXXRecordDecl *BaseDecl = Base.getType()->getAsCXXRecordDecl();
 
+    #if ENABLE_BSC
+    if (!BaseDecl->getASTContext().getLangOpts().CPlusPlus)
+      continue;
+    #endif
+
     CharUnits EmptySize;
     const ASTRecordLayout &Layout = Context.getASTRecordLayout(BaseDecl);
     if (BaseDecl->isEmpty()) {
@@ -210,6 +215,11 @@ void EmptySubobjectMap::ComputeEmptySubobjectSizes() {
     // We only care about record types.
     if (!RT)
       continue;
+
+    #if ENABLE_BSC
+    if (!FD->getASTContext().getLangOpts().CPlusPlus)
+      continue;
+    #endif
 
     CharUnits EmptySize;
     const CXXRecordDecl *MemberDecl = RT->getAsCXXRecordDecl();
@@ -438,6 +448,12 @@ EmptySubobjectMap::CanPlaceFieldSubobjectAtOffset(const FieldDecl *FD,
       return true;
 
     const CXXRecordDecl *RD = RT->getAsCXXRecordDecl();
+    #if ENABLE_BSC
+    // For RecordDecl, no need to track empty subobjects.
+    if (!RD)
+      return true;
+    #endif
+
     const ASTRecordLayout &Layout = Context.getASTRecordLayout(RD);
 
     uint64_t NumElements = Context.getConstantArrayElementCount(AT);
@@ -538,6 +554,12 @@ void EmptySubobjectMap::UpdateEmptyFieldSubobjects(
       return;
 
     const CXXRecordDecl *RD = RT->getAsCXXRecordDecl();
+    #if ENABLE_BSC
+    // For RecordDecl, no need to track empty subobjects.
+    if (!RD)
+      return;
+    #endif
+
     const ASTRecordLayout &Layout = Context.getASTRecordLayout(RD);
 
     uint64_t NumElements = Context.getConstantArrayElementCount(AT);

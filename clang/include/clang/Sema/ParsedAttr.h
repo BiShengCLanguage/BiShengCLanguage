@@ -116,7 +116,12 @@ class ParsedAttr final
     : public AttributeCommonInfo,
       private llvm::TrailingObjects<
           ParsedAttr, ArgsUnion, detail::AvailabilityData,
-          detail::TypeTagForDatatypeData, ParsedType, detail::PropertyData> {
+          detail::TypeTagForDatatypeData, ParsedType, detail::PropertyData
+#if ENABLE_BSC
+          ,
+          detail::OperatorType
+#endif
+          > {
   friend TrailingObjects;
 
   size_t numTrailingObjects(OverloadToken<ArgsUnion>) const { return NumArgs; }
@@ -473,6 +478,15 @@ public:
     return getPropertyDataBuffer().SetterId;
   }
 
+#if ENABLE_BSC
+  detail::OperatorType &getOperatorTypeBuffer() {
+    return *getTrailingObjects<detail::OperatorType>();
+  }
+  const detail::OperatorType &getOperatorTypeBuffer() const {
+    assert(HasOperatorType);
+    return *getTrailingObjects<detail::OperatorType>();
+  }
+#endif
   /// Set the macro identifier info object that this parsed attribute was
   /// declared in if it was declared in a macro. Also set the expansion location
   /// of the macro.
@@ -625,15 +639,51 @@ public:
     AvailabilityAllocSize =
         ParsedAttr::totalSizeToAlloc<ArgsUnion, detail::AvailabilityData,
                                      detail::TypeTagForDatatypeData, ParsedType,
-                                     detail::PropertyData>(1, 1, 0, 0, 0),
+                                     detail::PropertyData
+#if ENABLE_BSC
+                                     ,
+                                     detail::OperatorType
+#endif
+                                     >(1, 1, 0, 0, 0
+#if ENABLE_BSC
+                                       ,
+                                       0
+#endif
+                                       ),
     TypeTagForDatatypeAllocSize =
         ParsedAttr::totalSizeToAlloc<ArgsUnion, detail::AvailabilityData,
                                      detail::TypeTagForDatatypeData, ParsedType,
-                                     detail::PropertyData>(1, 0, 1, 0, 0),
+                                     detail::PropertyData
+#if ENABLE_BSC
+                                     ,
+                                     detail::OperatorType
+#endif
+                                     >(1, 0, 1, 0, 0
+#if ENABLE_BSC
+                                       ,
+                                       0
+#endif
+                                       ),
     PropertyAllocSize =
         ParsedAttr::totalSizeToAlloc<ArgsUnion, detail::AvailabilityData,
                                      detail::TypeTagForDatatypeData, ParsedType,
-                                     detail::PropertyData>(0, 0, 0, 0, 1),
+                                     detail::PropertyData
+#if ENABLE_BSC
+                                     ,
+                                     detail::OperatorType
+#endif
+                                     >(0, 0, 0, 0, 1
+#if ENABLE_BSC
+                                       ,
+                                       0
+#endif
+                                       ),
+#if ENABLE_BSC
+    OperatorAllocSize = ParsedAttr::totalSizeToAlloc<
+        ArgsUnion, detail::AvailabilityData, detail::TypeTagForDatatypeData,
+        ParsedType, detail::PropertyData, detail::OperatorType>(1, 0, 0, 0, 0,
+                                                                1),
+#endif
   };
 
 private:

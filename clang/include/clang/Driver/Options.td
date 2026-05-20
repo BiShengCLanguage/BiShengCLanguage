@@ -9333,6 +9333,11 @@ def _SLASH_Zg : CLFlag<"Zg">;
 def _SLASH_ZI : CLFlag<"ZI">;
 def _SLASH_ZW : CLJoined<"ZW">;
 
+// BSC Extensions.
+#ifdef BSC
+include "clang/Driver/BSC/BSCOptions.td"
+#endif
+
 //===----------------------------------------------------------------------===//
 // clang-dxc Options
 //===----------------------------------------------------------------------===//

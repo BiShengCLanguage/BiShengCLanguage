@@ -1,0 +1,38 @@
+#ifndef BISHENG_C_SAFETY_STRING_H
+#define BISHENG_C_SAFETY_STRING_H
+
+#include "vec.hbs"
+#include <stdint.h>
+
+extern const size_t bsc_string_no_pos;
+
+_Owned struct String {
+// FIXME: make it private later
+_Public:
+    Vec<char> vec;
+
+_Public:
+    ~String(String this) {
+        // AUTO INSERT: ~Vec(this.vec)
+    }
+};
+
+_Safe char* _Nullable _Borrow String::as_mut_str(String* _Nullable _Borrow this);
+_Safe const char* _Nullable _Borrow String::as_str(const String* _Nullable _Borrow this);
+_Safe char String::at(const String* _Nullable _Borrow this, size_t index);
+_Safe size_t String::capacity(const String* _Borrow this);
+_Safe _Bool String::equals(const String* _Borrow this, const String* _Borrow other);
+_Safe size_t String::find(const String* _Borrow this, char c);
+_Unsafe String String::from(const char* str);
+_Safe const char* _Borrow String::get(const String* _Borrow this, size_t index);
+_Safe char* _Borrow String::get_mut(String* _Borrow this, size_t index);
+_Safe _Bool String::is_empty(const String* _Borrow this);
+_Safe size_t String::length(const String* _Borrow this);
+_Safe String String::new(void);
+_Safe void String::push(String* _Borrow this, char value);
+_Safe void String::set(String* _Borrow this, size_t index, char value);
+_Safe void String::shrink_to_fit(String* _Borrow this);
+_Safe String String::slice(const String* _Borrow this, size_t start, size_t length);
+_Safe String String::with_capacity(size_t cap);
+
+#endif

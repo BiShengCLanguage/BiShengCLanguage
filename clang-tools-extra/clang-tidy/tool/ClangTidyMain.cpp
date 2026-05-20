@@ -726,8 +726,12 @@ int clangTidyMain(int argc, const char **argv) {
 
   unsigned WErrorCount = 0;
 
+  bool IsNoClangDiagnostic = false;
+  if (NoClangDiagnostic)
+    IsNoClangDiagnostic = true;
+
   handleErrors(Errors, Context, DisableFixes ? FB_NoFix : Behaviour,
-               WErrorCount, BaseFS);
+               WErrorCount, BaseFS, IsNoClangDiagnostic);
 
   if (!ExportFixes.empty() && !Errors.empty()) {
     std::error_code EC;

@@ -1,0 +1,70 @@
+#include "bishengc_safety.hbs"
+#include <execinfo.h>
+#include <stdio.h>
+
+BSCBadAllocHandler bsc_bad_alloc_handler = default_bad_alloc_handler;
+BSCOutOfBoundHandler bsc_out_of_bound_handler = default_out_of_bound_handler;
+BSCOverflowHandler bsc_overflow_handler = default_overflow_handler;
+
+_Noreturn static void bsc_stack_dump_and_exit() {
+    void *callstack[10];
+    int num_frames = backtrace(callstack, 10);
+    char **symbols = backtrace_symbols(callstack, num_frames);
+
+    fprintf(stderr, "Call stack:\n");
+    for (int i = 0; i < num_frames; i++) {
+        fprintf(stderr, "%s\n", symbols[i]);
+    }
+    free(symbols);
+    exit(EXIT_FAILURE);
+}
+
+_Noreturn void default_bad_alloc_handler(size_t size) {
+    fprintf(stderr, "Error: Failed to allocate %zu bytes of memory.\n", size);
+
+    bsc_stack_dump_and_exit();
+}
+
+_Noreturn void default_out_of_bound_handler(size_t len, size_t index) {
+    fprintf(stderr, "Error: Index out of bound: len is %zu but index is %zu\n", len, index);
+
+    bsc_stack_dump_and_exit();
+}
+
+_Noreturn void default_overflow_handler() {
+    fprintf(stderr, "Error: Integer overflow occurred\n");
+
+    bsc_stack_dump_and_exit();
+}
+
+void set_bsc_bad_alloc_handler(BSCBadAllocHandler handler) {
+	bsc_bad_alloc_handler = handler;
+}
+
+_Safe _Noreturn void bsc_unwrap_failed(void) {
+    _Unsafe {
+        fprintf(stderr, "Error: called `unwrap()` on an illegal value\n");
+
+        bsc_stack_dump_and_exit();
+    }
+}
+
+_Safe _Noreturn void bsc_refcell_mut_borrow_failed(void) {
+    _Unsafe {
+        fprintf(stderr, "Error: Failed to mut _Borrow because has been borrowed\n");
+        bsc_stack_dump_and_exit();
+    }
+}
+
+_Safe _Noreturn void bsc_refcell_immut_borrow_failed(void) {
+    _Unsafe {
+        fprintf(stderr, "Error: Failed to immut _Borrow because has been mut borrowed\n");
+        bsc_stack_dump_and_exit();
+    }
+}
+
+_Safe void safe_free(void * _Nullable _Owned p) {
+	_Unsafe {
+		free(__move_to_raw(p));
+	}
+}

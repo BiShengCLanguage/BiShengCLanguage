@@ -396,7 +396,61 @@ bool Parser::ParseOptionalCXXScopeSpecifier(
     //   type-name '::'
     //   namespace-name '::'
     //   nested-name-specifier identifier '::'
+#if !ENABLE_BSC
     Token Next = NextToken();
+#else
+    // Skip param list "<T>" in template function or typealias declaration:
+    // "T max<T> (T a, T b) {...}"
+    // "typedef S_T<T> = struct S<T>;"
+    Token Next;
+    // TODO: this could be missidentified from typo:// "intt"
+
+    if (getLangOpts().BSC) {
+      bool ParsingBSCTemplateFunctionOrTypealias = false;
+      // lookup if identifier is a name of a function
+      IdentifierInfo *CurName = Tok.getIdentifierInfo();
+      SourceLocation CurNameLoc = Tok.getLocation();
+      LookupResult LookupPreviousFunction(Actions, CurName, CurNameLoc,
+                                          Sema::LookupOrdinaryName,
+                                          Sema::NotForRedeclaration);
+      Actions.LookupName(LookupPreviousFunction, getCurScope());
+
+      if (getCurScope()->getDepth() <= 1 && (LookupPreviousFunction.empty() || InUsingDeclaration)) {
+        ParsingBSCTemplateFunctionOrTypealias = IsBSCTemplateDeclaration(
+            getLangOpts().BSC, Tok.is(tok::identifier), PP);
+
+        if (ParsingBSCTemplateFunctionOrTypealias) {
+          // Determine if '>' is followed by '{' or '('
+          int LGreaterOffset = 2;
+          Token TmpTok = PP.LookAhead(LGreaterOffset);
+          // Attention to case like: int a = foo<(1>>2)>(3);
+          // The case above is not parsing BSC template function.
+          while ((TmpTok.isNot(tok::greater) ||
+                  (PP.LookAhead(LGreaterOffset + 1).is(tok::greater) ||
+                  PP.LookAhead(LGreaterOffset - 1).is(tok::greater)
+                  )) && !IsBSCTemplateBlackList(TmpTok.getKind())) {
+            LGreaterOffset += 1;
+            TmpTok = PP.LookAhead(LGreaterOffset);
+          }
+          ParsingBSCTemplateFunctionOrTypealias =
+              TmpTok.is(tok::greater) && (PP.LookAhead(LGreaterOffset + 1)
+                                            .isOneOf(tok::l_paren, tok::l_brace, tok::equal));
+        }
+      }
+      if (ParsingBSCTemplateFunctionOrTypealias) {
+        int LParenOrEqualOffset = 0;
+        while (!PP.LookAhead(LParenOrEqualOffset).isOneOf(tok::l_paren, tok::equal, tok::eof)) {
+          LParenOrEqualOffset += 1;
+        }
+        Next = PP.LookAhead(LParenOrEqualOffset);
+      } else {
+        Next = NextToken();
+      }
+    } else {
+      Next = NextToken();
+    }
+#endif
+
     Sema::NestedNameSpecInfo IdInfo(&II, Tok.getLocation(), Next.getLocation(),
                                     ObjectType);
 
@@ -563,9 +617,247 @@ bool Parser::ParseOptionalCXXScopeSpecifier(
   return false;
 }
 
+#if ENABLE_BSC
+// Parse instation for bsc struct part of generic, to avoid affecting
+// the original logic of C++.
+bool Parser::ParseOptionalBSCGenericSpecifier(
+    CXXScopeSpec &SS, ParsedType ObjectType, bool ObjectHadErrors,
+    bool EnteringContext, bool IsTemplated,
+    bool *MayBePseudoDestructor, bool IsTypename, IdentifierInfo **LastII,
+    bool OnlyNamespace, bool InUsingDeclaration) {
+  assert(getLangOpts().BSC &&
+         "Call sites of this function should be guarded by checking for BSC");
+
+  if (Tok.is(tok::annot_cxxscope)) {
+    assert(!LastII && "want last identifier but have already annotated scope");
+    assert(!MayBePseudoDestructor && "unexpected annot_cxxscope");
+    Actions.RestoreNestedNameSpecifierAnnotation(Tok.getAnnotationValue(),
+                                                 Tok.getAnnotationRange(), SS);
+    ConsumeAnnotationToken();
+    return false;
+  }
+
+  // Has to happen before any "return false"s in this function.
+  bool CheckForDestructor = false;
+  if (MayBePseudoDestructor && *MayBePseudoDestructor) {
+    CheckForDestructor = true;
+    *MayBePseudoDestructor = false;
+  }
+
+  if (LastII)
+    *LastII = nullptr;
+
+  bool HasScopeSpecifier = false;
+
+  if (!HasScopeSpecifier &&
+      Tok.isOneOf(tok::kw_decltype, tok::annot_decltype)) {
+    DeclSpec DS(AttrFactory);
+    SourceLocation DeclLoc = Tok.getLocation();
+    SourceLocation EndLoc = ParseDecltypeSpecifier(DS);
+
+    SourceLocation CCLoc;
+    // Work around a standard defect: 'decltype(auto)::' is not a
+    // nested-name-specifier.
+    if (DS.getTypeSpecType() == DeclSpec::TST_decltype_auto ||
+        !TryConsumeToken(tok::coloncolon, CCLoc)) {
+      AnnotateExistingDecltypeSpecifier(DS, DeclLoc, EndLoc);
+      return false;
+    }
+
+    if (Actions.ActOnCXXNestedNameSpecifierDecltype(SS, DS, CCLoc))
+      SS.SetInvalid(SourceRange(DeclLoc, CCLoc));
+
+    HasScopeSpecifier = true;
+  }
+
+  // Preferred type might change when parsing qualifiers, we need the original.
+  auto SavedType = PreferredType;
+  while (true) {
+    if (HasScopeSpecifier) {
+      if (Tok.is(tok::code_completion)) {
+        // Code completion for a nested-name-specifier, where the code
+        // completion token follows the '::'.
+        Actions.CodeCompleteQualifiedId(getCurScope(), SS, EnteringContext,
+                                        InUsingDeclaration, ObjectType.get(),
+                                        SavedType.get(SS.getBeginLoc()));
+        // Include code completion token into the range of the scope otherwise
+        // when we try to annotate the scope tokens the dangling code completion
+        // token will cause assertion in
+        // Preprocessor::AnnotatePreviousCachedTokens.
+        SS.setEndLoc(Tok.getLocation());
+        cutOffParsing();
+        return true;
+      }
+
+      ObjectType = nullptr;
+    }
+
+    if (Tok.is(tok::annot_template_id) && NextToken().is(tok::coloncolon)) {
+      TemplateIdAnnotation *TemplateId = takeTemplateIdAnnotation(Tok);
+      if (CheckForDestructor && GetLookAheadToken(2).is(tok::tilde)) {
+        *MayBePseudoDestructor = true;
+        return false;
+      }
+
+      if (LastII)
+        *LastII = TemplateId->Name;
+
+      SourceLocation CCLoc = NextToken().getLocation();
+
+      HasScopeSpecifier = true;
+
+      ASTTemplateArgsPtr TemplateArgsPtr(TemplateId->getTemplateArgs(),
+                                         TemplateId->NumArgs);
+      if (TemplateId->isInvalid() ||
+          Actions.ActOnCXXNestedNameSpecifier(getCurScope(),
+                                              SS,
+                                              TemplateId->TemplateKWLoc,
+                                              TemplateId->Template,
+                                              TemplateId->TemplateNameLoc,
+                                              TemplateId->LAngleLoc,
+                                              TemplateArgsPtr,
+                                              TemplateId->RAngleLoc,
+                                              CCLoc,
+                                              EnteringContext)) {
+        SourceLocation StartLoc
+          = SS.getBeginLoc().isValid()? SS.getBeginLoc()
+                                      : TemplateId->TemplateNameLoc;
+        SS.SetInvalid(SourceRange(StartLoc, CCLoc));
+      }
+      if (TemplateId->Template.get().getAsTemplateDecl())
+        TemplateId->Kind = TNK_Type_template;
+    }
+
+    // The rest of the nested-name-specifier possibilities start with
+    // tok::identifier.
+    if (Tok.isNot(tok::identifier))
+      break;
+
+    IdentifierInfo &II = *Tok.getIdentifierInfo();
+
+    // nested-name-specifier:
+    //   type-name '::'
+    //   namespace-name '::'
+    //   nested-name-specifier identifier '::'
+
+    Token Next;
+    bool ParsingBSCTemplateStruct = IsTemplated;
+
+    int LGreaterOffset = 2;
+    if (ParsingBSCTemplateStruct) {
+      // Determine if '>' is followed by '{'
+      Token TmpTok = PP.LookAhead(LGreaterOffset);
+      while ((TmpTok.isNot(tok::greater) ||
+              (PP.LookAhead(LGreaterOffset + 1).is(tok::greater) ||
+               PP.LookAhead(LGreaterOffset - 1).is(tok::greater))
+             ) && !IsBSCTemplateBlackList(TmpTok.getKind())) {
+        LGreaterOffset += 1;
+        TmpTok = PP.LookAhead(LGreaterOffset);
+      }
+      // When declaring a generic struct, tok::greater is followed by tok::semi
+      ParsingBSCTemplateStruct =
+          TmpTok.is(tok::greater) &&
+          (PP.LookAhead(LGreaterOffset + 1).isOneOf(tok::l_brace, tok::semi));
+    }
+
+    if (ParsingBSCTemplateStruct) {
+      Next = PP.LookAhead(LGreaterOffset + 1);
+    } else {
+      Next = NextToken();
+    }
+
+    Sema::NestedNameSpecInfo IdInfo(&II, Tok.getLocation(), Next.getLocation(),
+                                    ObjectType);
+
+    CheckForTemplateAndDigraph(Next, ObjectType, EnteringContext, II, SS);
+
+    // nested-name-specifier:
+    //   type-name '<'
+    if (Next.is(tok::less)) {
+      TemplateTy Template;
+      UnqualifiedId TemplateName;
+      TemplateName.setIdentifier(&II, Tok.getLocation());
+      bool MemberOfUnknownSpecialization;
+      if (TemplateNameKind TNK = Actions.isTemplateName(
+              getCurScope(), SS,
+              /*hasTemplateKeyword=*/false, TemplateName, ObjectType,
+              EnteringContext, Template, MemberOfUnknownSpecialization)) {
+        // If lookup didn't find anything, we treat the name as a template-name
+        // anyway. C++20 requires this, and in prior language modes it improves
+        // error recovery. But before we commit to this, check that we actually
+        // have something that looks like a template-argument-list next.
+        if (!IsTypename && TNK == TNK_Undeclared_template &&
+            isTemplateArgumentList(1) == TPResult::False)
+          break;
+
+        // We have found a template name, so annotate this token
+        // with a template-id annotation. We do not permit the
+        // template-id to be translated into a type annotation,
+        // because some clients (e.g., the parsing of class template
+        // specializations) still want to see the original template-id
+        // token, and it might not be a type at all (e.g. a concept name in a
+        // type-constraint).
+        ConsumeToken();
+        if (AnnotateTemplateIdToken(Template, TNK, SS, SourceLocation(),
+                                    TemplateName, false))
+          return true;
+        continue;
+      }
+
+      if (MemberOfUnknownSpecialization && (ObjectType || SS.isSet()) &&
+          (IsTypename || isTemplateArgumentList(1) == TPResult::True)) {
+        // If we had errors before, ObjectType can be dependent even without any
+        // templates. Do not report missing template keyword in that case.
+        if (!ObjectHadErrors) {
+          // We have something like t::getAs<T>, where getAs is a
+          // member of an unknown specialization. However, this will only
+          // parse correctly as a template, so suggest the keyword 'template'
+          // before 'getAs' and treat this as a dependent template name.
+          unsigned DiagID = diag::err_missing_dependent_template_keyword;
+          if (getLangOpts().MicrosoftExt)
+            DiagID = diag::warn_missing_dependent_template_keyword;
+
+          Diag(Tok.getLocation(), DiagID)
+              << II.getName()
+              << FixItHint::CreateInsertion(Tok.getLocation(), "template ");
+        }
+
+        SourceLocation TemplateNameLoc = ConsumeToken();
+
+        TemplateNameKind TNK = Actions.ActOnTemplateName(
+            getCurScope(), SS, TemplateNameLoc, TemplateName, ObjectType,
+            EnteringContext, Template, /*AllowInjectedClassName*/ true);
+        if (AnnotateTemplateIdToken(Template, TNK, SS, SourceLocation(),
+                                    TemplateName, false))
+          return true;
+
+        continue;
+      }
+    }
+
+    // We don't have any tokens that form the beginning of a
+    // nested-name-specifier, so we're done.
+    break;
+  }
+
+  // Even if we didn't see any pieces of a nested-name-specifier, we
+  // still check whether there is a tilde in this position, which
+  // indicates a potential pseudo-destructor.
+  if (CheckForDestructor && !HasScopeSpecifier && Tok.is(tok::tilde))
+    *MayBePseudoDestructor = true;
+
+  return false;
+}
+#endif
+
 ExprResult Parser::tryParseCXXIdExpression(CXXScopeSpec &SS,
                                            bool isAddressOfOperand,
-                                           Token &Replacement) {
+                                           Token &Replacement
+#if ENABLE_BSC
+                                           ,
+                                           QualType T
+#endif
+) {
   ExprResult E;
 
   // We may have already annotated this id-expression.
@@ -619,7 +911,12 @@ ExprResult Parser::tryParseCXXIdExpression(CXXScopeSpec &SS,
     E = Actions.ActOnIdExpression(
         getCurScope(), SS, TemplateKWLoc, Name, Tok.is(tok::l_paren),
         isAddressOfOperand, /*CCC=*/nullptr, /*IsInlineAsmIdentifier=*/false,
-        &Replacement);
+        &Replacement
+#if ENABLE_BSC
+        ,
+        T
+#endif
+    );
     break;
   }
 
@@ -667,7 +964,12 @@ ExprResult Parser::ParseCXXIdExpression(bool isAddressOfOperand) {
 
   Token Replacement;
   ExprResult Result =
-      tryParseCXXIdExpression(SS, isAddressOfOperand, Replacement);
+      tryParseCXXIdExpression(SS, isAddressOfOperand, Replacement
+#if ENABLE_BSC
+                              ,
+                              T
+#endif
+      );
   if (Result.isUnset()) {
     // If the ExprResult is valid but null, then typo correction suggested a
     // keyword replacement that needs to be reparsed.
@@ -2379,6 +2681,9 @@ bool Parser::ParseUnqualifiedIdOperator(CXXScopeSpec &SS, bool EnteringContext,
   // Determine what kind of operator name we have.
   unsigned SymbolIdx = 0;
   SourceLocation SymbolLocations[3];
+#if ENABLE_BSC
+  SourceLocation OpLoc = Tok.getLocation();
+#endif
   OverloadedOperatorKind Op = OO_None;
   switch (Tok.getKind()) {
     case tok::kw_new:
@@ -2452,7 +2757,13 @@ bool Parser::ParseUnqualifiedIdOperator(CXXScopeSpec &SS, bool EnteringContext,
     default:
       break;
   }
+#if ENABLE_BSC
+  if (getLangOpts().BSC && !IsSupportedOverloadType(Op)) {
+    Diag(OpLoc, diag::err_unsupport_overload_type);
+    return true;
+  }
 
+#endif
   if (Op != OO_None) {
     // We have parsed an operator-function-id.
     Result.setOperatorFunctionId(KeywordLoc, Op, SymbolLocations);
@@ -2604,6 +2915,33 @@ bool Parser::ParseUnqualifiedId(CXXScopeSpec &SS, ParsedType ObjectType,
     SourceLocation IdLoc = ConsumeToken();
 
     if (!getLangOpts().CPlusPlus) {
+#if ENABLE_BSC
+      // We add this judge to parse BSC syntax, without
+      // affecting the original logic of C.
+      // @Code:k
+      //  T max<T>(T a, T b) {...}
+      //  typedef S_T<T> = struct S<T>;
+      // @EndCode
+      if (Actions.getCurScope()->isTemplateParamScope() &&
+          (getLangOpts().BSC && Tok.is(tok::less))) {
+        // TODO: we should refactoring check logic, abandon assert.
+        assert(Tok.is(tok::less) && "expected 'less' token");
+        while (!Tok.is(tok::greater) && !Tok.is(tok::eof)) {
+          ConsumeAnyToken();
+        }
+        if (Tok.is(tok::greater)) {
+          ConsumeToken();
+        } else {
+          Diag(Tok.getLocation(), diag::err_expected_comma_greater);
+        }
+        if (!Tok.isOneOf(tok::l_paren, tok::equal)) {
+          Diag(Tok.getLocation(), diag::err_expected) << tok::l_paren;
+          SkipUntil(tok::r_brace, tok::semi, StopAtSemi | StopBeforeMatch);
+          return true;
+        }
+      }
+#endif
+
       // If we're not in C++, only identifiers matter. Record the
       // identifier and return.
       Result.setIdentifier(Id, IdLoc);
@@ -2743,7 +3081,12 @@ bool Parser::ParseUnqualifiedId(CXXScopeSpec &SS, ParsedType ObjectType,
     return false;
   }
 
-  if (getLangOpts().CPlusPlus &&
+  if ((getLangOpts().CPlusPlus
+
+#if ENABLE_BSC
+       || getLangOpts().BSC
+#endif
+       ) &&
       (AllowDestructorName || SS.isSet()) && Tok.is(tok::tilde)) {
     // C++ [expr.unary.op]p10:
     //   There is an ambiguity in the unary-expression ~X(), where X is a

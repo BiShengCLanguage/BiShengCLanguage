@@ -935,6 +935,11 @@ private:
   void AddedCXXTemplateSpecialization(
       const ClassTemplateDecl *TD,
       const ClassTemplateSpecializationDecl *D) override;
+  #if ENABLE_BSC
+  void AddedCXXTemplateSpecialization(
+      const TraitTemplateDecl *TD,
+      const TraitTemplateSpecializationDecl *D) override;
+  #endif
   void AddedCXXTemplateSpecialization(
       const VarTemplateDecl *TD,
       const VarTemplateSpecializationDecl *D) override;

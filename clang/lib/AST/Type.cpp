@@ -14,6 +14,9 @@
 #include "Linkage.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Attr.h"
+#if ENABLE_BSC
+#include "clang/AST/BSC/DeclBSC.h"
+#endif
 #include "clang/AST/CharUnits.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclBase.h"
@@ -1939,6 +1942,10 @@ TagDecl *Type::getAsTagDecl() const {
     return TT->getDecl();
   if (const auto *Injected = getAs<InjectedClassNameType>())
     return Injected->getDecl();
+  #if ENABLE_BSC
+  if (const auto *Injected = getAs<InjectedTraitNameType>())
+    return Injected->getDecl();
+  #endif
 
   return nullptr;
 }
@@ -3387,6 +3394,10 @@ StringRef BuiltinType::getName(const PrintingPolicy &Policy) const {
   switch (getKind()) {
   case Void:
     return "void";
+  #if ENABLE_BSC
+  case This:
+    return "This";
+  #endif
   case Bool:
     return Policy.Bool ? "bool" : "_Bool";
   case Char_S:
@@ -3586,8 +3597,16 @@ QualType QualType::getNonLValueExprType(const ASTContext &Context) const {
   //
   // See also C99 6.3.2.1p2.
   if (!Context.getLangOpts().CPlusPlus ||
-      (!getTypePtr()->isDependentType() && !getTypePtr()->isRecordType()))
+      (!getTypePtr()->isDependentType() && !getTypePtr()->isRecordType())) {
+#if ENABLE_BSC
+    if (Context.getLangOpts().BSC)
+      if (const AttributedType *AT =
+              dyn_cast<AttributedType>(this->getTypePtr()))
+        return Context.getAttributedType(
+            AT->getAttrKind(), getUnqualifiedType(), getUnqualifiedType());
+#endif
     return getUnqualifiedType();
+  }
 
   return *this;
 }
@@ -4360,9 +4379,21 @@ bool AttributedType::isCallingConv() const {
   llvm_unreachable("invalid attr kind");
 }
 
+#if ENABLE_BSC
+RecordDecl *InjectedClassNameType::getDecl() const {
+  return cast<RecordDecl>(getInterestingTagDecl(Decl));
+}
+#else
 CXXRecordDecl *InjectedClassNameType::getDecl() const {
   return cast<CXXRecordDecl>(getInterestingTagDecl(Decl));
 }
+#endif
+
+#if ENABLE_BSC
+TraitDecl *InjectedTraitNameType::getDecl() const {
+  return cast<TraitDecl>(getInterestingTagDecl(Decl));
+}
+#endif
 
 IdentifierInfo *TemplateTypeParmType::getIdentifier() const {
   return isCanonicalUnqualified() ? nullptr : getDecl()->getIdentifier();
@@ -4831,6 +4862,9 @@ LinkageInfo LinkageComputer::computeTypeLinkageInfo(const Type *T) {
 
   case Type::Record:
   case Type::Enum:
+  #if ENABLE_BSC
+  case Type::Trait:
+  #endif
     return getDeclLinkageAndVisibility(cast<TagType>(T)->getDecl());
 
   case Type::Complex:
@@ -4998,6 +5032,9 @@ bool Type::canHaveNullability(bool ResultIfUnknown) const {
       return ResultIfUnknown;
 
     case BuiltinType::Void:
+    #if ENABLE_BSC
+    case BuiltinType::This:
+    #endif
     case BuiltinType::ObjCId:
     case BuiltinType::ObjCClass:
     case BuiltinType::ObjCSel:

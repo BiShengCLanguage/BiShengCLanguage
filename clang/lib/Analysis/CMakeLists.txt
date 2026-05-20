@@ -6,6 +6,14 @@ set(LLVM_LINK_COMPONENTS
 add_clang_library(clangAnalysis
   AnalysisDeclContext.cpp
   BodyFarm.cpp
+  BSC/BSCBorrowChecker.cpp
+  BSC/BSCIR.cpp
+  BSC/BSCIRBuilder.cpp
+  BSC/BSCIRDump.cpp
+  BSC/BSCIRInitAnalysis.cpp
+  BSC/BSCNullabilityCheck.cpp
+  BSC/BSCOwnership.cpp
+  BSC/BSCNullCheckInfo.cpp
   CalledOnceCheck.cpp
   CFG.cpp
   CFGReachabilityAnalysis.cpp

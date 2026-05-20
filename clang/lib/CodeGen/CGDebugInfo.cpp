@@ -818,6 +818,10 @@ llvm::DIType *CGDebugInfo::CreateType(const BuiltinType *BT) {
 #include "clang/AST/BuiltinTypes.def"
   case BuiltinType::Dependent:
     llvm_unreachable("Unexpected builtin type");
+  #if ENABLE_BSC
+  case BuiltinType::This:
+    llvm_unreachable("Unexpected builtin type");
+  #endif
   case BuiltinType::NullPtr:
     return DBuilder.createNullPtrType();
   case BuiltinType::Void:
@@ -1146,6 +1150,11 @@ static void stripUnusedQualifiers(Qualifiers &Q) {
   Q.removeAddressSpace();
   Q.removeObjCLifetime();
   Q.removeUnaligned();
+#if ENABLE_BSC
+  Q.removeOwned();
+  Q.removeBorrow();
+  Q.removeArrayElem();
+#endif
 }
 
 static llvm::dwarf::Tag getNextQualifier(Qualifiers &Q) {
@@ -3994,6 +4003,12 @@ llvm::DIType *CGDebugInfo::CreateTypeNode(QualType Ty, llvm::DIFile *Unit) {
 #include "clang/AST/TypeNodes.inc"
     llvm_unreachable("Dependent types cannot show up in debug information");
 
+#if ENABLE_BSC
+  case Type::Trait:
+    llvm_unreachable("Trait types cannot show up in debug information");
+  case Type::Conditional:
+    return CreateType(cast<ConditionalType>(Ty), Unit);
+#endif
   case Type::ExtVector:
   case Type::Vector:
     return CreateType(cast<VectorType>(Ty), Unit);

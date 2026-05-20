@@ -16,6 +16,11 @@
 #include "clang/AST/ASTConcept.h"
 #include "clang/AST/Attr.h"
 #include "clang/AST/Decl.h"
+#if ENABLE_BSC
+#include "clang/AST/BSC/DeclBSC.h"
+#include "clang/AST/BSC/ExprBSC.h"
+#include "clang/AST/BSC/StmtBSC.h"
+#endif
 #include "clang/AST/DeclBase.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclFriend.h"
@@ -464,6 +469,9 @@ public:
 #define DEF_TRAVERSE_TMPL_INST(TMPLDECLKIND)                                   \
   bool TraverseTemplateInstantiations(TMPLDECLKIND##TemplateDecl *D);
   DEF_TRAVERSE_TMPL_INST(Class)
+  #if ENABLE_BSC
+  DEF_TRAVERSE_TMPL_INST(Trait)
+  #endif
   DEF_TRAVERSE_TMPL_INST(Var)
   DEF_TRAVERSE_TMPL_INST(Function)
 #undef DEF_TRAVERSE_TMPL_INST
@@ -491,6 +499,10 @@ private:
                                           unsigned Count);
   bool TraverseArrayTypeLocHelper(ArrayTypeLoc TL);
   bool TraverseRecordHelper(RecordDecl *D);
+  #if ENABLE_BSC
+  bool TraverseTraitHelper(TraitDecl *D);
+  bool TraverseImplTraitHelper(ImplTraitDecl *D);
+  #endif
   bool TraverseCXXRecordHelper(CXXRecordDecl *D);
   bool TraverseDeclaratorHelper(DeclaratorDecl *D);
   bool TraverseDeclContextHelper(DeclContext *DC);
@@ -1123,6 +1135,10 @@ DEF_TRAVERSE_TYPE(DeducedTemplateSpecializationType, {
 })
 
 DEF_TRAVERSE_TYPE(RecordType, {})
+#if ENABLE_BSC
+DEF_TRAVERSE_TYPE(TraitType, {})
+DEF_TRAVERSE_TYPE(ConditionalType, { TRY_TO(TraverseType(T->getUnderlyingType())); })
+#endif
 DEF_TRAVERSE_TYPE(EnumType, {})
 DEF_TRAVERSE_TYPE(TemplateTypeParmType, {})
 DEF_TRAVERSE_TYPE(SubstTemplateTypeParmType, {
@@ -1138,6 +1154,10 @@ DEF_TRAVERSE_TYPE(TemplateSpecializationType, {
 })
 
 DEF_TRAVERSE_TYPE(InjectedClassNameType, {})
+
+#if ENABLE_BSC
+DEF_TRAVERSE_TYPE(InjectedTraitNameType, {})
+#endif
 
 DEF_TRAVERSE_TYPE(AttributedType,
                   { TRY_TO(TraverseType(T->getModifiedType())); })
@@ -1430,6 +1450,12 @@ DEF_TRAVERSE_TYPELOC(DeducedTemplateSpecializationType, {
 
 DEF_TRAVERSE_TYPELOC(RecordType, {})
 DEF_TRAVERSE_TYPELOC(EnumType, {})
+#if ENABLE_BSC
+DEF_TRAVERSE_TYPELOC(TraitType, {})
+DEF_TRAVERSE_TYPELOC(ConditionalType, {
+  TRY_TO(TraverseTypeLoc(TL.getUnderlyingTInfo()->getTypeLoc()));
+})
+#endif
 DEF_TRAVERSE_TYPELOC(TemplateTypeParmType, {})
 DEF_TRAVERSE_TYPELOC(SubstTemplateTypeParmType, {
   TRY_TO(TraverseType(TL.getTypePtr()->getReplacementType()));
@@ -1447,6 +1473,10 @@ DEF_TRAVERSE_TYPELOC(TemplateSpecializationType, {
 })
 
 DEF_TRAVERSE_TYPELOC(InjectedClassNameType, {})
+
+#if ENABLE_BSC
+DEF_TRAVERSE_TYPELOC(InjectedTraitNameType, {})
+#endif
 
 DEF_TRAVERSE_TYPELOC(ParenType, { TRY_TO(TraverseTypeLoc(TL.getInnerLoc())); })
 
@@ -1898,6 +1928,31 @@ bool RecursiveASTVisitor<Derived>::TraverseTemplateInstantiations(
   return true;
 }
 
+#if ENABLE_BSC
+template <typename Derived>
+bool RecursiveASTVisitor<Derived>::TraverseTemplateInstantiations(
+    TraitTemplateDecl *D) {
+  for (auto *SD : D->specializations()) {
+    for (auto *RD : SD->redecls()) {
+      switch (
+          cast<TraitTemplateSpecializationDecl>(RD)->getSpecializationKind()) {
+      case TSK_Undeclared:
+      case TSK_ImplicitInstantiation:
+        TRY_TO(TraverseDecl(RD));
+        break;
+
+      case TSK_ExplicitInstantiationDeclaration:
+      case TSK_ExplicitInstantiationDefinition:
+      case TSK_ExplicitSpecialization:
+        break;
+      }
+    }
+  }
+
+  return true;
+}
+#endif
+
 template <typename Derived>
 bool RecursiveASTVisitor<Derived>::TraverseTemplateInstantiations(
     VarTemplateDecl *D) {
@@ -1974,6 +2029,9 @@ bool RecursiveASTVisitor<Derived>::TraverseTemplateInstantiations(
   })
 
 DEF_TRAVERSE_TMPL_DECL(Class)
+#if ENABLE_BSC
+DEF_TRAVERSE_TMPL_DECL(Trait)
+#endif
 DEF_TRAVERSE_TMPL_DECL(Var)
 DEF_TRAVERSE_TMPL_DECL(Function)
 
@@ -2062,6 +2120,15 @@ bool RecursiveASTVisitor<Derived>::TraverseRecordHelper(RecordDecl *D) {
   TRY_TO(TraverseNestedNameSpecifierLoc(D->getQualifierLoc()));
   return true;
 }
+
+#if ENABLE_BSC
+template <typename Derived>
+bool RecursiveASTVisitor<Derived>::TraverseTraitHelper(TraitDecl *D) {
+  TRY_TO(TraverseDeclTemplateParameterLists(D));
+  TRY_TO(TraverseNestedNameSpecifierLoc(D->getQualifierLoc()));
+  return true;
+}
+#endif
 
 template <typename Derived>
 bool RecursiveASTVisitor<Derived>::TraverseCXXBaseSpecifier(
@@ -2314,6 +2381,15 @@ DEF_TRAVERSE_DECL(FunctionDecl, {
   ReturnValue = TraverseFunctionHelper(D);
 })
 
+#if ENABLE_BSC
+DEF_TRAVERSE_DECL(BSCMethodDecl, {
+  // We skip decls_begin/decls_end, which are already covered by
+  // TraverseFunctionHelper().
+  ShouldVisitChildren = false;
+  ReturnValue = TraverseFunctionHelper(D);
+})
+#endif
+
 DEF_TRAVERSE_DECL(CXXDeductionGuideDecl, {
   // We skip decls_begin/decls_end, which are already covered by
   // TraverseFunctionHelper().
@@ -2361,7 +2437,18 @@ bool RecursiveASTVisitor<Derived>::TraverseVarHelper(VarDecl *D) {
   return true;
 }
 
+#if ENABLE_BSC
+template <typename Derived>
+bool RecursiveASTVisitor<Derived>::TraverseImplTraitHelper(ImplTraitDecl *D) {
+  return true;
+}
+#endif
+
 DEF_TRAVERSE_DECL(VarDecl, { TRY_TO(TraverseVarHelper(D)); })
+
+#if ENABLE_BSC
+DEF_TRAVERSE_DECL(ImplTraitDecl, { TRY_TO(TraverseImplTraitHelper(D)); })
+#endif
 
 DEF_TRAVERSE_DECL(ImplicitParamDecl, { TRY_TO(TraverseVarHelper(D)); })
 
@@ -2486,6 +2573,11 @@ DEF_TRAVERSE_STMT(ObjCAtThrowStmt, {})
 DEF_TRAVERSE_STMT(ObjCAtTryStmt, {})
 DEF_TRAVERSE_STMT(ObjCForCollectionStmt, {})
 DEF_TRAVERSE_STMT(ObjCAutoreleasePoolStmt, {})
+#if ENABLE_BSC
+DEF_TRAVERSE_STMT(AwaitExpr, {})
+DEF_TRAVERSE_STMT(SafeExpr, {})
+DEF_TRAVERSE_STMT(SafeStmt, {})
+#endif
 
 DEF_TRAVERSE_STMT(CXXForRangeStmt, {
   if (!getDerived().shouldVisitImplicitCode()) {

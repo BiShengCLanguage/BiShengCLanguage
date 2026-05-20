@@ -443,6 +443,11 @@ Decl *Parser::ParseExportDeclaration() {
 Parser::DeclGroupPtrTy Parser::ParseUsingDirectiveOrDeclaration(
     DeclaratorContext Context, const ParsedTemplateInfo &TemplateInfo,
     SourceLocation &DeclEnd, ParsedAttributes &Attrs) {
+#if ENABLE_BSC
+  if (getLangOpts().BSC)
+    assert(Tok.is(tok::kw_typedef) && "Not typedef token");
+  else
+#endif
   assert(Tok.is(tok::kw_using) && "Not using token");
   ObjCDeclContextSwitch ObjCDC(*this);
 
@@ -721,6 +726,16 @@ Parser::DeclGroupPtrTy Parser::ParseUsingDeclaration(
 
   if (InInitStatement && Tok.isNot(tok::identifier))
     return nullptr;
+  
+  // BSC generic typealias can not be declared within a function.
+#if ENABLE_BSC
+  if (getLangOpts().BSC && TemplateInfo.Kind == ParsedTemplateInfo::Template &&
+      Context == DeclaratorContext::Block) {
+    Diag(UsingLoc, diag::err_generic_typealias_not_within_function);
+    SkipUntil(tok::semi);
+    return nullptr;
+  }
+#endif
 
   UsingDeclarator D;
   bool InvalidDeclarator = ParseUsingDeclarator(Context, D);
@@ -846,6 +861,9 @@ Decl *Parser::ParseAliasDeclarationAfterDeclarator(
   }
 
   Diag(Tok.getLocation(), getLangOpts().CPlusPlus11
+#if ENABLE_BSC
+                                  || getLangOpts().BSC
+#endif
                               ? diag::warn_cxx98_compat_alias_declaration
                               : diag::ext_alias_declaration);
 
@@ -1557,6 +1575,10 @@ void Parser::ParseClassSpecifier(tok::TokenKind TagTokKind,
     TagType = DeclSpec::TST_interface;
   else if (TagTokKind == tok::kw_class)
     TagType = DeclSpec::TST_class;
+#if ENABLE_BSC
+  else if (TagTokKind == tok::kw__Trait)
+    TagType = DeclSpec::TST_trait;
+#endif
   else {
     assert(TagTokKind == tok::kw_union && "Not a class specifier");
     TagType = DeclSpec::TST_union;
@@ -1726,6 +1748,30 @@ void Parser::ParseClassSpecifier(tok::TokenKind TagTokKind,
     if (HasValidSpec)
       SS = Spec;
   }
+
+#if ENABLE_BSC
+  // Generic struct 'struct S<int> s1' should enter here.
+  if (getLangOpts().BSC) {
+    ColonProtectionRAIIObject X(*this);
+
+    CXXScopeSpec Spec;
+    bool HasValidSpec = true;
+    if (ParseOptionalBSCGenericSpecifier(Spec, /*ObjectType=*/nullptr,
+                                         /*ObjectHadErrors=*/false,
+                                         EnteringContext,
+                                         shouldDelayDiagsInTag)) {
+      DS.SetTypeSpecError();
+      HasValidSpec = false;
+    }
+    if (Spec.isSet())
+      if (Tok.isNot(tok::identifier) && Tok.isNot(tok::annot_template_id)) {
+        Diag(Tok, diag::err_expected) << tok::identifier;
+        HasValidSpec = false;
+      }
+    if (HasValidSpec)
+      SS = Spec;
+  }
+#endif
 
   TemplateParameterLists *TemplateParams = TemplateInfo.TemplateParams;
 
@@ -2138,6 +2184,12 @@ void Parser::ParseClassSpecifier(tok::TokenKind TagTokKind,
     stripTypeAttributesOffDeclSpec(attrs, DS, TUK);
 
     // Declaration or definition of a class type
+#if ENABLE_BSC
+    if (getLangOpts().BSC && (DS.getTypeQualifiers() & DeclSpec::TQ_owned)) {
+      StartLoc = DS.getOwnedSpecLoc();
+    }
+#endif
+
     TagOrTempResult = Actions.ActOnTag(
         getCurScope(), TagType, TUK, StartLoc, SS, Name, NameLoc, attrs, AS,
         DS.getModulePrivateSpecLoc(), TParams, Owned, IsDependent,
@@ -2190,7 +2242,50 @@ void Parser::ParseClassSpecifier(tok::TokenKind TagTokKind,
       }
     }
   }
-
+#if ENABLE_BSC
+  if (getLangOpts().BSC && TUK == Sema::TUK_Declaration &&
+      TagType == DeclSpec::TST_struct && TagOrTempResult.get()) {
+    Decl *D = TagOrTempResult.get();
+    if (isa<RecordDecl>(D) && (DS.getTypeQualifiers() & DeclSpec::TQ_owned)) {
+      RecordDecl *RD = dyn_cast<RecordDecl>(D);
+      RD->setOwnedDecl(true);
+    }
+  }
+  if (getLangOpts().BSC &&
+      (TUK == Sema::TUK_Declaration || TUK == Sema::TUK_Definition) &&
+      TagType == DeclSpec::TST_struct && TagOrTempResult.get()) {
+    Decl *D = TagOrTempResult.get();
+    if (RecordDecl *RD = dyn_cast<RecordDecl>(D)) {
+      bool Flag = RD->isOwnedDecl();
+      while (RD->getPreviousDecl() != nullptr) {
+        if (Flag != RD->getPreviousDecl()->isOwnedDecl()) {
+          Diag(StartLoc, diag::err_inconsistent_tag_name);
+          break;
+        }
+        RD = RD->getPreviousDecl();
+      }
+    }
+    if (ClassTemplateDecl *CTD = dyn_cast<ClassTemplateDecl>(D)) {
+      bool Flag = CTD->getBSCTemplatedDecl()->isOwnedDecl();
+      while (CTD->getPreviousDecl() != nullptr) {
+        if (Flag != CTD->getPreviousDecl()->getBSCTemplatedDecl()->isOwnedDecl()) {
+          Diag(StartLoc, diag::err_inconsistent_tag_name);
+          break;
+        }
+        CTD = CTD->getPreviousDecl();
+      }
+    }
+  }
+  if (getLangOpts().BSC && TUK != Sema::TUK_Definition &&
+      TUK != Sema::TUK_Declaration && TagType == DeclSpec::TST_struct &&
+      TagOrTempResult.get()) {
+    Decl *D = TagOrTempResult.get();
+    if (RecordDecl *RD = dyn_cast<RecordDecl>(D))
+      if (RD->isOwnedDecl()) {
+        Diag(StartLoc, diag::err_tag_name);
+      }
+  }
+#endif
   if (!TagOrTempResult.isInvalid())
     // Delayed processing of attributes.
     Actions.ProcessDeclAttributeDelayed(TagOrTempResult.get(), attrs);
@@ -2349,10 +2444,16 @@ AccessSpecifier Parser::getAccessSpecifierIfPresent() const {
   default:
     return AS_none;
   case tok::kw_private:
+#if ENABLE_BSC
+  case tok::kw__Private:
+#endif
     return AS_private;
   case tok::kw_protected:
     return AS_protected;
   case tok::kw_public:
+#if ENABLE_BSC
+  case tok::kw__Public:
+#endif
     return AS_public;
   }
 }

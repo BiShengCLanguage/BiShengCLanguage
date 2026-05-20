@@ -239,6 +239,35 @@ public:
   unsigned location_size() const { return Builder.getBuffer().second; }
 };
 
+#if ENABLE_BSC
+/// Represents a BSC typename-specifier.
+///
+/// These can be in 2 states:
+///   1) Not present, identified by isEmpty()
+///   2) Present, identified by isNotEmpty()
+class BSCScopeSpec {
+private:
+  QualType ExtendedType;
+  SourceLocation ExtendedTypeBLoc;
+  SourceRange Range;
+
+public:
+  /// Used to mark parameters that include 'this'.
+  bool HasThisParam = false;
+
+  QualType getExtendedType() const { return ExtendedType; }
+  void setExtendedType(QualType ExtendedType) {
+    this->ExtendedType = ExtendedType;
+  }
+
+  void setBeginLoc(SourceLocation Loc) { ExtendedTypeBLoc = Loc; }
+  SourceLocation getBeginLoc() const { return ExtendedTypeBLoc; }
+
+  bool isEmpty() const { return getBeginLoc().isInvalid(); }
+  bool isNotEmpty() const { return !isEmpty(); }
+};
+#endif
+
 /// Captures information about "declaration specifiers".
 ///
 /// "Declaration specifiers" encompasses storage-class-specifiers,
@@ -443,6 +472,11 @@ private:
   SourceLocation FS_forceinlineLoc;
   SourceLocation FriendLoc, ModulePrivateLoc, ConstexprLoc;
   SourceLocation TQ_pipeLoc;
+#if ENABLE_BSC
+  SourceLocation TQ_ownedLoc, TQ_borrowLoc, TQ_arrayelemLoc;
+  SourceLocation FS_asyncLoc, FS_safe_zone_loc;
+  bool IsImplTrait = false; // if parsing impl trait decl
+#endif
 
   WrittenBuiltinSpecs writtenBS;
   void SaveWrittenBuiltinSpecs();
@@ -640,6 +674,20 @@ public:
     return FS_inline_specified ? FS_inlineLoc : FS_forceinlineLoc;
   }
 
+#if ENABLE_BSC
+  bool isAsyncSpecified() const { return FS_async_specified; }
+  SourceLocation getAsyncSpecLoc() const { return FS_asyncLoc; }
+
+  SafeZoneSpecifier getSafeZoneSpecifier() const {
+    return (SafeZoneSpecifier)FS_safe_zone_specified;
+  }
+  SourceLocation getSafeZoneSpecifierLoc() const { return FS_safe_zone_loc; }
+  void SetSafeZoneSpecifier(SafeZoneSpecifier SZS) {
+    FS_safe_zone_specified = SZS;
+  }
+  void SetSafeZoneSpecifierLoc(SourceLocation SL) { FS_safe_zone_loc = SL; }
+#endif
+
   ExplicitSpecifier getExplicitSpecifier() const {
     return FS_explicit_specifier;
   }
@@ -665,6 +713,12 @@ public:
     FS_inlineLoc = SourceLocation();
     FS_forceinline_specified = false;
     FS_forceinlineLoc = SourceLocation();
+#if ENABLE_BSC
+    FS_async_specified = false;
+    FS_asyncLoc = SourceLocation();
+    FS_safe_zone_specified = SZ_None;
+    FS_safe_zone_loc = SourceLocation();
+#endif
     FS_virtual_specified = false;
     FS_virtualLoc = SourceLocation();
     FS_explicit_specifier = ExplicitSpecifier();
@@ -802,6 +856,13 @@ public:
                              unsigned &DiagID);
   bool setFunctionSpecForceInline(SourceLocation Loc, const char *&PrevSpec,
                                   unsigned &DiagID);
+#if ENABLE_BSC
+  bool setFunctionSpecAsync(SourceLocation Loc, const char *&PrevSpec,
+                            unsigned &DiagID);
+  bool setFunctionSafeZoneSpecifier(SourceLocation Loc, const char *&PrevSpec,
+                                    unsigned &DiagID,
+                                    SafeZoneSpecifier SafeSpec);
+#endif
   bool setFunctionSpecVirtual(SourceLocation Loc, const char *&PrevSpec,
                               unsigned &DiagID);
   bool setFunctionSpecExplicit(SourceLocation Loc, const char *&PrevSpec,
@@ -1905,6 +1966,10 @@ class Declarator {
 private:
   const DeclSpec &DS;
   CXXScopeSpec SS;
+#if ENABLE_BSC
+  BSCScopeSpec BSS;
+#endif
+
   UnqualifiedId Name;
   SourceRange Range;
 
@@ -1980,6 +2045,10 @@ private:
   /// template parameter list containing the invented and explicit template
   /// parameters (if any).
   TemplateParameterList *InventedTemplateParameterList;
+
+#if ENABLE_BSC
+  bool IsTraitMember = false;
+#endif
 
 #ifndef _MSC_VER
   union {
@@ -2064,6 +2133,13 @@ public:
   /// nested-name-specifier) that is part of the declarator-id.
   const CXXScopeSpec &getCXXScopeSpec() const { return SS; }
   CXXScopeSpec &getCXXScopeSpec() { return SS; }
+
+#if ENABLE_BSC
+  /// getBSCScopeSpec - Return the BSCMethod declaration-specifier that this
+  /// declarator was declared with.
+  const BSCScopeSpec &getBSCScopeSpec() const { return BSS; }
+  BSCScopeSpec &getBSCScopeSpec() { return BSS; }
+#endif
 
   /// Retrieve the name specified by this declarator.
   UnqualifiedId &getName() { return Name; }
@@ -2420,6 +2496,13 @@ public:
     DeclTypeInfo.front().destroy();
     DeclTypeInfo.erase(DeclTypeInfo.begin());
   }
+
+#if ENABLE_BSC
+  void DropTypeObject(unsigned i) {
+    assert(i < DeclTypeInfo.size() && "Invalid type chunk");
+    DeclTypeInfo.erase(DeclTypeInfo.begin() + i);
+  }
+#endif
 
   /// Return the innermost (closest to the declarator) chunk of this
   /// declarator that is not a parens chunk, or null if there are no

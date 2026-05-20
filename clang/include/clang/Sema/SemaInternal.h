@@ -84,20 +84,28 @@ class TypoCorrectionConsumer : public VisibleDeclConsumer {
   typedef std::map<unsigned, TypoResultsMap> TypoEditDistanceMap;
 
 public:
-  TypoCorrectionConsumer(Sema &SemaRef,
-                         const DeclarationNameInfo &TypoName,
-                         Sema::LookupNameKind LookupKind,
-                         Scope *S, CXXScopeSpec *SS,
+  TypoCorrectionConsumer(Sema &SemaRef, const DeclarationNameInfo &TypoName,
+                         Sema::LookupNameKind LookupKind, Scope *S,
+                         CXXScopeSpec *SS,
                          std::unique_ptr<CorrectionCandidateCallback> CCC,
-                         DeclContext *MemberContext,
-                         bool EnteringContext)
+                         DeclContext *MemberContext, bool EnteringContext
+#if ENABLE_BSC
+                         ,
+                         QualType ET = QualType()
+#endif
+                             )
       : Typo(TypoName.getName().getAsIdentifierInfo()), CurrentTCIndex(0),
         SavedTCIndex(0), SemaRef(SemaRef), S(S),
         SS(SS ? std::make_unique<CXXScopeSpec>(*SS) : nullptr),
         CorrectionValidator(std::move(CCC)), MemberContext(MemberContext),
         Result(SemaRef, TypoName, LookupKind),
         Namespaces(SemaRef.Context, SemaRef.CurContext, SS),
-        EnteringContext(EnteringContext), SearchNamespaces(false) {
+        EnteringContext(EnteringContext), SearchNamespaces(false)
+#if ENABLE_BSC
+        ,
+        ExtendedType(ET)
+#endif
+  {
     Result.suppressDiagnostics();
     // Arrange for ValidatedCorrections[0] to always be an empty correction.
     ValidatedCorrections.push_back(TypoCorrection());

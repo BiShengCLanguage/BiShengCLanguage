@@ -2029,6 +2029,7 @@ void CXXRecordDecl::removeConversion(const NamedDecl *ConvDecl) {
   llvm_unreachable("conversion not found in set!");
 }
 
+#if !ENABLE_BSC
 CXXRecordDecl *CXXRecordDecl::getInstantiatedFromMemberClass() const {
   if (MemberSpecializationInfo *MSInfo = getMemberSpecializationInfo())
     return cast<CXXRecordDecl>(MSInfo->getInstantiatedFrom());
@@ -2129,6 +2130,7 @@ const CXXRecordDecl *CXXRecordDecl::getTemplateInstantiationPattern() const {
          "couldn't find pattern for class template instantiation");
   return nullptr;
 }
+#endif
 
 CXXDestructorDecl *CXXRecordDecl::getDestructor() const {
   ASTContext &Context = getASTContext();

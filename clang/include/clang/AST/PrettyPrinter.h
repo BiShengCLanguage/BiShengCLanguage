@@ -91,6 +91,15 @@ struct PrintingPolicy {
     UseVoidForZeroParams = false;
   }
 
+#if ENABLE_BSC
+  /// Adjust this printing policy for rewriting BSC code to C doe.
+  void adjustForRewritingBSC() {
+    Bool = false;
+    RewriteBSC = true;
+    PrintCanonicalTypes = true;
+  }
+#endif
+
   /// The number of spaces to use to indent each line.
   unsigned Indentation : 8;
 

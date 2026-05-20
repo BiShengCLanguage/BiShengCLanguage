@@ -171,6 +171,9 @@ Parser::TPResult Parser::TryConsumeDeclarationSpecifier() {
   case tok::kw_class:
   case tok::kw_struct:
   case tok::kw_union:
+#if ENABLE_BSC
+  case tok::kw__Trait:
+#endif
   case tok::kw___interface:
   case tok::kw_enum:
     // elaborated-type-specifier:
@@ -878,6 +881,11 @@ Parser::TPResult Parser::TryParseDeclarator(bool mayBeAbstract,
   if (Tok.is(tok::ellipsis))
     ConsumeToken();
 
+#if ENABLE_BSC
+  if (Tok.isOneOf(tok::kw__Borrow, tok::kw__Owned, tok::kw__ArrayElem))
+    ConsumeToken();
+#endif
+
   if ((Tok.isOneOf(tok::identifier, tok::kw_operator) ||
        (Tok.is(tok::annot_cxxscope) && (NextToken().is(tok::identifier) ||
                                         NextToken().is(tok::kw_operator)))) &&
@@ -970,6 +978,154 @@ Parser::TPResult Parser::TryParseDeclarator(bool mayBeAbstract,
 bool Parser::isTentativelyDeclared(IdentifierInfo *II) {
   return llvm::is_contained(TentativelyDeclaredIdentifiers, II);
 }
+
+#if ENABLE_BSC
+// FIXME: Refactor!
+// Check template declaration syntax in BSC:
+//   function template declaration: "T Foo<T>(T a) {..}"
+//   struct template declaration: "struct S<T> {..};"
+//   struct template's method: "void struct S<T>::Foo();"
+//   struct template's method: "void struct S<T>::Foo(){..};"
+//   generic typealias declaration: "typedef S_T<T> = struct S<T>;"
+// The method of checking template declaration is:
+//   1. find template parameter list syntax structure "identifier <T, ..>"
+//   2. find declaration syntax(different from spcialization syntax)
+//     "<T, ..> ()" in template function, structure, typealias
+bool Parser::isBSCTemplateDecl() {
+  // 1. check language
+  if (!getLangOpts().BSC)
+    return false;
+
+  // Quick check: BSC template declarations start with type keywords,
+  // identifiers, or declaration specifiers. Skip lookahead for tokens that
+  // cannot start a declaration to avoid triggering early preprocessor
+  // diagnostic emissions during PP.LookAhead().
+  if (Tok.isLiteral() || IsBSCTemplateBlackList(Tok.getKind()))
+    return false;
+  if (!Tok.is(tok::identifier) && !Tok.isOneOf(
+          tok::kw_void, tok::kw_char, tok::kw_int, tok::kw_float,
+          tok::kw_double, tok::kw_long, tok::kw_short,
+          tok::kw_unsigned, tok::kw_signed, tok::kw_bool, tok::kw__Bool,
+          tok::kw_struct, tok::kw_union, tok::kw_enum,
+          tok::kw_const, tok::kw_volatile, tok::kw_restrict,
+          tok::kw_static, tok::kw_extern, tok::kw_inline, tok::kw_typedef,
+          tok::kw_constexpr, tok::star, tok::kw___attribute, tok::kw___declspec,
+          tok::kw__Owned, tok::kw__Borrow, tok::kw__ArrayElem,
+          tok::kw__Safe, tok::kw__Unsafe,
+          tok::kw__Async, tok::kw__Trait))
+    return false;
+
+  int LookAheadOffset = 0;
+  bool FoundLess = false;
+  bool FoundGreater = false;
+  bool HasValidParameter = false;
+  tok::TokenKind LookAheadKind =
+                PP.LookAhead(LookAheadOffset).getKind();
+
+  Token PreTok;
+  Token NextTok;
+  Token LookAheadTok;
+
+  for (; !IsBSCTemplateBlackList(LookAheadKind); LookAheadOffset++) {
+    LookAheadTok = PP.LookAhead(LookAheadOffset);
+    LookAheadKind = PP.LookAhead(LookAheadOffset).getKind();
+    if (IsBSCTemplateBlackList(LookAheadKind)) {
+      break;
+    }
+    NextTok = PP.LookAhead(LookAheadOffset + 1);
+    if (LookAheadOffset != 0) {
+      PreTok = PP.LookAhead(LookAheadOffset - 1);
+    } else {
+      PreTok = Tok;
+    }
+    IdentifierInfo *CurName = LookAheadTok.getIdentifierInfo();
+    SourceLocation CurNameLoc = LookAheadTok.getLocation();
+    // lookup if identifier is a name of a struct/enum/union
+    // for example:
+    //     struct S {};
+    //     struct T<struct S> foo(){}
+    LookupResult LookupPreviousTag(Actions, CurName, CurNameLoc,
+                                      Sema::LookupTagName, Sema::NotForRedeclaration);
+    // lookup if identifier is a name of a typedef
+    // for example:
+    //     struct S {};
+    //     typedef S S1;
+    //     struct T<S1> foo(){}
+    LookupResult LookupPreviousTypedef(Actions, CurName, CurNameLoc,
+                                       Sema::LookupOrdinaryName, Sema::NotForRedeclaration);
+    switch (LookAheadTok.getKind()) {
+    case tok::less:
+      if (PreTok.is(tok::identifier)) {
+        // If already found less, or it`s a bit operation
+        // case, like 'foo<(a<<b), int>;', skip it.
+        if (FoundLess || (PreTok.is(tok::less) ||
+                          NextTok.is(tok::less)))
+          break;
+
+        // To avoid the misjudgement of a none-return
+        // BSC template function, like this:
+        //    @Code
+        //      void foo<T>(T a){};
+        //      void test() {
+        //        foo<int>(1);        // At here
+        //      }
+        //    @EndCode
+        // Template struct will be distinguished at '>'.
+        if (!(getCurScope()->getDepth() == 0) &&
+            getCurScope()->getParent()->isClassScope())
+          break;
+
+        FoundLess = true;
+      }
+      break;
+    case tok::l_paren:
+      if (FoundLess)
+      {
+        return false;
+      }
+      break;
+    case tok::greater:
+      if (!FoundLess || (PreTok.is(tok::greater) ||
+                         NextTok.is(tok::greater)))
+        break;
+      // valid syntax for BSC template
+      if (HasValidParameter && NextTok.isOneOf(tok::l_brace, tok::l_paren,
+                                               tok::semi, tok::coloncolon,
+                                               tok::equal)) {
+        FoundGreater = true;
+        // These two typealias usecases are not allowed:
+        //   "typedef struct S<T> {} S_T;"
+        //   "typedef struct S<T> S_T;"
+        if (Tok.is(tok::kw_typedef) && NextTok.isNot(tok::equal))
+          return false;
+        // Define a member function for a generic typealias is not allowed:
+        //   typedef MyS<T> = struct S<T>;
+        //   void MyS<T>::foo(This* this);
+        if (!LookupPreviousTypedef.empty() && NextTok.is(tok::coloncolon))
+          return false;
+        return true;
+      }
+      break;
+    case tok::identifier:
+      // lookup this identifier
+      Actions.LookupName(LookupPreviousTag, getCurScope());
+      Actions.LookupName(LookupPreviousTypedef, getCurScope());
+
+      // check if there is an identifier in "<>"
+      // check if this identifier not found before
+      if (LookupPreviousTag.empty() && LookupPreviousTypedef.empty() &&
+          FoundLess && !FoundGreater) {
+        HasValidParameter = true;
+      }
+      break;
+    default:
+      break;
+    }
+  }
+
+  return false;
+}
+#endif
 
 namespace {
 class TentativeParseCCC final : public CorrectionCandidateCallback {
@@ -1171,6 +1327,9 @@ Parser::isCXXDeclarationSpecifier(ImplicitTypenameContext AllowImplicitTypename,
   case tok::kw__Thread_local:
     // function-specifier
   case tok::kw_inline:
+#if ENABLE_BSC
+  case tok::kw__Async:
+#endif
   case tok::kw_virtual:
   case tok::kw_explicit:
 
@@ -1193,12 +1352,18 @@ Parser::isCXXDeclarationSpecifier(ImplicitTypenameContext AllowImplicitTypename,
   case tok::kw_class:
   case tok::kw_struct:
   case tok::kw_union:
+#if ENABLE_BSC
+  case tok::kw__Trait:
+#endif
   case tok::kw___interface:
     // enum-specifier
   case tok::kw_enum:
     // cv-qualifier
   case tok::kw_const:
   case tok::kw_volatile:
+#if ENABLE_BSC
+  case tok::kw__Owned:
+#endif
     return TPResult::True;
 
     // OpenCL address space qualifiers
@@ -1454,6 +1619,9 @@ Parser::isCXXDeclarationSpecifier(ImplicitTypenameContext AllowImplicitTypename,
   case tok::kw_char16_t:
   case tok::kw_char32_t:
   case tok::kw_bool:
+#if ENABLE_BSC
+  case tok::kw__Bool:
+#endif
   case tok::kw_short:
   case tok::kw_int:
   case tok::kw_long:
@@ -1568,6 +1736,9 @@ bool Parser::isCXXDeclarationSpecifierAType() {
     // elaborated-type-specifier
   case tok::kw_class:
   case tok::kw_struct:
+#if ENABLE_BSC
+  case tok::kw__Trait:
+#endif
   case tok::kw_union:
   case tok::kw___interface:
   case tok::kw_enum:

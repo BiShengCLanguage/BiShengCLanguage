@@ -104,6 +104,11 @@ void LangOptions::setLangDefaults(LangOptions &Opts, Language Lang,
   } else if (Lang == Language::ObjC || Lang == Language::ObjCXX) {
     Opts.ObjC = 1;
   }
+#if ENABLE_BSC
+  else if (Lang == Language::BSC) {
+    Opts.BSC = 1;
+  }
+#endif
 
   if (LangStd == LangStandard::lang_unspecified)
     LangStd = getDefaultLanguageStandard(Lang, T);

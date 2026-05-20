@@ -1561,6 +1561,9 @@ private:
     case DeclSpecContext::DSC_top_level:
     case DeclSpecContext::DSC_objc_method_result:
     case DeclSpecContext::DSC_condition:
+#if ENABLE_BSC
+    case DeclSpecContext::DSC_BSC_scope_specifier:
+#endif
       return false;
 
     case DeclSpecContext::DSC_template_type_arg:
@@ -1601,6 +1604,9 @@ private:
     case DeclSpecContext::DSC_top_level:
     case DeclSpecContext::DSC_alias_declaration:
     case DeclSpecContext::DSC_objc_method_result:
+#if ENABLE_BSC
+    case DeclSpecContext::DSC_BSC_scope_specifier:
+#endif
       return AllowDefiningTypeSpec::Yes;
 
     case DeclSpecContext::DSC_condition:
@@ -1630,6 +1636,9 @@ private:
     case DeclSpecContext::DSC_normal:
     case DeclSpecContext::DSC_class:
     case DeclSpecContext::DSC_top_level:
+#if ENABLE_BSC
+    case DeclSpecContext::DSC_BSC_scope_specifier:
+#endif
       return true;
 
     case DeclSpecContext::DSC_alias_declaration:
@@ -8684,6 +8693,10 @@ private:
   /// non-type. Such tentative declarations should not be found to name a type
   /// during a tentative parse, but also should not be annotated as a non-type.
   bool isTentativelyDeclared(IdentifierInfo *II);
+
+#if ENABLE_BSC
+  bool isBSCTemplateDecl();
+#endif
 
   // "Tentative parsing" functions, used for disambiguation. If a parsing error
   // is encountered they will return TPResult::Error.

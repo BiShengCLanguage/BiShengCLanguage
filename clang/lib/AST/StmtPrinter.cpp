@@ -13,6 +13,11 @@
 
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Attr.h"
+#if ENABLE_BSC
+#include "clang/AST/BSC/DeclBSC.h"
+#include "clang/AST/BSC/MangleBSC.h"
+#include "clang/Basic/Builtins.h"
+#endif
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclBase.h"
 #include "clang/AST/DeclCXX.h"
@@ -1463,6 +1468,32 @@ static bool printExprAsWritten(raw_ostream &OS, Expr *E,
   return false;
 }
 
+// if the type of a generic constant is `short`
+// when it is written to C, there should not be suffix for the integer
+#if ENABLE_BSC
+static void rewriteBSCIntegerLiteralSuffix(IntegerLiteral *Node,
+                                           raw_ostream &OS) {
+  switch (Node->getType()->castAs<BuiltinType>()->getKind()) {
+  default: llvm_unreachable("Unexpected type for integer literal!");
+  case BuiltinType::Char_S:
+  case BuiltinType::Char_U:    OS << "i8"; break;
+  case BuiltinType::UChar:     OS << "Ui8"; break;
+  case BuiltinType::Short:
+  case BuiltinType::UShort:
+  case BuiltinType::Int:       break; // no suffix.
+  case BuiltinType::UInt:      OS << 'U'; break;
+  case BuiltinType::Long:      OS << 'L'; break;
+  case BuiltinType::ULong:     OS << "UL"; break;
+  case BuiltinType::LongLong:  OS << "LL"; break;
+  case BuiltinType::ULongLong: OS << "ULL"; break;
+  case BuiltinType::Int128:
+    break; // no suffix.
+  case BuiltinType::UInt128:
+    break; // no suffix.
+  }
+}
+#endif
+
 void StmtPrinter::VisitIntegerLiteral(IntegerLiteral *Node) {
   if (Policy.ConstantsAsWritten && printExprAsWritten(OS, Node, Context))
     return;
@@ -1475,6 +1506,12 @@ void StmtPrinter::VisitIntegerLiteral(IntegerLiteral *Node) {
   }
 
   // Emit suffixes.  Integer literals are always a builtin integer type.
+#if ENABLE_BSC
+  if (Policy.RewriteBSC) {
+    rewriteBSCIntegerLiteralSuffix(Node, OS);
+    return;
+  }
+#endif
   switch (Node->getType()->castAs<BuiltinType>()->getKind()) {
   default: llvm_unreachable("Unexpected type for integer literal!");
   case BuiltinType::Char_S:
@@ -1568,7 +1605,21 @@ void StmtPrinter::VisitParenExpr(ParenExpr *Node) {
 
 void StmtPrinter::VisitUnaryOperator(UnaryOperator *Node) {
   if (!Node->isPostfix()) {
-    OS << UnaryOperator::getOpcodeStr(Node->getOpcode());
+#if ENABLE_BSC
+    if (Policy.RewriteBSC) {
+      if (Node->getOpcode() == UO_AddrConst ||
+          Node->getOpcode() == UO_AddrMut) {
+        OS << UnaryOperator::getOpcodeStr(UO_AddrOf);
+      } else if (Node->getOpcode() == UO_AddrConstDeref ||
+                 Node->getOpcode() == UO_AddrMutDeref) {
+        OS << UnaryOperator::getOpcodeStr(UO_AddrOf);
+        OS << UnaryOperator::getOpcodeStr(UO_Deref);
+      } else {
+        OS << UnaryOperator::getOpcodeStr(Node->getOpcode());
+      }
+    } else
+#endif
+      OS << UnaryOperator::getOpcodeStr(Node->getOpcode());
 
     // Print a space if this is an "identifier operator" like __real, or if
     // it might be concatenated incorrectly like '+'.
@@ -1749,10 +1800,47 @@ void StmtPrinter::PrintCallArgs(CallExpr *Call) {
 }
 
 void StmtPrinter::VisitCallExpr(CallExpr *Call) {
-  PrintExpr(Call->getCallee());
-  OS << "(";
-  PrintCallArgs(Call);
-  OS << ")";
+#if ENABLE_BSC
+  if (Policy.RewriteBSC && Call->getDirectCallee() &&
+      Call->getNumArgs() == 1) {
+    unsigned BuiltinID = Call->getDirectCallee()->getBuiltinID();
+    if (BuiltinID == Builtin::BI__move_to_raw ||
+        BuiltinID == Builtin::BI__take_from_raw ||
+        BuiltinID == Builtin::BI__move_array_to_raw ||
+        BuiltinID == Builtin::BI__take_array_from_raw) {
+      OS << '(';
+      Call->getType().print(OS, Policy);
+      OS << ')';
+      PrintExpr(Call->getArg(0));
+      return;
+    }
+  }
+  if (Policy.RewriteBSC && Call->isEvaluatable(*Context)) {
+    Expr::EvalResult Res;
+    if (Call->EvaluateAsRValue(Res, *Context) &&
+        Res.Val.getKind() == APValue::ValueKind::Int)
+      OS << Res.Val.getInt();
+  } else {
+    if (Policy.RewriteBSC && Call->getDirectCallee() &&
+        Call->getDirectCallee()->isTemplateDecl() &&
+        Call->getDirectCallee()->isFunctionTemplateSpecialization()) {
+      FunctionDecl *FD = Call->getDirectCallee();
+      std::string FunctionNameStr = FD->getDeclName().getAsString();
+      if (const TemplateArgumentList *TArgs = FD->getTemplateSpecializationArgs()) {
+        std::string TemplateArgsName =
+            MangleBSCContext::getBSCTemplateArgsName(TArgs->asArray(), Policy);
+        FunctionNameStr += TemplateArgsName;
+      }
+      OS << FunctionNameStr;
+    } else
+#endif
+      PrintExpr(Call->getCallee());
+    OS << "(";
+    PrintCallArgs(Call);
+    OS << ")";
+#if ENABLE_BSC
+  }
+#endif
 }
 
 static bool isImplicitThis(const Expr *E) {
@@ -1762,7 +1850,16 @@ static bool isImplicitThis(const Expr *E) {
 }
 
 void StmtPrinter::VisitMemberExpr(MemberExpr *Node) {
-  if (!Policy.SuppressImplicitBase || !isImplicitThis(Node->getBase())) {
+#if ENABLE_BSC
+  if (auto *BD = dyn_cast<BSCMethodDecl>(Node->getMemberDecl())) {
+    std::string ExtendedTypeStr = MangleBSCContext::getBSCTypeName(BD->getExtendedType(), Policy);
+    OS << ExtendedTypeStr << "_";
+  } else if (Policy.RewriteBSC && isa<VarDecl>(Node->getMemberDecl())) {
+    std::string ExtendedTypeStr = MangleBSCContext::getBSCTypeName(Node->getBase()->getType(), Policy);
+    OS << ExtendedTypeStr<< "_";
+  } else
+#endif
+      if (!Policy.SuppressImplicitBase || !isImplicitThis(Node->getBase())) {
     PrintExpr(Node->getBase());
 
     auto *ParentMember = dyn_cast<MemberExpr>(Node->getBase());
@@ -2009,6 +2106,80 @@ void StmtPrinter::VisitPseudoObjectExpr(PseudoObjectExpr *Node) {
   PrintExpr(Node->getSyntacticForm());
 }
 
+#if ENABLE_BSC
+static const DeclRefExpr *getAtomicFlagExpr(const Expr *PtrExpr) {
+  // Iteratively search for the last layer of DeclRefExpr
+  while (PtrExpr) {
+    if (const UnaryOperator *UO = dyn_cast<UnaryOperator>(PtrExpr)) {
+      PtrExpr = UO->getSubExpr();
+    } else if(const ParenExpr *PE = dyn_cast<ParenExpr>(PtrExpr)) {
+      PtrExpr = PE->getSubExpr();
+    } else if (const MemberExpr *ME = dyn_cast<MemberExpr>(PtrExpr)) {
+      PtrExpr = ME->getBase();
+    } else if (const DeclRefExpr *DRE = dyn_cast<DeclRefExpr>(PtrExpr)) {
+      return DRE;
+    } else {
+      break;
+    }
+  }
+  return nullptr;
+}
+
+static bool isAtomicFlagExpr(const Expr *PtrExpr) {
+  const DeclRefExpr *DeclRef = getAtomicFlagExpr(PtrExpr);
+  // and check whether there is an atomic flag.
+  if (DeclRef) {
+    const VarDecl *VD = dyn_cast<VarDecl>(DeclRef->getDecl());
+    if (VD->getType().getAsString() == "atomic_flag") {
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool isExplicitExpr(const Expr *OrderExpr) {
+  // Check whether the memory order is ATOMIC_SEQ_CST
+  // to judege whether it is explicit expr or not
+  if (const IntegerLiteral *IL = dyn_cast<IntegerLiteral>(OrderExpr)) {
+    unsigned BitWidth = IL->getValue().getBitWidth();
+    if (IL->getValue() != llvm::APInt(BitWidth, __ATOMIC_SEQ_CST)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static std::string getAtomicFunctionName(AtomicExpr *Node, const char *Name) {
+  std::string NameStr = Name;
+  if (NameStr.length() >= 6 && NameStr.substr(0, 6) == "__c11_") {
+    NameStr = NameStr.substr(6);
+  }
+  if (!NameStr.empty() && NameStr.back() == '(') {
+    NameStr.pop_back();
+  }
+  if (isAtomicFlagExpr(Node->getPtr())) {
+    if (Node->getOp() == AtomicExpr::AO__c11_atomic_exchange) {
+      NameStr = "atomic_flag_test_and_set";
+    } else if (Node->getOp() == AtomicExpr::AO__c11_atomic_store) {
+      NameStr = "atomic_flag_clear";
+    }
+  }
+
+  // Clang supports both C11 atomic_* functions and GCC-style __atomic_* builtins:
+  // - C11 functions have _explicit variants when memory order is explicitly specified
+  // - GCC __atomic_* builtins always require explicit memory order, no _explicit suffix needed
+  // BSC needs this distinction to generate correct function names during fat pointer conversion:
+  // e.g., __atomic_compare_exchange_n stays as-is, but atomic_compare_exchange_weak becomes
+  // atomic_compare_exchange_weak_explicit when explicit memory order is used
+  
+  bool isGccBuiltin = (NameStr.find("__atomic_") == 0);
+  if (!isGccBuiltin && isExplicitExpr(Node->getOrder())) {
+    NameStr += "_explicit";
+  }
+  return NameStr;
+}
+#endif
+
 void StmtPrinter::VisitAtomicExpr(AtomicExpr *Node) {
   const char *Name = nullptr;
   switch (Node->getOp()) {
@@ -2240,11 +2411,26 @@ void StmtPrinter::VisitUserDefinedLiteral(UserDefinedLiteral *Node) {
 }
 
 void StmtPrinter::VisitCXXBoolLiteralExpr(CXXBoolLiteralExpr *Node) {
-  OS << (Node->getValue() ? "true" : "false");
+#if ENABLE_BSC
+  if (Policy.RewriteBSC) {
+    OS << (Node->getValue()
+               ? "1"
+               : "0"); // FIXME: a little bit weird. why enter here.
+  } else {
+#endif
+    OS << (Node->getValue() ? "true" : "false");
+#if ENABLE_BSC
+  }
+#endif
 }
 
 void StmtPrinter::VisitCXXNullPtrLiteralExpr(CXXNullPtrLiteralExpr *Node) {
-  OS << "nullptr";
+#if ENABLE_BSC
+  if (Policy.RewriteBSC)
+    OS << "0";
+  else
+#endif
+    OS << "nullptr";
 }
 
 void StmtPrinter::VisitCXXThisExpr(CXXThisExpr *Node) {
@@ -2596,19 +2782,35 @@ void StmtPrinter::VisitUnresolvedMemberExpr(UnresolvedMemberExpr *Node) {
 }
 
 void StmtPrinter::VisitTypeTraitExpr(TypeTraitExpr *E) {
-  OS << getTraitSpelling(E->getTrait()) << "(";
-  for (unsigned I = 0, N = E->getNumArgs(); I != N; ++I) {
-    if (I > 0)
-      OS << ", ";
-    E->getArg(I)->getType().print(OS, Policy);
+#if ENABLE_BSC
+  if (Policy.RewriteBSC)
+    OS << E->getValue();
+  else {
+#endif
+    OS << getTraitSpelling(E->getTrait()) << "(";
+    for (unsigned I = 0, N = E->getNumArgs(); I != N; ++I) {
+      if (I > 0)
+        OS << ", ";
+      E->getArg(I)->getType().print(OS, Policy);
+    }
+    OS << ")";
+#if ENABLE_BSC
   }
-  OS << ")";
+#endif
 }
 
 void StmtPrinter::VisitArrayTypeTraitExpr(ArrayTypeTraitExpr *E) {
-  OS << getTraitSpelling(E->getTrait()) << '(';
-  E->getQueriedType().print(OS, Policy);
-  OS << ')';
+#if ENABLE_BSC
+  if (Policy.RewriteBSC)
+    OS << E->getValue();
+  else {
+#endif
+    OS << getTraitSpelling(E->getTrait()) << '(';
+    E->getQueriedType().print(OS, Policy);
+    OS << ')';
+#if ENABLE_BSC
+  }
+#endif
 }
 
 void StmtPrinter::VisitExpressionTraitExpr(ExpressionTraitExpr *E) {
@@ -2771,6 +2973,14 @@ void StmtPrinter::VisitCoyieldExpr(CoyieldExpr *S) {
   OS << "co_yield ";
   PrintExpr(S->getOperand());
 }
+
+#if ENABLE_BSC
+// BSC
+void StmtPrinter::VisitAwaitExpr(AwaitExpr *S) {
+  OS << "await ";
+  PrintExpr(S->getSubExpr());
+}
+#endif
 
 // Obj-C
 

@@ -152,6 +152,9 @@ void ASTStmtReader::VisitCompoundStmt(CompoundStmt *S) {
   unsigned NumStmts = Record.readInt();
   unsigned HasFPFeatures = Record.readInt();
   assert(S->hasStoredFPFeatures() == HasFPFeatures);
+#if ENABLE_BSC
+  S->setCompSafeZoneSpecifier(static_cast<SafeZoneSpecifier>(Record.readInt()));
+#endif
   while (NumStmts--)
     Stmts.push_back(Record.readSubStmt());
   S->setStmts(Stmts);
@@ -195,6 +198,22 @@ void ASTStmtReader::VisitLabelStmt(LabelStmt *S) {
   S->setIdentLoc(readSourceLocation());
   S->setSideEntry(IsSideEntry);
 }
+
+#if ENABLE_BSC
+void ASTStmtReader::VisitSafeStmt(SafeStmt *S) {
+  VisitStmt(S);
+  S->setSafeZoneSpecifier(static_cast<SafeZoneSpecifier>(Record.readInt()));
+  S->setSubStmt(Record.readSubStmt());
+  S->setSafeLoc(readSourceLocation());
+}
+
+void ASTStmtReader::VisitSafeExpr(SafeExpr *E) {
+  VisitExpr(E);
+  E->setSafeZoneSpecifier(static_cast<SafeZoneSpecifier>(Record.readInt()));
+  E->setSubExpr(Record.readSubExpr());
+  E->setSafeLoc(readSourceLocation());
+}
+#endif
 
 void ASTStmtReader::VisitAttributedStmt(AttributedStmt *S) {
   VisitStmt(S);
@@ -497,6 +516,17 @@ void ASTStmtReader::VisitDependentCoawaitExpr(DependentCoawaitExpr *E) {
   for (auto &SubExpr: E->SubExprs)
     SubExpr = Record.readSubStmt();
 }
+
+//===----------------------------------------------------------------------===//
+// BSC Expressions
+//===----------------------------------------------------------------------===//
+#if ENABLE_BSC
+void ASTStmtReader::VisitAwaitExpr(AwaitExpr *E) {
+  VisitExpr(E);
+  E->AwaitLoc = readSourceLocation();
+  E->SubExpr = Record.readSubStmt();
+}
+#endif
 
 void ASTStmtReader::VisitCapturedStmt(CapturedStmt *S) {
   VisitStmt(S);

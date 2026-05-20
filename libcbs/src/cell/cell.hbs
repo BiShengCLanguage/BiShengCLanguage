@@ -1,0 +1,123 @@
+#ifndef BISHENG_C_SAFETY_CELL_H
+#define BISHENG_C_SAFETY_CELL_H
+
+#include "option.hbs"
+#include <bsc_type_traits.hbs>
+
+// Cell should be used for copyable type.
+struct Cell<T> {
+    T value;
+};
+
+_Safe Cell<T> Cell<T>::new(T value) {
+    _Unsafe _Static_assert(is_move_semantic<T>() == false, "Cell can only be used for copyable type.");
+    Cell<T> cell = { .value = value };
+    return cell;
+}
+
+// Return a copy of the contained value,
+// Here T should not be _Owned type, because _Borrow type cannot move ownership.
+_Safe T Cell<T>::get(const This * _Borrow this) {
+    _Unsafe _Static_assert(is_move_semantic<T>() == false, "Cell can only be used for copyable type.");
+    return this->value;
+}
+
+// Replace the contained value by val.
+_Safe void Cell<T>::set(const This * _Borrow this, T val) {
+    _Unsafe _Static_assert(is_move_semantic<T>() == false, "Cell can only be used for copyable type.");
+    _Unsafe {
+        Cell<T> * _Borrow p = (Cell<T> * _Borrow)(Cell<T> *)(void *)this;
+        p->value = val;
+    }
+}
+
+_Owned struct RefCell<T> {
+_Public:
+    Cell<int> borrow_count;
+    T value;
+};
+
+_Safe RefCell<T> RefCell<T>::new(T value) {
+    Cell<int> borrow_count = Cell<int>::new(0);
+    RefCell<T> refcell = { .borrow_count = borrow_count, .value = value };
+    return refcell;
+}
+
+_Owned struct RefImmut<T> {
+_Public:
+    RefCell<T> * ptr;
+
+    ~RefImmut(RefImmut<T> this) {
+        int b = this.ptr->borrow_count.get();
+        this.ptr->borrow_count.set(b - 1);
+    }
+};
+
+_Safe const T* _Borrow RefImmut<T>::deref(const This* _Borrow this) {
+    _Unsafe {
+        return &_Const this->ptr->value;
+    }
+}
+
+_Owned struct RefMut<T> {
+_Public:
+    RefCell<T> * ptr;
+
+    ~RefMut(RefMut<T> this) {
+        int b = this.ptr->borrow_count.get();
+        this.ptr->borrow_count.set(b + 1);
+    }
+};
+
+_Safe T* _Borrow RefMut<T>::deref(This* _Borrow this) {
+    _Unsafe {
+        return &_Mut this->ptr->value;
+    }
+}
+
+_Safe Option<RefImmut<T>> RefCell<T>::try_borrow_immut(const This* _Borrow this) {
+    _Unsafe {
+        int b = this->borrow_count.get();
+        if (b >= 0) {
+            this->borrow_count.set(b + 1);
+            RefImmut<T> ref = { .ptr = (RefCell<T> *)(void *)this };
+            Option<RefImmut<T>> option_ref = Option<RefImmut<T>>::Some(ref);
+            return option_ref;
+        } else {
+            Option<RefImmut<T>> option_none = Option<RefImmut<T>>::None();
+            return option_none;
+        }
+    }
+}
+
+_Safe RefImmut<T> RefCell<T>::borrow_immut(const This* _Borrow this) {
+    Option<RefImmut<T>> option_ref = this->try_borrow_immut();
+    if (option_ref.is_none())
+        bsc_refcell_immut_borrow_failed();
+    RefImmut<T> ref = option_unwrap(option_ref);
+    return ref;
+}
+
+_Safe Option<RefMut<T>> RefCell<T>::try_borrow_mut(const This* _Borrow this) {
+    _Unsafe {
+        int b = this->borrow_count.get();
+        if (b == 0) {
+            this->borrow_count.set(-1);
+            RefMut<T> ref = { .ptr = (RefCell<T> *)(void *)this };
+            Option<RefMut<T>> option_ref = Option<RefMut<T>>::Some(ref);
+            return option_ref;
+        } else {
+            Option<RefMut<T>> option_none = Option<RefMut<T>>::None();
+            return option_none;
+        }
+    }
+}
+
+_Safe RefMut<T> RefCell<T>::borrow_mut(const This* _Borrow this) {
+    Option<RefMut<T>> option_ref = this->try_borrow_mut();
+    if (option_ref.is_none())
+        bsc_refcell_mut_borrow_failed();
+    RefMut<T> ref = option_unwrap(option_ref);
+    return ref;
+}
+#endif

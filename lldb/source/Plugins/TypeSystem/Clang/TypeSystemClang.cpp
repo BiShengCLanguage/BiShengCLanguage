@@ -2151,7 +2151,11 @@ std::string TypeSystemClang::GetTypeNameForDecl(const NamedDecl *named_decl,
 FunctionDecl *TypeSystemClang::CreateFunctionDeclaration(
     clang::DeclContext *decl_ctx, OptionalClangModuleID owning_module,
     llvm::StringRef name, const CompilerType &function_clang_type,
-    clang::StorageClass storage, bool is_inline) {
+    clang::StorageClass storage, bool is_inline
+    #if ENABLE_BSC
+    , bool is_async
+    #endif
+    ) {
   FunctionDecl *func_decl = nullptr;
   ASTContext &ast = getASTContext();
   if (!decl_ctx)
@@ -2168,6 +2172,9 @@ FunctionDecl *TypeSystemClang::CreateFunctionDeclaration(
   func_decl->setType(ClangUtil::GetQualType(function_clang_type));
   func_decl->setStorageClass(storage);
   func_decl->setInlineSpecified(is_inline);
+  #if ENABLE_BSC
+  func_decl->setAsyncSpecified(is_async);
+  #endif
   func_decl->setHasWrittenPrototype(hasWrittenPrototype);
   func_decl->setConstexprKind(isConstexprSpecified
                                   ? ConstexprSpecKind::Constexpr

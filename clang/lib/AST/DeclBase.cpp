@@ -16,6 +16,9 @@
 #include "clang/AST/ASTMutationListener.h"
 #include "clang/AST/Attr.h"
 #include "clang/AST/AttrIterator.h"
+#if ENABLE_BSC
+#include "clang/AST/BSC/DeclBSC.h"
+#endif
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclContextInternals.h"
@@ -872,6 +875,9 @@ bool Decl::isWeakImported() const {
 unsigned Decl::getIdentifierNamespaceForKind(Kind DeclKind) {
   switch (DeclKind) {
     case Function:
+    #if ENABLE_BSC
+    case BSCMethod:
+    #endif
     case CXXDeductionGuide:
     case CXXMethod:
     case CXXConstructor:
@@ -880,6 +886,9 @@ unsigned Decl::getIdentifierNamespaceForKind(Kind DeclKind) {
     case CXXConversion:
     case EnumConstant:
     case Var:
+    #if ENABLE_BSC
+    case ImplTrait:
+    #endif
     case ImplicitParam:
     case ParmVar:
     case ObjCMethod:
@@ -935,6 +944,9 @@ unsigned Decl::getIdentifierNamespaceForKind(Kind DeclKind) {
     case Record:
     case CXXRecord:
     case Enum:
+    #if ENABLE_BSC
+    case Trait:
+    #endif
       return IDNS_Tag | IDNS_Type;
 
     case Namespace:
@@ -947,6 +959,9 @@ unsigned Decl::getIdentifierNamespaceForKind(Kind DeclKind) {
     case ClassTemplate:
     case TemplateTemplateParm:
     case TypeAliasTemplate:
+    #if ENABLE_BSC
+    case TraitTemplate:
+    #endif
       return IDNS_Ordinary | IDNS_Tag | IDNS_Type;
 
     case UnresolvedUsingIfExists:
@@ -1376,6 +1391,12 @@ bool DeclContext::isDependentContext() const {
     if (Record->isNeverDependentLambda())
       return false;
   }
+  #if ENABLE_BSC
+  if (const auto *Record = dyn_cast<RecordDecl>(this)) {
+    if (Record->getDescribedClassTemplate())
+      return true;
+  }
+  #endif
 
   if (const auto *Function = dyn_cast<FunctionDecl>(this)) {
     if (Function->getDescribedFunctionTemplate())
@@ -1527,7 +1548,12 @@ DeclContext *DeclContext::getPrimaryContext() {
         if (PossiblePartialDef->isBeingDefined())
           return PossiblePartialDef;
       } else {
+        #if ENABLE_BSC
+        assert(isa<InjectedClassNameType>(Tag->getTypeForDecl()) ||
+               isa<InjectedTraitNameType>(Tag->getTypeForDecl()));
+        #else
         assert(isa<InjectedClassNameType>(Tag->getTypeForDecl()));
+        #endif
       }
 
       return Tag;
@@ -1795,8 +1821,20 @@ void DeclContext::addHiddenDecl(Decl *D) {
 
   // Notify a C++ record declaration that we've added a member, so it can
   // update its class-specific state.
-  if (auto *Record = dyn_cast<CXXRecordDecl>(this))
-    Record->addedMember(D);
+  // Only CXXRecordDecl supports addedMember(), Clang assume only C++
+  // supports template-structure,
+  //      BSC template-structure reuses CXX.. logic, each RecordDecl need to be
+  //      checked.
+  #if ENABLE_BSC
+  if (D->getASTContext()
+          .getLangOpts()
+          .CPlusPlus) { // LangOpts().CPlusPlus does not work at here
+  #endif
+    if (auto *Record = dyn_cast<CXXRecordDecl>(this))
+      Record->addedMember(D);
+  #if ENABLE_BSC
+  }
+  #endif
 
   // If this is a newly-created (not de-serialized) import declaration, wire
   // it in to the list of local import declarations.
@@ -2130,6 +2168,21 @@ void DeclContext::makeDeclVisibleInContextWithFlags(NamedDecl *D, bool Internal,
     // this decl.
     buildLookup();
     makeDeclVisibleInContextImpl(D, Internal);
+    #if ENABLE_BSC
+    // There may be instances before extending member functions for
+    // structs in BSC. Therefore, we need to add member functions
+    // to the already instantiated map when defining them.
+    if (getParentASTContext().getLangOpts().BSC && dyn_cast<BSCMethodDecl>(D)) {
+      if (RecordDecl *RD = dyn_cast<RecordDecl>(this)) {
+        if (ClassTemplateDecl *DCT = RD->getDescribedClassTemplate()) {
+          for (auto it = DCT->spec_begin(); it != DCT->spec_end(); ++it) {
+            (*it)->setCompleteDefinition(false);
+            (*it)->setSpecializationKind(TSK_Undeclared);
+          }
+        }
+      }
+    }
+    #endif
   } else {
     setHasLazyLocalLexicalLookups(true);
   }

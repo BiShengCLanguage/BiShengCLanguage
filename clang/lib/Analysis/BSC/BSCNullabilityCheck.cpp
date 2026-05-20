@@ -1,0 +1,998 @@
+//===- BSCNullabilityCheck.cpp - Nullability Check for Source CFGs -*- BSC--//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// This file implements BSC Pointer Nullability Check for source-level CFGs.
+//
+//===----------------------------------------------------------------------===//
+
+#if ENABLE_BSC
+
+#include "clang/AST/BSC/ExprBSC.h"
+#include "clang/AST/ParentMap.h"
+#include "clang/AST/StmtVisitor.h"
+#include "clang/Analysis/Analyses/BSC/BSCNullabilityCheck.h"
+#include "clang/Analysis/Analyses/BSC/BSCNullCheckInfo.h"
+#include "clang/Analysis/AnalysisDeclContext.h"
+#include "clang/Analysis/CFG.h"
+#include "clang/Analysis/FlowSensitive/DataflowWorklist.h"
+#include "clang/Basic/Builtins.h"
+#include "llvm/ADT/DenseMap.h"
+
+using namespace clang;
+using namespace std;
+
+// DefNullability is determined when a pointer is declared:
+//   1. has nullability specifier, DefNullability depends on nullability
+//   specifier.
+//   2. has no nullability specifier, DefNullability depends on type:
+//      1) raw pointer is nullable by default,
+//      2) owned or borrow pointer is nonnull by default.
+// Pointer with nullable DefNullability have PathNullability,
+// which will change with control flow.
+using StatusVD = llvm::DenseMap<VarDecl *, NullabilityKind>;
+using FieldPath = std::pair<VarDecl *, std::string>;
+using StatusFP = std::map<FieldPath, NullabilityKind>;
+// DerefPathVD models chained dereference rooted at one local variable:
+// (p, 1) => *p, (p, 2) => **p.
+using DerefPathVD = std::pair<VarDecl *, unsigned>;
+using StatusDPVD = std::map<DerefPathVD, NullabilityKind>;
+
+class NullabilityCheckImpl {
+public:
+  llvm::DenseMap<const CFGBlock *, StatusVD> BlocksBeginStatusVD;
+  llvm::DenseMap<const CFGBlock *, StatusVD> BlocksEndStatusVD;
+
+  llvm::DenseMap<const CFGBlock *, StatusFP> BlocksBeginStatusFP;
+  llvm::DenseMap<const CFGBlock *, StatusFP> BlocksEndStatusFP;
+
+  // Block in/out state for dereference-chain path nullability.
+  llvm::DenseMap<const CFGBlock *, StatusDPVD> BlocksBeginStatusDPVD;
+  llvm::DenseMap<const CFGBlock *, StatusDPVD> BlocksEndStatusDPVD;
+  // For branch statement with condition, such as IfStmt, WhileStmt,
+  // true branch and else branch may have different status.
+  // For example:
+  // @code
+  //     int *p = nullptr;
+  //     if (p != nullptr) {
+  //         *p = 5;   // p is NonNull, so deref p is Ok
+  //     } else {
+  //         *p = 10;  // p is Nullable, so deref p is forbidden
+  //     }
+  // @endcode
+  // CFG is:
+  //        B4(has condition as terminitor)
+  //    true /      \ false
+  //        B3      B2
+  //          \    /
+  //            B1
+  // BlocksConditionStatus records condition status:
+  // Key is current BB, value is condition status passed from pred BB to current
+  // BB, for this example, BlocksConditionStatusVD will be:
+  // B3 : { B4 : { p NonNull } }  B2 : { B4 : { p Nullable } }
+  llvm::DenseMap<const CFGBlock *, llvm::DenseMap<const CFGBlock *, StatusVD>>
+      BlocksConditionStatusVD;
+  llvm::DenseMap<const CFGBlock *, llvm::DenseMap<const CFGBlock *, StatusFP>>
+      BlocksConditionStatusFP;
+  // Condition-derived state for dereference chains, e.g. if (*p) / if (**p).
+  llvm::DenseMap<
+      const CFGBlock *,
+      llvm::DenseMap<const CFGBlock *, std::pair<DerefPathVD, NullabilityKind>>>
+      BlocksConditionStatusDPVD;
+
+  StatusVD mergeVD(StatusVD statusA, StatusVD statusB);
+  StatusFP mergeFP(StatusFP statusA, StatusFP statusB);
+  StatusDPVD mergeDPVD(StatusDPVD statusA, StatusDPVD statusB);
+
+  std::tuple<StatusVD, StatusFP, StatusDPVD>
+  runOnBlock(const CFGBlock *block, StatusVD statusVD, StatusFP statusFP,
+             StatusDPVD statusDPVD, NullabilityCheckDiagReporter &reporter,
+             ASTContext &ctx, const FunctionDecl &fd, ParentMap &PM);
+  void initStatus(const CFG &cfg, ASTContext &ctx);
+
+  NullabilityCheckImpl()
+      : BlocksBeginStatusVD(0), BlocksEndStatusVD(0), BlocksBeginStatusFP(0),
+        BlocksEndStatusFP(0), BlocksBeginStatusDPVD(0), BlocksEndStatusDPVD(0),
+        BlocksConditionStatusVD(0), BlocksConditionStatusFP(0),
+        BlocksConditionStatusDPVD(0) {}
+};
+
+//===----------------------------------------------------------------------===//
+// Dataflow computation.
+//===----------------------------------------------------------------------===//
+namespace {
+class TransferFunctions : public StmtVisitor<TransferFunctions> {
+  NullabilityCheckImpl &NCI;
+  const CFGBlock *Block;
+  StatusVD &CurrStatusVD;
+  StatusFP &CurrStatusFP;
+  StatusDPVD &CurrStatusDPVD;
+  NullabilityCheckDiagReporter &Reporter;
+  ASTContext &Ctx;
+  const FunctionDecl &Fd;
+  ParentMap &PM;
+
+public:
+  TransferFunctions(NullabilityCheckImpl &nci, const CFGBlock *block,
+                    StatusVD &statusVD, StatusFP &statusFP,
+                    StatusDPVD &statusDPVD,
+                    NullabilityCheckDiagReporter &reporter, ASTContext &ctx,
+                    const FunctionDecl &fd, ParentMap &pm)
+      : NCI(nci), Block(block), CurrStatusVD(statusVD), CurrStatusFP(statusFP),
+        CurrStatusDPVD(statusDPVD), Reporter(reporter), Ctx(ctx), Fd(fd),
+        PM(pm) {}
+
+  bool IsStmtInSafeZone(Stmt *S);
+  bool ShouldReportNullPtrError(Stmt *S);
+  void VisitDeclStmt(DeclStmt *S);
+  void CheckInit(DeclStmt *DS, VarDecl *VD,
+                 QualType QT, Expr *Init, std::string Path);
+  void VisitBinaryOperator(BinaryOperator *BO);
+  void VisitUnaryOperator(UnaryOperator *UO);
+  void VisitArraySubscriptExpr(ArraySubscriptExpr *ASE);
+  void VisitMemberExpr(MemberExpr *ME);
+  void VisitCallExpr(CallExpr *CE);
+  void VisitReturnStmt(ReturnStmt *RS);
+  void VisitCStyleCastExpr(CStyleCastExpr *CSCE);
+  NullabilityKind getExprPathNullability(Expr *E);
+  void SetCFGBlocksByExpr(Expr *PtrE, const CFGBlock *NonNullBlock,
+                          const CFGBlock *NullableBlock);
+  void PassConditionStatusToSuccBlocks(Expr *CondExpr);
+  void InvalidateDerefStatusForVar(VarDecl *VD);
+};
+
+void VisitMEForFieldPath(Expr *E, FieldPath &FP) {
+  if (auto ME = dyn_cast<MemberExpr>(E)) {
+    if (auto FD = dyn_cast<FieldDecl>(ME->getMemberDecl())) {
+      FP.second = "." + FD->getNameAsString() + FP.second;
+      VisitMEForFieldPath(ME->getBase(), FP);
+    }
+  } else if (auto DRE = dyn_cast<DeclRefExpr>(E)) {
+    if (VarDecl *VD = dyn_cast<VarDecl>(DRE->getDecl()))
+      FP.first = VD;
+  } else if (auto ICE = dyn_cast<ImplicitCastExpr>(E)) {
+    VisitMEForFieldPath(ICE->getSubExpr(), FP);
+  } else if (auto PE = dyn_cast<ParenExpr>(E)) {
+    VisitMEForFieldPath(PE->getSubExpr(), FP);
+  }
+}
+
+VarDecl *getVarDeclFromExpr(Expr *E) {
+  if (auto DRE = dyn_cast<DeclRefExpr>(E)) {
+    if (VarDecl *VD = dyn_cast<VarDecl>(DRE->getDecl()))
+      return VD;
+  } else if (auto ICE = dyn_cast<ImplicitCastExpr>(E)) {
+    return getVarDeclFromExpr(ICE->getSubExpr());
+  } else if (auto PE = dyn_cast<ParenExpr>(E)) {
+    return getVarDeclFromExpr(PE->getSubExpr());
+  } else if (auto BO = dyn_cast<BinaryOperator>(E)) {
+    return getVarDeclFromExpr(BO->getLHS());
+  }
+  return nullptr;
+}
+
+MemberExpr *getMemberExprFromExpr(Expr *E) {
+  if (auto ME = dyn_cast<MemberExpr>(E)) {
+    return ME;
+  } else if (auto ICE = dyn_cast<ImplicitCastExpr>(E)) {
+    return getMemberExprFromExpr(ICE->getSubExpr());
+  } else if (auto PE = dyn_cast<ParenExpr>(E)) {
+    return getMemberExprFromExpr(PE->getSubExpr());
+  }
+  return nullptr;
+}
+
+// Extract a dereference-chain key from expression E if E is rooted at one
+// variable and composed by unary dereference operations.
+bool getDerefPathVDFromExpr(Expr *E, DerefPathVD &DP) {
+  if (!E)
+    return false;
+  E = E->IgnoreParenImpCasts();
+
+  if (auto *DRE = dyn_cast<DeclRefExpr>(E)) {
+    if (auto *VD = dyn_cast<VarDecl>(DRE->getDecl())) {
+      DP = std::make_pair(VD, 0);
+      return true;
+    }
+    return false;
+  }
+
+  if (auto *UO = dyn_cast<UnaryOperator>(E)) {
+    if (UO->getOpcode() != UO_Deref)
+      return false;
+    DerefPathVD SubDP;
+    if (!getDerefPathVDFromExpr(UO->getSubExpr(), SubDP))
+      return false;
+    DP = std::make_pair(SubDP.first, SubDP.second + 1);
+    return true;
+  }
+
+  return false;
+}
+
+// Invalidate dereference-chain facts rooted at DP.first with depth greater than
+// DP.second. For example:
+//   DP = (p, 0): clear *p, **p, ...
+//   DP = (p, 1): clear **p, ***, ... while preserving *p.
+void InvalidateDeeperDerefStatusForPath(StatusDPVD &Status, DerefPathVD DP) {
+  auto It = Status.begin();
+  while (It != Status.end()) {
+    if (It ->first.first == DP.first && It->first.second > DP.second) 
+      It = Status.erase(It);
+     else 
+      ++It;    
+  }
+}
+} // namespace
+
+namespace clang {
+// basic tool for CFG check and global Nullability check
+NullabilityKind getDefNullability(QualType QT, const ASTContext &Ctx) {
+  QualType CanQT = QT.getCanonicalType();
+  if (CanQT->isPointerType()) {
+    Optional<NullabilityKind> Kind = QT->getNullability(Ctx);
+    if (Kind && (*Kind == NullabilityKind::NonNull ||
+                 *Kind == NullabilityKind::Nullable)) {
+      return *Kind;
+    } else if (CanQT.isOwnedQualified() || CanQT.isBorrowQualified()) {
+      if (Kind && (*Kind == NullabilityKind::Nullable))
+        return NullabilityKind::Nullable;
+      return NullabilityKind::NonNull;
+    } else // Raw Pointer is nullable by default.
+      return NullabilityKind::Nullable;
+  }
+  return NullabilityKind::Unspecified;
+}
+
+bool FindNonnull(QualType QT, const ASTContext &Ctx) {
+  QualType CanQT = QT.getCanonicalType();
+  if (CanQT->isPointerType()) {
+    Optional<NullabilityKind> Kind = QT->getNullability(Ctx);
+    if (Kind && (*Kind == NullabilityKind::NonNull)) {
+      return true;
+    } else if (CanQT.isBorrowQualified() || CanQT.isOwnedQualified()) {
+      if (Kind && (*Kind == NullabilityKind::Nullable))
+        return false;
+      return true;
+    }
+  } else if (CanQT->isArrayType()) {
+    auto ArrayTy = QT->getAsArrayTypeUnsafe();
+    QualType ElemTy = ArrayTy->getElementType();
+    return FindNonnull(ElemTy, Ctx);
+  } else if (CanQT->isRecordType()) {
+    auto RT = QT->getAs<RecordType>();
+    if (RecordDecl *RD = RT->getDecl()) {
+      for (FieldDecl *FD : RD->fields()) {
+        QualType FieldTy = FD->getType();
+        if (FindNonnull(FieldTy, Ctx))
+          return true;
+      }
+    }
+  }
+  return false;
+}
+
+// Normalize init expr (ignore casts, compound literal)
+Expr *NormalizeInitExpr(Expr *E) {
+  if (!E)
+    return nullptr;
+  while (true) {
+    if (auto *CSE = dyn_cast<CStyleCastExpr>(E)) {
+      E = CSE->getSubExpr()->IgnoreParenImpCasts();
+      continue;
+    }
+    if (auto *CLE = dyn_cast<CompoundLiteralExpr>(E)) {
+      if (Expr *Sub = CLE->getInitializer()) {
+        E = Sub->IgnoreParenImpCasts();
+        continue;
+      }
+    }
+    break;
+  }
+  return E;
+}
+} // namespace clang
+
+// We can get PathNullability for these exprs:
+//   1. int *p = nullptr;   // nullptr is NullExpr
+//   2. int *p = foo();     // foo() is CallExpr
+//   3. int *p = &a;        // &a is UnaryOperator
+//   4. int *p = p1;        // p1 is VarDecl
+//   5. int *p = s.p;       // s.p is MemberExpr
+//   6. int *p = a == 1 ? nullptr : &a; // ConditionOperator
+NullabilityKind TransferFunctions::getExprPathNullability(Expr *E) {
+  if (E->isNullExpr(Ctx))
+    return NullabilityKind::Nullable;
+  if (E->getStmtClass() == Expr::StringLiteralClass)
+    return NullabilityKind::NonNull;
+  QualType QT = E->getType();
+  QualType CanQT = QT.getCanonicalType();
+  if (CanQT->isPointerType()) {
+    switch (E->getStmtClass()) {
+    case Expr::ParenExprClass:
+      return getExprPathNullability(cast<ParenExpr>(E)->getSubExpr());
+    case Expr::SafeExprClass:
+      return getExprPathNullability(cast<SafeExpr>(E)->getSubExpr());
+    case Expr::ImplicitCastExprClass:
+      return getExprPathNullability(cast<ImplicitCastExpr>(E)->getSubExpr());
+    case Expr::CallExprClass: {
+      CallExpr *CE = cast<CallExpr>(E);
+      if (FunctionDecl *FD = CE->getDirectCallee()) {
+        if (CE->getNumArgs() == 1 &&
+            (FD->getBuiltinID() == Builtin::BI__move_to_raw ||
+             FD->getBuiltinID() == Builtin::BI__take_from_raw ||
+             FD->getBuiltinID() == Builtin::BI__move_array_to_raw ||
+             FD->getBuiltinID() == Builtin::BI__take_array_from_raw)) {
+          return getExprPathNullability(CE->getArg(0));
+        }
+      }
+      return getDefNullability(CE->getType(), Ctx);
+    }
+    case Expr::ConditionalOperatorClass: {
+      NullabilityKind LHSNK =
+          getExprPathNullability(cast<ConditionalOperator>(E)->getLHS());
+      NullabilityKind RHSNK =
+          getExprPathNullability(cast<ConditionalOperator>(E)->getRHS());
+      if (LHSNK == NullabilityKind::Nullable ||
+          RHSNK == NullabilityKind::Nullable)
+        return NullabilityKind::Nullable;
+      else if (LHSNK == NullabilityKind::NonNull &&
+               RHSNK == NullabilityKind::NonNull)
+        return NullabilityKind::NonNull;
+      break;
+    }
+    case Expr::CStyleCastExprClass:
+      return getDefNullability(cast<CStyleCastExpr>(E)->getTypeAsWritten(),
+                               Ctx);
+    case Expr::UnaryOperatorClass: {
+      UnaryOperator::Opcode Op = cast<UnaryOperator>(E)->getOpcode();
+      if (Op == UO_AddrOf || Op == UO_AddrMut || Op == UO_AddrConst)
+        return NullabilityKind::NonNull;
+      if (Op == UO_Deref) {
+        // Prefer path-sensitive state produced by condition propagation (if
+        // (*p), if (**p), ...). Fall back to declaration/default semantics.
+        DerefPathVD DP;
+        if (getDerefPathVDFromExpr(E, DP)) {
+          auto It = CurrStatusDPVD.find(DP);
+          if (It != CurrStatusDPVD.end())
+            return It->second;
+        }
+        return getDefNullability(cast<UnaryOperator>(E)->getType(), Ctx);
+      }
+      if (Op == UO_AddrMutDeref || Op == UO_AddrConstDeref) {
+        return getExprPathNullability(cast<UnaryOperator>(E)->getSubExpr());
+      }
+      break;
+    }
+    case Expr::BinaryOperatorClass: {
+      BinaryOperator::Opcode Op = cast<BinaryOperator>(E)->getOpcode();
+      if (Op == BO_Comma || Op == BO_Assign) {
+        return getExprPathNullability(cast<BinaryOperator>(E)->getRHS());
+      }
+      break;
+    }
+    case Expr::InitListExprClass: {
+      InitListExpr *ILE = cast<InitListExpr>(E);
+      if (ILE->getNumInits() > 0) {
+        return getExprPathNullability(ILE->getInit(0));
+      }
+      break;
+    }
+    case Expr::DeclRefExprClass: {
+      if (VarDecl *VD = dyn_cast<VarDecl>(cast<DeclRefExpr>(E)->getDecl())) {
+        NullabilityKind NK = getDefNullability(VD->getType(), Ctx);
+        if (NK == NullabilityKind::NonNull)
+          return NullabilityKind::NonNull;
+        else if (NK == NullabilityKind::Nullable && CurrStatusVD.count(VD))
+          return CurrStatusVD[VD];
+      }
+      break;
+    }
+    case Expr::ArraySubscriptExprClass: {
+      // Builtin array elements cannot have independent path-sensitive state.
+      NullabilityKind NK =
+          getDefNullability(cast<ArraySubscriptExpr>(E)->getType(), Ctx);
+      if (NK == NullabilityKind::NonNull || NK == NullabilityKind::Nullable)
+        return NK;
+      break;
+    }
+    case Expr::MemberExprClass: {
+      if (auto FD = dyn_cast<FieldDecl>(cast<MemberExpr>(E)->getMemberDecl())) {
+        NullabilityKind NK = getDefNullability(FD->getType(), Ctx);
+        if (NK == NullabilityKind::NonNull)
+          return NullabilityKind::NonNull;
+        else if (NK == NullabilityKind::Nullable) {
+          FieldPath FP;
+          VisitMEForFieldPath(cast<MemberExpr>(E), FP);
+          if (CurrStatusFP.count(FP))
+            return CurrStatusFP[FP];
+        }
+      }
+      break;
+    }
+    default:
+      break;
+    }
+  }
+  // For no-pointer type, we treat it as Unspecified.
+  return NullabilityKind::Unspecified;
+}
+
+bool TransferFunctions::IsStmtInSafeZone(Stmt *S) {
+  if (!S)
+    return false;
+  const Stmt *ParentStmt = PM.getParent(S);
+  while (ParentStmt) {
+    if (auto *CS = dyn_cast<CompoundStmt>(ParentStmt)) {
+      SafeZoneSpecifier SafeZoneSpec = CS->getCompSafeZoneSpecifier();
+      if (SafeZoneSpec == SZ_Safe) {
+        return true;
+      } else if (SafeZoneSpec == SZ_Unsafe) {
+        return false;
+      }
+    }
+    if (auto *SS = dyn_cast<SafeStmt>(ParentStmt)) {
+      SafeZoneSpecifier SafeZoneSpec = SS->getSafeZoneSpecifier();
+      if (SafeZoneSpec == SZ_Safe) {
+        return true;
+      } else if (SafeZoneSpec == SZ_Unsafe) {
+        return false;
+      }
+    }
+    if (auto *SE = dyn_cast<SafeExpr>(ParentStmt)) {
+      SafeZoneSpecifier SafeZoneSpec = SE->getSafeZoneSpecifier();
+      if (SafeZoneSpec == SZ_Safe) {
+        return true;
+      } else if (SafeZoneSpec == SZ_Unsafe) {
+        return false;
+      }
+    }
+    ParentStmt = PM.getParent(ParentStmt);
+  }
+  return Fd.getSafeZoneSpecifier() == SZ_Safe;
+}
+
+bool TransferFunctions::ShouldReportNullPtrError(Stmt *S) {
+  LangOptions::NullCheckZone CheckZone = Ctx.getLangOpts().getNullabilityCheck();
+  if (CheckZone == LangOptions::NC_ALL) {
+    return true;
+  }
+  return IsStmtInSafeZone(S);
+}
+
+void TransferFunctions::VisitDeclStmt(DeclStmt *DS) {
+  for (Decl *D : DS->decls()) {
+    if (VarDecl *VD = dyn_cast<VarDecl>(D)) {
+      Expr *Init = VD->getInit();
+      if (Init || VD->isStaticLocal()) {
+        CheckInit(DS, VD, VD->getType(), Init, "");
+      }
+    }
+  }
+}
+
+void TransferFunctions::CheckInit(DeclStmt *DS, VarDecl *VD,
+                                  QualType QT, Expr *Init,
+                                  std::string path) {
+  QualType CanQT = QT.getCanonicalType();
+  // early return if no initialization
+  if (!Init || isa<ImplicitValueInitExpr>(Init)) {
+    if (ShouldReportNullPtrError(DS) && FindNonnull(QT, Ctx)) {
+      NullabilityCheckDiagInfo DI(VD->getLocation(), NonnullInitByDefault);
+      Reporter.addDiagInfo(DI);
+    }
+    return;
+  }
+  if (CanQT->isPointerType()) {
+    // check pointer initialization
+    NullabilityKind LHSKind = getDefNullability(QT, Ctx);
+    NullabilityKind RHSKind = getExprPathNullability(Init);
+    if (LHSKind == NullabilityKind::NonNull) {
+      if (RHSKind == NullabilityKind::Nullable && ShouldReportNullPtrError(DS)) {
+        NullabilityCheckDiagInfo DI(VD->getLocation(), NonnullAssignedByNullable);
+        Reporter.addDiagInfo(DI);
+      }
+    } else {
+      if (path.empty()) {
+        if (CurrStatusVD.count(VD)) {
+          // Here we update PathNullability of nullable pointer.
+          CurrStatusVD[VD] = RHSKind;
+        }
+      } else {
+        FieldPath FP(VD, path);
+        if (CurrStatusFP.count(FP)) {
+          CurrStatusFP[FP] = RHSKind;
+        }
+      }
+    }
+    if (path.empty()) {
+      // Declaration-time rebinding can stale existing dereference-chain facts.
+      // Example:
+      //   if (*p) { /* (*p) is NonNull on this path */ }
+      //   int **p = q; // root pointer changes, old (*p) fact must be dropped.
+      InvalidateDerefStatusForVar(VD);
+    }
+    return;
+  }
+  // check record/array initialization recursively
+  Init = NormalizeInitExpr(Init->IgnoreParenImpCasts());
+  if (auto *ILE = dyn_cast<InitListExpr>(Init)) {
+    unsigned NumInits = ILE->getNumInits();
+    if (CanQT->isRecordType()) {
+      // check record initialization
+      auto *RT = CanQT->getAs<RecordType>();
+      RecordDecl *RD = RT->getDecl();
+      if (!RD || RD->field_empty())
+        return;
+      // check empty initialized record which has non-null fields
+      if (NumInits == 0) {
+        if (RD->isUnion()) {
+          FieldDecl *FD = ILE->getInitializedFieldInUnion();
+          CheckInit(DS, VD, FD->getType(), nullptr, path);
+        } else {
+          CheckInit(DS, VD, QT, nullptr, path);
+        }
+        return;
+      }
+      // prepare fields to process
+      std::vector<FieldDecl *> FieldsToProcess;
+      if (RD->isUnion()) {
+        FieldsToProcess.push_back(ILE->getInitializedFieldInUnion());
+      } else if (RD->isStruct()) {
+        for (FieldDecl *FD : RD->fields())
+          FieldsToProcess.push_back(FD);
+      }
+      // check fields to process
+      for (FieldDecl *FD : FieldsToProcess) {
+        unsigned idx = RD->isStruct() ? FD->getFieldIndex() : 0;
+        Expr *FieldInit = idx < NumInits ? ILE->getInit(idx) : nullptr;
+        std::string newPath = path + "." + FD->getNameAsString();
+        CheckInit(DS, VD, FD->getType(), FieldInit, newPath);
+      }
+    } else if (CanQT->isArrayType()) {
+      // check array initialization
+      auto *AT = QT->getAsArrayTypeUnsafe();
+      QualType ElemTy = AT->getElementType();
+      // check explicitly provided initializers
+      for (unsigned i = 0; i < NumInits; ++i) {
+        Expr *ElemInit = ILE->getInit(i);
+        std::string newPath = path + "[" + std::to_string(i) + "]";
+        CheckInit(DS, VD, ElemTy, ElemInit, newPath);
+      }
+      // check implicitly zero-initialized trailing elements
+      if (auto *CAT = dyn_cast<ConstantArrayType>(AT)) {
+        unsigned ArraySize = (unsigned)CAT->getSize().getZExtValue();
+        if (NumInits < ArraySize) {
+          std::string newPath = path + "[" + std::to_string(NumInits) + ":" + std::to_string(ArraySize) + "]";
+          CheckInit(DS, VD, ElemTy, nullptr, newPath);
+        }
+      }
+    }
+  }
+}
+
+void TransferFunctions::InvalidateDerefStatusForVar(VarDecl *VD) {
+  // Use (VD, 0) as a dummy deref-path to invalidate all facts rooted at VD.
+  InvalidateDeeperDerefStatusForPath(CurrStatusDPVD, std::make_pair(VD, 0));
+}
+
+void TransferFunctions::VisitBinaryOperator(BinaryOperator *BO) {
+  if (BO->isAssignmentOp()) {
+    Expr *LHS = BO->getLHS();
+    QualType LHSQT = LHS->getType();
+    if (LHSQT.getCanonicalType()->isPointerType()) {
+      NullabilityKind RHSKind = getExprPathNullability(BO->getRHS());
+      NullabilityKind LHSKind = getDefNullability(LHSQT, Ctx);
+
+      DerefPathVD LHSDP;
+      bool HasLHSDP = getDerefPathVDFromExpr(LHS, LHSDP) && LHSDP.second > 0;
+      if (HasLHSDP) {
+        // Rewriting *p / **p invalidates deeper facts; update current depth.
+        if (LHSKind == NullabilityKind::NonNull) {
+          if (RHSKind == NullabilityKind::Nullable &&
+              ShouldReportNullPtrError(BO)) {
+            NullabilityCheckDiagInfo DI(BO->getBeginLoc(),
+                                        NonnullAssignedByNullable);
+            Reporter.addDiagInfo(DI);
+          }
+        } else {
+          CurrStatusDPVD[LHSDP] = RHSKind;
+        }
+        InvalidateDeeperDerefStatusForPath(CurrStatusDPVD, LHSDP);
+      }
+
+      if (VarDecl *VD = getVarDeclFromExpr(LHS)) {
+        if (LHSKind == NullabilityKind::NonNull) {
+          // NonNull pointer cannot be assigned by expr
+          // whose PathNullability is nullable.
+          if (RHSKind == NullabilityKind::Nullable && ShouldReportNullPtrError(BO)) {
+            NullabilityCheckDiagInfo DI(BO->getBeginLoc(),
+                                        NonnullAssignedByNullable);
+            Reporter.addDiagInfo(DI);
+          }
+        } else if (CurrStatusVD.count(VD)) {
+          // Here we update PathNullability of nullable pointer.
+          CurrStatusVD[VD] = RHSKind;
+        }
+        // Assignment-time rebinding can stale existing dereference-chain facts.
+        // Example:
+        //   if (*p) { /* (*p) is NonNull on true branch */ }
+        //   p = r;
+        //   // The old (*p) refinement no longer applies after p is reassigned.
+        InvalidateDerefStatusForVar(VD);
+      } else if (MemberExpr *ME = getMemberExprFromExpr(LHS)) {
+        if (FieldDecl *FD = dyn_cast<FieldDecl>(ME->getMemberDecl())) {
+          NullabilityKind MemberLHSKind = getDefNullability(FD->getType(), Ctx);
+          if (MemberLHSKind == NullabilityKind::NonNull) {
+            if (RHSKind == NullabilityKind::Nullable && ShouldReportNullPtrError(BO)) {
+              NullabilityCheckDiagInfo DI(ME->getBeginLoc(),
+                                          NonnullAssignedByNullable);
+              Reporter.addDiagInfo(DI);
+            }
+          } else {
+            FieldPath FP;
+            VisitMEForFieldPath(ME, FP);
+            if (CurrStatusFP.count(FP))
+              CurrStatusFP[FP] = RHSKind;
+          }
+        }
+      }
+    }
+  }
+}
+
+// NonNull parameter cannot take Nullable pointer as argument.
+void TransferFunctions::VisitCallExpr(CallExpr *CE) {
+  if (FunctionDecl *FD = CE->getDirectCallee()) {
+    for (unsigned i = 0; i < FD->getNumParams(); i++) {
+      ParmVarDecl *PVD = FD->getParamDecl(i);
+      if (getDefNullability(PVD->getType(), Ctx) == NullabilityKind::NonNull) {
+        Expr *ArgE = CE->getArg(i);
+        if (getExprPathNullability(ArgE) == NullabilityKind::Nullable && ShouldReportNullPtrError(CE)) {
+          NullabilityCheckDiagInfo DI(ArgE->getBeginLoc(),
+                                      PassNullableArgument);
+          Reporter.addDiagInfo(DI);
+        }
+      }
+    }
+  }
+}
+
+// *p is not allowed when p has nullable PathNullability.
+// &mut *p and &const *p are allowed because no actual dereferencing happens.
+// These expressions only change the pointer type without accessing the memory,
+// so they do not violate any nullability guarantees.
+void TransferFunctions::VisitUnaryOperator(UnaryOperator *UO) {
+  UnaryOperator::Opcode Op = UO->getOpcode();
+  if (Op == UO_Deref) {
+    if (getExprPathNullability(UO->getSubExpr()) == NullabilityKind::Nullable && ShouldReportNullPtrError(UO)) {
+      NullabilityCheckDiagInfo DI(UO->getBeginLoc(),
+                                  NullablePointerDereference);
+      Reporter.addDiagInfo(DI);
+    }
+  }
+}
+
+// p[i] is not allowed when p has nullable PathNullability.
+// Array subscript is equivalent to *(p + i), so it dereferences the pointer.
+void TransferFunctions::VisitArraySubscriptExpr(ArraySubscriptExpr *ASE) {
+  if (getExprPathNullability(ASE->getBase()) == NullabilityKind::Nullable && ShouldReportNullPtrError(ASE)) {
+    NullabilityCheckDiagInfo DI(ASE->getBeginLoc(),
+                                NullablePointerDereference);
+    Reporter.addDiagInfo(DI);
+  }
+}
+
+// p->a is not allowed when p has nullable PathNullability.
+void TransferFunctions::VisitMemberExpr(MemberExpr *ME) {
+  if (ME->isArrow()) {
+    if (getExprPathNullability(ME->getBase()) == NullabilityKind::Nullable && ShouldReportNullPtrError(ME)) {
+      NullabilityCheckDiagInfo DI(ME->getBeginLoc(),
+                                  NullablePointerAccessMember);
+      Reporter.addDiagInfo(DI);
+    }
+  }
+}
+
+// (int *_Nonnull)p, (int *borrow)p, (int *owned)p is not allowed
+// when p has nullable PathNullability.
+void TransferFunctions::VisitCStyleCastExpr(CStyleCastExpr *CSCE) {
+  if (getDefNullability(CSCE->getTypeAsWritten(), Ctx) == NullabilityKind::NonNull) {
+    if (getExprPathNullability(CSCE->getSubExpr()->IgnoreParenImpCasts()) ==
+            NullabilityKind::Nullable &&
+        ShouldReportNullPtrError(CSCE)) {
+      NullabilityCheckDiagInfo DI(CSCE->getBeginLoc(), NullableCastNonnull);
+      Reporter.addDiagInfo(DI);
+    }
+  }
+}
+
+// If function return type is NonNull, cannot return pointer
+// which has nullable PathNullability.
+void TransferFunctions::VisitReturnStmt(ReturnStmt *RS) {
+  Expr *RV = RS->getRetValue();
+  if (!RV)
+    return;
+  if (getDefNullability(Fd.getReturnType(), Ctx) == NullabilityKind::NonNull) {
+    if (getExprPathNullability(RV) == NullabilityKind::Nullable && ShouldReportNullPtrError(RS)) {
+      NullabilityCheckDiagInfo DI(RV->getBeginLoc(), ReturnNullable);
+      Reporter.addDiagInfo(DI);
+    }
+  }
+}
+
+// This function handles CFGBlocks setting by expression
+void TransferFunctions::SetCFGBlocksByExpr(Expr *PtrE,
+                                           const CFGBlock *NonNullBlock,
+                                           const CFGBlock *NullableBlock) {
+  DerefPathVD DP;
+  if (getDerefPathVDFromExpr(PtrE, DP) && DP.second > 0 &&
+      getDefNullability(PtrE->getType(), Ctx) == NullabilityKind::Nullable &&
+      (!CurrStatusDPVD.count(DP) ||
+       CurrStatusDPVD[DP] != NullabilityKind::NonNull)) {
+    // Condition directly refines dereference-chain state for successors.
+    NCI.BlocksConditionStatusDPVD[NonNullBlock][Block] =
+        std::pair<DerefPathVD, NullabilityKind>(DP, NullabilityKind::NonNull);
+    NCI.BlocksConditionStatusDPVD[NullableBlock][Block] =
+        std::pair<DerefPathVD, NullabilityKind>(DP, NullabilityKind::Nullable);
+  }
+
+  if (VarDecl *VD = getVarDeclFromExpr(PtrE)) {
+    if (getDefNullability(VD->getType(), Ctx) == NullabilityKind::Nullable &&
+        CurrStatusVD.count(VD) &&
+        CurrStatusVD[VD] != NullabilityKind::NonNull) {
+      NCI.BlocksConditionStatusVD[NonNullBlock][Block][VD] =
+          NullabilityKind::NonNull;
+      NCI.BlocksConditionStatusVD[NullableBlock][Block][VD] =
+          NullabilityKind::Nullable;
+    }
+  } else if (MemberExpr *ME = getMemberExprFromExpr(PtrE)) {
+    if (auto FD = dyn_cast<FieldDecl>(ME->getMemberDecl())) {
+      FieldPath FP;
+      VisitMEForFieldPath(ME, FP);
+      if (getDefNullability(FD->getType(), Ctx) == NullabilityKind::Nullable &&
+          CurrStatusFP.count(FP) &&
+          CurrStatusFP[FP] != NullabilityKind::NonNull) {
+        FieldPath FP;
+        VisitMEForFieldPath(ME, FP);
+        NCI.BlocksConditionStatusFP[NonNullBlock][Block][FP] =
+            NullabilityKind::NonNull;
+        NCI.BlocksConditionStatusFP[NullableBlock][Block][FP] =
+            NullabilityKind::Nullable;
+      }
+    }
+  }
+}
+
+// This function handles condition expression and
+// pass the conditions to successor block.
+void TransferFunctions::PassConditionStatusToSuccBlocks(Expr *CondExpr) {
+  if (!CondExpr)
+    return;
+  CondExpr = CondExpr->IgnoreParenImpCasts();
+
+  // When building CFG, if a block has a condition as terminitor,
+  // the successors has certain order, for example:
+  //    B4(has condition as terminitor)
+  //   /  \
+  //  B3  B2
+  // The first successor of B4 must be true branch,
+  // and the second successor of B4 must be false branch.
+  // Here we only handle terminators with two successors.
+
+  // Because the caller has guaranteed that the block has two successors,
+  // we can directly get these two successor blocks without
+  // checking results of the iterator step by step
+  CFGBlock::const_succ_iterator it = Block->succ_begin();
+  const CFGBlock *TrueBlock = *it++;
+  const CFGBlock *FalseBlock = *it;
+  if (!TrueBlock || !FalseBlock)
+    return;
+
+  NullCheckInfo Info (CondExpr, Ctx);
+  for(const auto* E: Info.presentCheckedExprs){
+    SetCFGBlocksByExpr(const_cast<Expr*>(E), TrueBlock, FalseBlock);
+  }
+  for (const auto* E: Info.nullCheckedExprs){
+    SetCFGBlocksByExpr(const_cast<Expr*>(E), FalseBlock, TrueBlock);
+  }
+}
+
+// Traverse all blocks of cfg to collect all nullable pointers used,
+// including local and global variable and parameters.
+// Init PathNullability of these pointers by Nullable.
+void NullabilityCheckImpl::initStatus(const CFG &cfg, ASTContext &ctx) {
+  const CFGBlock *entry = &cfg.getEntry();
+  for (const CFGBlock *B : cfg.const_nodes()) {
+    if (B != entry && B != &cfg.getExit() && !B->succ_empty() &&
+        !B->pred_empty()) {
+      for (CFGBlock::const_iterator it = B->begin(), ei = B->end(); it != ei;
+           ++it) {
+        const CFGElement &elem = *it;
+        if (elem.getAs<CFGStmt>()) {
+          Stmt *S = const_cast<Stmt *>(elem.castAs<CFGStmt>().getStmt());
+          if (auto DRE = dyn_cast<DeclRefExpr>(S)) {
+            if (VarDecl *VD = dyn_cast<VarDecl>(DRE->getDecl()))
+              if (getDefNullability(VD->getType(), ctx) ==
+                  NullabilityKind::Nullable)
+                BlocksEndStatusVD[entry][VD] = NullabilityKind::Nullable;
+          } else if (auto ME = dyn_cast<MemberExpr>(S)) {
+            if (FieldDecl *FD = dyn_cast<FieldDecl>(ME->getMemberDecl())) {
+              if (getDefNullability(FD->getType(), ctx) ==
+                  NullabilityKind::Nullable) {
+                FieldPath FP;
+                VisitMEForFieldPath(ME, FP);
+                BlocksEndStatusFP[entry][FP] = NullabilityKind::Nullable;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+StatusVD NullabilityCheckImpl::mergeVD(StatusVD statusA, StatusVD statusB) {
+  if (statusA.empty())
+    return statusB;
+  for (auto NullabilityOfVD : statusB) {
+    VarDecl *VD = NullabilityOfVD.first;
+    NullabilityKind NK = NullabilityOfVD.second;
+    if (statusA.count(VD)) {
+      statusA[VD] = NK == NullabilityKind::Nullable ? NullabilityKind::Nullable
+                                                    : statusA[VD];
+    } else {
+      statusA[VD] = NK;
+    }
+  }
+  return statusA;
+}
+
+StatusFP NullabilityCheckImpl::mergeFP(StatusFP statusA, StatusFP statusB) {
+  if (statusA.empty())
+    return statusB;
+  for (auto NullabilityOfFP : statusB) {
+    FieldPath FP = NullabilityOfFP.first;
+    NullabilityKind NK = NullabilityOfFP.second;
+    if (statusA.count(FP)) {
+      statusA[FP] = NK == NullabilityKind::Nullable ? NullabilityKind::Nullable
+                                                    : statusA[FP];
+    } else {
+      statusA[FP] = NK;
+    }
+  }
+  return statusA;
+}
+
+StatusDPVD NullabilityCheckImpl::mergeDPVD(StatusDPVD statusA,
+                                           StatusDPVD statusB) {
+  // Nullable over NonNull
+  if (statusA.empty())
+    return statusB;
+  for (auto NullabilityOfDP : statusB) {
+    DerefPathVD DP = NullabilityOfDP.first;
+    NullabilityKind NK = NullabilityOfDP.second;
+    if (statusA.count(DP)) {
+      statusA[DP] = NK == NullabilityKind::Nullable ? NullabilityKind::Nullable
+                                                    : statusA[DP];
+    } else {
+      statusA[DP] = NK;
+    }
+  }
+  return statusA;
+}
+
+std::tuple<StatusVD, StatusFP, StatusDPVD> NullabilityCheckImpl::runOnBlock(
+    const CFGBlock *block, StatusVD statusVD, StatusFP statusFP,
+    StatusDPVD statusDPVD, NullabilityCheckDiagReporter &reporter,
+    ASTContext &ctx, const FunctionDecl &fd, ParentMap &PM) {
+  TransferFunctions TF(*this, block, statusVD, statusFP, statusDPVD, reporter,
+                       ctx, fd, PM);
+
+  for (CFGBlock::const_iterator it = block->begin(), ei = block->end();
+       it != ei; ++it) {
+    const CFGElement &elem = *it;
+    if (elem.getAs<CFGStmt>()) {
+      const Stmt *S = elem.castAs<CFGStmt>().getStmt();
+      TF.Visit(const_cast<Stmt *>(S));
+    }
+  }
+
+  // Here we will handle the condition in IfStmt, or other branch stmts
+  // which will change the nullability of VarDecl or FiledPath.
+  // Limit block's successor to 2 to ensure compatibility of existing
+  // implementation of PassConditionStatusToSuccBlocks, which assumes the first
+  // successor is true branch and the second successor is false branch.
+  if (block->succ_size() == 2) {
+    // Use block-local last condition instead of terminator condition to be
+    // consistent for conditions already split in CFG (&& ||).
+    Expr *CondExpr = const_cast<Expr *>(block->getLastCondition());
+    TF.PassConditionStatusToSuccBlocks(CondExpr);
+  }
+  return std::make_tuple(statusVD, statusFP, statusDPVD);
+}
+
+void clang::runNullabilityCheck(const FunctionDecl &fd, const CFG &cfg,
+                                AnalysisDeclContext &ac,
+                                NullabilityCheckDiagReporter &reporter,
+                                ASTContext &ctx) {
+  // The analysis currently has scalability issues for very large CFGs.
+  // Bail out if it looks too large.
+  if (cfg.getNumBlockIDs() > 300000)
+    return;
+
+  NullabilityCheckImpl NCI;
+  NCI.initStatus(cfg, ctx);
+
+  // Proceed with the worklist.
+  ForwardDataflowWorklist worklist(cfg, ac);
+  const CFGBlock *entry = &cfg.getEntry();
+  for (const CFGBlock *B : cfg.const_reverse_nodes())
+    if (B != entry && !B->pred_empty())
+      worklist.enqueueBlock(B);
+
+  while (const CFGBlock *block = worklist.dequeue()) {
+    StatusVD &preValVD = NCI.BlocksBeginStatusVD[block];
+    StatusFP &preValFP = NCI.BlocksBeginStatusFP[block];
+    StatusDPVD &preValDPVD = NCI.BlocksBeginStatusDPVD[block];
+    StatusVD valVD;
+    StatusFP valFP;
+    StatusDPVD valDPVD;
+    for (CFGBlock::const_pred_iterator it = block->pred_begin(),
+                                       ei = block->pred_end();
+         it != ei; ++it) {
+      if (const CFGBlock *pred = *it) {
+        StatusVD predValVD = NCI.BlocksEndStatusVD[pred];
+        if (NCI.BlocksConditionStatusVD.count(block)) {
+          if (NCI.BlocksConditionStatusVD[block].count(pred)) {
+            for (auto &CondState : NCI.BlocksConditionStatusVD[block][pred]) {
+              predValVD[CondState.first] = CondState.second;
+            }
+          }
+        }
+        valVD = NCI.mergeVD(valVD, predValVD);
+
+        StatusFP predValFP = NCI.BlocksEndStatusFP[pred];
+        if (NCI.BlocksConditionStatusFP.count(block)) {
+          if (NCI.BlocksConditionStatusFP[block].count(pred)) {
+            for (auto &CondState : NCI.BlocksConditionStatusFP[block][pred]) {
+              predValFP[CondState.first] = CondState.second;
+            }
+          }
+        }
+        valFP = NCI.mergeFP(valFP, predValFP);
+
+        StatusDPVD predValDPVD = NCI.BlocksEndStatusDPVD[pred];
+        if (NCI.BlocksConditionStatusDPVD.count(block)) {
+          if (NCI.BlocksConditionStatusDPVD[block].count(pred)) {
+            std::pair<DerefPathVD, NullabilityKind> condition =
+                NCI.BlocksConditionStatusDPVD[block][pred];
+            predValDPVD[condition.first] = condition.second;
+          }
+        }
+        valDPVD = NCI.mergeDPVD(valDPVD, predValDPVD);
+      }
+    }
+
+    std::tuple<StatusVD, StatusFP, StatusDPVD> val = NCI.runOnBlock(
+        block, valVD, valFP, valDPVD, reporter, ctx, fd, ac.getParentMap());
+    NCI.BlocksEndStatusVD[block] = std::get<0>(val);
+    NCI.BlocksEndStatusFP[block] = std::get<1>(val);
+    NCI.BlocksEndStatusDPVD[block] = std::get<2>(val);
+    if (preValVD == std::get<0>(val) && preValFP == std::get<1>(val) &&
+        preValDPVD == std::get<2>(val))
+      continue;
+
+    preValVD = std::get<0>(val);
+    preValFP = std::get<1>(val);
+    preValDPVD = std::get<2>(val);
+
+    // Enqueue the value to the successors.
+    worklist.enqueueSuccessors(block);
+  }
+}
+#endif // ENABLE_BSC

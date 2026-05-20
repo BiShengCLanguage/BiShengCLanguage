@@ -973,8 +973,13 @@ bool Parser::ParseGreaterThanInTemplateList(SourceLocation LAngleLoc,
       Hint2 = FixItHint::CreateInsertion(Next.getLocation(), " ");
 
     unsigned DiagId = diag::err_two_right_angle_brackets_need_space;
+#if ENABLE_BSC
+    if ((getLangOpts().CPlusPlus11 || getLangOpts().BSC) &&
+        (Tok.is(tok::greatergreater) || Tok.is(tok::greatergreatergreater)))
+#else
     if (getLangOpts().CPlusPlus11 &&
         (Tok.is(tok::greatergreater) || Tok.is(tok::greatergreatergreater)))
+#endif
       DiagId = diag::warn_cxx98_compat_two_right_angle_brackets;
     else if (Tok.is(tok::greaterequal))
       DiagId = diag::err_right_angle_bracket_equal_needs_space;
@@ -1078,7 +1083,12 @@ bool Parser::AnnotateTemplateIdToken(TemplateTy Template, TemplateNameKind TNK,
                                      UnqualifiedId &TemplateName,
                                      bool AllowTypeAnnotation,
                                      bool TypeConstraint) {
+#if ENABLE_BSC
+  assert((getLangOpts().CPlusPlus || getLangOpts().BSC) &&
+         "Can only annotate template-ids in C++ and BSC");
+#else
   assert(getLangOpts().CPlusPlus && "Can only annotate template-ids in C++");
+#endif
   assert((Tok.is(tok::less) || TypeConstraint) &&
          "Parser isn't at the beginning of a template-id");
   assert(!(TypeConstraint && AllowTypeAnnotation) && "type-constraint can't be "
@@ -1343,6 +1353,29 @@ bool Parser::ParseTemplateArgumentList(TemplateArgList &TemplateArgs,
   };
 
   do {
+#if ENABLE_BSC
+    if (getLangOpts().BSC && !Tok.isOneOf(tok::kw_struct,
+                                          tok::kw_enum,
+                                          tok::kw_union,
+                                          tok::kw_const,
+                                          tok::kw_volatile,
+                                          tok::eof)) {
+      // if template argument list like <T, int N> or <T, MyInt N>
+      // we should only parse <T, N>, ignore the type of constant template
+      // so we will consume builtin type 'int' or typedef type 'MyInt'
+      if (PP.LookAhead(0).is(tok::identifier)) ConsumeToken();
+      // if template argument list like <T, unsigned long int N>
+      // should consume tokens 'unsigned long int'
+      int ShouldConsumeCnt = 0;
+      while (PP.LookAhead(ShouldConsumeCnt).isOneOf(tok::kw_int, tok::kw_long,
+                                                    tok::kw_short, tok::kw_unsigned,
+                                                    tok::kw_signed))
+        ShouldConsumeCnt++;
+      if (PP.LookAhead(ShouldConsumeCnt).is(tok::identifier)) {
+        for (int i = 0; i <= ShouldConsumeCnt; i++) ConsumeToken();
+      }
+    }
+#endif
     PreferredType.enterFunctionArgument(Tok.getLocation(), RunSignatureHelp);
     ParsedTemplateArgument Arg = ParseTemplateArgument();
     SourceLocation EllipsisLoc;
