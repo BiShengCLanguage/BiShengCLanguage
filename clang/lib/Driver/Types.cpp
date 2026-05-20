@@ -136,6 +136,10 @@ bool types::isAcceptedByClang(ID Id) {
   case TY_CL: case TY_PP_CL: case TY_CLCXX: case TY_PP_CLCXX:
   case TY_CUDA: case TY_PP_CUDA:
   case TY_CUDA_DEVICE:
+#if ENABLE_BSC
+  case TY_BSC:
+  case TY_PP_BSC:
+#endif
   case TY_HIP:
   case TY_PP_HIP:
   case TY_HIP_DEVICE:
@@ -354,6 +358,10 @@ types::ID types::lookupTypeForExtension(llvm::StringRef Ext) {
       .Case("ll", TY_LLVM_IR)
       .Case("mi", TY_PP_ObjC)
       .Case("mm", TY_ObjCXX)
+#if ENABLE_BSC
+      .Case("cbs", TY_BSC)
+      .Case("hbs", TY_BSCHeader)
+#endif
       .Case("adb", TY_Ada)
       .Case("ads", TY_Ada)
       .Case("asm", TY_PP_Asm)

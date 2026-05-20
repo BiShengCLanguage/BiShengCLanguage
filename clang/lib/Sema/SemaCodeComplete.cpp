@@ -2048,6 +2048,10 @@ static const char *GetCompletionTypeString(QualType T, ASTContext &Context,
             return "union <anonymous>";
           case TagTypeKind::Enum:
             return "enum <anonymous>";
+#if ENABLE_BSC
+          case TagTypeKind::Trait:
+            return "trait <anonymous>";
+#endif
           }
         }
   }
@@ -3523,9 +3527,9 @@ static void AddTypedNameChunk(ASTContext &Context, const PrintingPolicy &Policy,
     if (const auto *RecordTy = Ty->getAs<RecordType>())
       Record = cast<CXXRecordDecl>(RecordTy->getDecl());
     else if (const auto *InjectedTy = Ty->getAs<InjectedClassNameType>())
-      #if ENABLE_BSC
+#if ENABLE_BSC
       Record = cast<CXXRecordDecl>(InjectedTy->getDecl());
-      #else
+#else
       Record = InjectedTy->getDecl();
       #endif
     else {
@@ -4345,6 +4349,9 @@ CXCursorKind clang::getCursorKindForDecl(const Decl *D) {
       switch (TD->getTagKind()) {
       case TagTypeKind::Interface: // fall through
       case TagTypeKind::Struct:
+#if ENABLE_BSC
+      case TagTypeKind::Trait:
+#endif
         return CXCursor_StructDecl;
       case TagTypeKind::Class:
         return CXCursor_ClassDecl;
@@ -6077,9 +6084,9 @@ void SemaCodeCompletion::CodeCompleteTag(Scope *S, unsigned TagSpec) {
   case DeclSpec::TST_struct:
   case DeclSpec::TST_class:
   case DeclSpec::TST_interface:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case DeclSpec::TST_trait:
-  #endif
+#endif
     Filter = &ResultBuilder::IsClassOrStruct;
     ContextKind = CodeCompletionContext::CCC_ClassOrStructTag;
     break;

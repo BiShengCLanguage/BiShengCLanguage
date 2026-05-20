@@ -364,6 +364,11 @@ public:
   void VisitCXXDeductionGuideDecl(const CXXDeductionGuideDecl *D);
   void VisitFieldDecl(const FieldDecl *D);
   void VisitVarDecl(const VarDecl *D);
+#if ENABLE_BSC
+  void VisitImplTraitDecl(const ImplTraitDecl *D);
+  void VisitSafeStmt(const SafeStmt *SS);
+  void VisitSafeExpr(const SafeExpr *SE);
+#endif
   void VisitBindingDecl(const BindingDecl *D);
   void VisitCapturedDecl(const CapturedDecl *D);
   void VisitImportDecl(const ImportDecl *D);

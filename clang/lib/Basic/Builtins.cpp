@@ -194,6 +194,10 @@ static bool builtinIsSupported(const llvm::StringTable &Strings,
   /* C23 unsupported */
   if (!LangOpts.C23 && BuiltinInfo.Langs == C23_LANG)
     return false;
+#if ENABLE_BSC
+  if (!LangOpts.BSC && (BuiltinInfo.Langs & BSC_LANG))
+    return false;
+#endif
   return true;
 }
 

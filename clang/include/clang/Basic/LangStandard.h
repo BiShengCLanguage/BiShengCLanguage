@@ -41,6 +41,9 @@ enum class Language : uint8_t {
   CUDA,
   HIP,
   HLSL,
+#if ENABLE_BSC
+  BSC,
+#endif
   ///@}
 };
 StringRef languageToString(Language L);

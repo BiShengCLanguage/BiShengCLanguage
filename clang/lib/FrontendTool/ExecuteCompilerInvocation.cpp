@@ -154,6 +154,10 @@ CreateFrontendBaseAction(CompilerInstance &CI) {
 #else
   case RewriteObjC:            Action = "RewriteObjC"; break;
 #endif
+#if ENABLE_BSC
+  case RewriteBSC:
+    return std::make_unique<RewriteBSCAction>();
+#endif
 #if CLANG_ENABLE_STATIC_ANALYZER
   case RunAnalysis:            return std::make_unique<ento::AnalysisAction>();
 #else

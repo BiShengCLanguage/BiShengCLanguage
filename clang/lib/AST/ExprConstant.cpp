@@ -11742,10 +11742,10 @@ static bool EvaluateArrayNewConstructExpr(EvalInfo &Info, LValue &This,
 
 // Return true iff the given array filler may depend on the element index.
 static bool MaybeElementDependentArrayFiller(const Expr *FillerExpr) {
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (!FillerExpr)
     return false;
-  #endif
+#endif
   // For now, just allow non-class value-initialization and initialization
   // lists comprised of them.
   if (isa<ImplicitValueInitExpr>(FillerExpr))
@@ -12403,9 +12403,9 @@ GCCTypeClass EvaluateBuiltinClassifyType(QualType T,
     case BuiltinType::SatUShortFract:
     case BuiltinType::SatUFract:
     case BuiltinType::SatULongFract:
-    #if ENABLE_BSC
+#if ENABLE_BSC
     case BuiltinType::This:
-    #endif
+#endif
       return GCCTypeClass::None;
 
     case BuiltinType::NullPtr:
@@ -12469,10 +12469,10 @@ GCCTypeClass EvaluateBuiltinClassifyType(QualType T,
     return CanTy->isUnionType() ? GCCTypeClass::Union
                                 : GCCTypeClass::ClassOrStruct;
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Type::Trait:
     return GCCTypeClass::ClassOrStruct;
-  #endif
+#endif
 
   case Type::Atomic:
     // GCC classifies _Atomic T the same as T.
@@ -16733,6 +16733,10 @@ static bool Evaluate(APValue &Result, EvalInfo &Info, const Expr *E) {
 /// an object can indirectly refer to subobjects which were initialized earlier.
 static bool EvaluateInPlace(APValue &Result, EvalInfo &Info, const LValue &This,
                             const Expr *E, bool AllowNonLiteralTypes) {
+#if ENABLE_BSC
+  if (!E)
+    return false;
+#endif
   assert(!E->isValueDependent());
 
   // Normally expressions passed to EvaluateInPlace have a type, but not when
@@ -17387,9 +17391,9 @@ static ICEDiag CheckICE(const Expr* E, const ASTContext &Ctx) {
   case Expr::AtomicExprClass:
   case Expr::LambdaExprClass:
   case Expr::CXXFoldExprClass:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Expr::AwaitExprClass:
-  #endif
+#endif
   case Expr::CoawaitExprClass:
   case Expr::DependentCoawaitExprClass:
   case Expr::CoyieldExprClass:
@@ -17757,7 +17761,11 @@ bool Expr::isIntegerConstantExpr(const ASTContext &Ctx,
 
   ExprTimeTraceScope TimeScope(this, Ctx, "isIntegerConstantExpr");
 
-  if (Ctx.getLangOpts().CPlusPlus11)
+  if (Ctx.getLangOpts().CPlusPlus11
+#if ENABLE_BSC
+      || Ctx.getLangOpts().BSC
+#endif
+      )
     return EvaluateCPlusPlus11IntegralConstantExpr(Ctx, this, nullptr, Loc);
 
   ICEDiag D = CheckICE(this, Ctx);
@@ -17816,11 +17824,11 @@ bool Expr::isCXX11ConstantExpr(const ASTContext &Ctx, APValue *Result,
   // We support this checking in C++98 mode in order to diagnose compatibility
   // issues.
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   assert(Ctx.getLangOpts().CPlusPlus || Ctx.getLangOpts().BSC);
-  #else
+#else
   assert(Ctx.getLangOpts().CPlusPlus);
-  #endif
+#endif
 
   // Build evaluation settings.
   Expr::EvalStatus Status;

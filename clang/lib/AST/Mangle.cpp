@@ -12,6 +12,10 @@
 #include "clang/AST/Mangle.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Attr.h"
+#if ENABLE_BSC
+#include "clang/AST/BSC/DeclBSC.h"
+#include "clang/AST/BSC/MangleBSC.h"
+#endif
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclObjC.h"
@@ -121,11 +125,11 @@ static CCMangling getCallingConvMangling(const ASTContext &Context,
 bool MangleContext::shouldMangleDeclName(const NamedDecl *D) {
   const ASTContext &ASTContext = getASTContext();
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   const auto *MD = dyn_cast<BSCMethodDecl>(D);
   if (MD && (!MD->getExtendedType().isNull() || MD->isDestructor()))
     return true;
-  #endif
+#endif
 
   CCMangling CC = getCallingConvMangling(ASTContext, D);
   if (CC != CCM_Other)
@@ -142,7 +146,7 @@ bool MangleContext::shouldMangleDeclName(const NamedDecl *D) {
       isUniqueInternalLinkageDecl(D))
     return true;
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   // In BSC, generic function always does mangling.
   if (getASTContext().getLangOpts().BSC) {
     if (auto FD = dyn_cast<FunctionDecl>(D)) {
@@ -152,7 +156,7 @@ bool MangleContext::shouldMangleDeclName(const NamedDecl *D) {
       }
     }
   }
-  #endif
+#endif
 
   // In C, functions with no attributes never need to be mangled. Fastpath them.
   if (!getASTContext().getLangOpts().CPlusPlus && !D->hasAttrs())

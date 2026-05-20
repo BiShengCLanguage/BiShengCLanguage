@@ -2707,6 +2707,10 @@ InputKind ASTUnit::getInputKind() const {
     Lang = Language::OpenCL;
   else if (LangOpts.CUDA)
     Lang = Language::CUDA;
+#if ENABLE_BSC
+  else if (LangOpts.BSC)
+    Lang = Language::BSC;
+#endif
   else if (LangOpts.CPlusPlus)
     Lang = LangOpts.ObjC ? Language::ObjCXX : Language::CXX;
   else

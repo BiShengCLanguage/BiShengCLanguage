@@ -433,6 +433,9 @@ phases::ID Driver::getFinalPhase(const DerivedArgList &DAL,
              (PhaseArg = DAL.getLastArg(options::OPT_verify_pch)) ||
              (PhaseArg = DAL.getLastArg(options::OPT_rewrite_objc)) ||
              (PhaseArg = DAL.getLastArg(options::OPT_rewrite_legacy_objc)) ||
+#if ENABLE_BSC
+             (PhaseArg = DAL.getLastArg(options::OPT_rewrite_bsc)) ||
+#endif
              (PhaseArg = DAL.getLastArg(options::OPT__analyze)) ||
              (PhaseArg = DAL.getLastArg(options::OPT_emit_cir)) ||
              (PhaseArg = DAL.getLastArg(options::OPT_emit_ast))) {
@@ -5152,6 +5155,15 @@ Action *Driver::ConstructPhaseAction(
     if (Args.hasArg(options::OPT_extract_api))
       return C.MakeAction<ExtractAPIJobAction>(Input, types::TY_API_INFO);
 
+#if ENABLE_BSC
+    // While rewriting hbs files, we have to treat them as cbs files to do
+    // compilation.
+    if (Args.hasArg(options::OPT_rewrite_bsc)) {
+      return C.MakeAction<CompileJobAction>(Input,
+                                            types::TY_RewrittenBSCHeader);
+    }
+#endif
+
     // With 'fexperimental-modules-reduced-bmi', we don't want to run the
     // precompile phase unless the user specified '--precompile'. In the case
     // the '--precompile' flag is enabled, we will try to emit the reduced BMI
@@ -5189,6 +5201,11 @@ Action *Driver::ConstructPhaseAction(
     if (Args.hasArg(options::OPT_rewrite_legacy_objc))
       return C.MakeAction<CompileJobAction>(Input,
                                             types::TY_RewrittenLegacyObjC);
+#if ENABLE_BSC
+    if (Args.hasArg(options::OPT_rewrite_bsc)) {
+      return C.MakeAction<CompileJobAction>(Input, types::TY_RewrittenBSC);
+    }
+#endif
     if (Args.hasArg(options::OPT__analyze))
       return C.MakeAction<AnalyzeJobAction>(Input, types::TY_Plist);
     if (Args.hasArg(options::OPT_emit_ast))

@@ -7281,6 +7281,16 @@ void TypeLocReader::VisitTypeOfTypeLoc(TypeOfTypeLoc TL) {
   TL.setUnmodifiedTInfo(GetTypeSourceInfo());
 }
 
+#if ENABLE_BSC
+void TypeLocReader::VisitConditionalTypeLoc(ConditionalTypeLoc TL) {
+  TL.setConditionalLoc(readSourceLocation());
+  TL.setRParenLoc(readSourceLocation());
+  TL.setConditionalTInfo1(GetTypeSourceInfo());
+  TL.setConditionalTInfo2(GetTypeSourceInfo());
+  TL.setUnderlyingTInfo(GetTypeSourceInfo());
+}
+#endif
+
 void TypeLocReader::VisitDecltypeTypeLoc(DecltypeTypeLoc TL) {
   TL.setDecltypeLoc(readSourceLocation());
   TL.setRParenLoc(readSourceLocation());
@@ -7539,11 +7549,11 @@ QualType ASTReader::GetType(TypeID ID) {
     case PREDEF_TYPE_VOID_ID:
       T = Context.VoidTy;
       break;
-    #if ENABLE_BSC
+#if ENABLE_BSC
     case PREDEF_TYPE_THIS_ID:
       T = Context.ThisTy;
       break;
-    #endif
+#endif
     case PREDEF_TYPE_BOOL_ID:
       T = Context.BoolTy;
       break;

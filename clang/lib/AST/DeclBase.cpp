@@ -875,9 +875,9 @@ bool Decl::isWeakImported() const {
 unsigned Decl::getIdentifierNamespaceForKind(Kind DeclKind) {
   switch (DeclKind) {
     case Function:
-    #if ENABLE_BSC
+#if ENABLE_BSC
     case BSCMethod:
-    #endif
+#endif
     case CXXDeductionGuide:
     case CXXMethod:
     case CXXConstructor:
@@ -886,9 +886,9 @@ unsigned Decl::getIdentifierNamespaceForKind(Kind DeclKind) {
     case CXXConversion:
     case EnumConstant:
     case Var:
-    #if ENABLE_BSC
+#if ENABLE_BSC
     case ImplTrait:
-    #endif
+#endif
     case ImplicitParam:
     case ParmVar:
     case ObjCMethod:
@@ -944,9 +944,9 @@ unsigned Decl::getIdentifierNamespaceForKind(Kind DeclKind) {
     case Record:
     case CXXRecord:
     case Enum:
-    #if ENABLE_BSC
+#if ENABLE_BSC
     case Trait:
-    #endif
+#endif
       return IDNS_Tag | IDNS_Type;
 
     case Namespace:
@@ -959,9 +959,9 @@ unsigned Decl::getIdentifierNamespaceForKind(Kind DeclKind) {
     case ClassTemplate:
     case TemplateTemplateParm:
     case TypeAliasTemplate:
-    #if ENABLE_BSC
+#if ENABLE_BSC
     case TraitTemplate:
-    #endif
+#endif
       return IDNS_Ordinary | IDNS_Tag | IDNS_Type;
 
     case UnresolvedUsingIfExists:
@@ -997,6 +997,9 @@ unsigned Decl::getIdentifierNamespaceForKind(Kind DeclKind) {
 
     case UsingDirective:
     case BuiltinTemplate:
+#if ENABLE_BSC
+    case TraitTemplateSpecialization:
+#endif
     case ClassTemplateSpecialization:
     case ClassTemplatePartialSpecialization:
     case VarTemplateSpecialization:
@@ -1129,7 +1132,11 @@ bool Decl::AccessDeclContextCheck() const {
       isa<ParmVarDecl>(this) ||
       // FIXME: a ClassTemplateSpecialization or CXXRecordDecl can have
       // AS_none as access specifier.
-      isa<CXXRecordDecl>(this) || isa<LifetimeExtendedTemporaryDecl>(this))
+      isa<CXXRecordDecl>(this) || isa<LifetimeExtendedTemporaryDecl>(this)
+#if ENABLE_BSC
+      || isa<RecordDecl>(getDeclContext())
+#endif
+      )
     return true;
 
   assert(Access != AS_none &&
@@ -1391,12 +1398,12 @@ bool DeclContext::isDependentContext() const {
     if (Record->isNeverDependentLambda())
       return false;
   }
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (const auto *Record = dyn_cast<RecordDecl>(this)) {
     if (Record->getDescribedClassTemplate())
       return true;
   }
-  #endif
+#endif
 
   if (const auto *Function = dyn_cast<FunctionDecl>(this)) {
     if (Function->getDescribedFunctionTemplate())
@@ -1548,12 +1555,12 @@ DeclContext *DeclContext::getPrimaryContext() {
         if (PossiblePartialDef->isBeingDefined())
           return PossiblePartialDef;
       } else {
-        #if ENABLE_BSC
+#if ENABLE_BSC
         assert(isa<InjectedClassNameType>(Tag->getTypeForDecl()) ||
                isa<InjectedTraitNameType>(Tag->getTypeForDecl()));
-        #else
+#else
         assert(isa<InjectedClassNameType>(Tag->getTypeForDecl()));
-        #endif
+#endif
       }
 
       return Tag;
@@ -1825,16 +1832,16 @@ void DeclContext::addHiddenDecl(Decl *D) {
   // supports template-structure,
   //      BSC template-structure reuses CXX.. logic, each RecordDecl need to be
   //      checked.
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (D->getASTContext()
           .getLangOpts()
           .CPlusPlus) { // LangOpts().CPlusPlus does not work at here
-  #endif
+#endif
     if (auto *Record = dyn_cast<CXXRecordDecl>(this))
       Record->addedMember(D);
-  #if ENABLE_BSC
+#if ENABLE_BSC
   }
-  #endif
+#endif
 
   // If this is a newly-created (not de-serialized) import declaration, wire
   // it in to the list of local import declarations.
@@ -2168,7 +2175,7 @@ void DeclContext::makeDeclVisibleInContextWithFlags(NamedDecl *D, bool Internal,
     // this decl.
     buildLookup();
     makeDeclVisibleInContextImpl(D, Internal);
-    #if ENABLE_BSC
+#if ENABLE_BSC
     // There may be instances before extending member functions for
     // structs in BSC. Therefore, we need to add member functions
     // to the already instantiated map when defining them.
@@ -2182,7 +2189,7 @@ void DeclContext::makeDeclVisibleInContextWithFlags(NamedDecl *D, bool Internal,
         }
       }
     }
-    #endif
+#endif
   } else {
     setHasLazyLocalLexicalLookups(true);
   }

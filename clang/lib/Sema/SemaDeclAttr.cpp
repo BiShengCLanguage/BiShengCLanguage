@@ -6845,6 +6845,24 @@ EnforceTCBLeafAttr *Sema::mergeEnforceTCBLeafAttr(
       *this, D, AL);
 }
 
+#if ENABLE_BSC
+static void handleOperatorAttr(Sema &S, Decl *D, const ParsedAttr &Attrs) {
+  D->addAttr(::new (S.Context) OperatorAttr(
+      S.Context, Attrs, Attrs.getOperatorTypeBuffer().Kind));
+}
+
+static void handleEnsureInitAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
+  auto *PVD = dyn_cast<ParmVarDecl>(D);
+  if (!PVD || !PVD->getType()->isPointerType() ||
+      PVD->getOriginalType()->isArrayType()) {
+    S.Diag(AL.getLoc(), diag::warn_attribute_wrong_decl_type_str)
+        << AL << "pointer parameters";
+    return;
+  }
+  D->addAttr(::new (S.Context) EnsureInitAttr(S.Context, AL));
+}
+#endif
+
 static void handleVTablePointerAuthentication(Sema &S, Decl *D,
                                               const ParsedAttr &AL) {
   CXXRecordDecl *Decl = cast<CXXRecordDecl>(D);
@@ -7874,6 +7892,16 @@ ProcessDeclAttribute(Sema &S, Scope *scope, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_UsingIfExists:
     handleSimpleAttribute<UsingIfExistsAttr>(S, D, AL);
     break;
+
+#if ENABLE_BSC
+  case ParsedAttr::AT_Operator:
+    handleOperatorAttr(S, D, AL);
+    break;
+
+  case ParsedAttr::AT_EnsureInit:
+    handleEnsureInitAttr(S, D, AL);
+    break;
+#endif
 
   case ParsedAttr::AT_TypeNullable:
     handleNullableTypeAttr(S, D, AL);

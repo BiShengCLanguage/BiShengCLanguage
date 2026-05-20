@@ -52,6 +52,9 @@ template <> struct ScalarEnumerationTraits<clang::TagTypeKind> {
     IO.enumCase(Value, "Union", clang::TagTypeKind::Union);
     IO.enumCase(Value, "Class", clang::TagTypeKind::Class);
     IO.enumCase(Value, "Enum", clang::TagTypeKind::Enum);
+#if ENABLE_BSC
+    IO.enumCase(Value, "Trait", clang::TagTypeKind::Trait);
+#endif
   }
 };
 

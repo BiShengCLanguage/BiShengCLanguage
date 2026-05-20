@@ -114,6 +114,13 @@ LangStandard::Kind clang::getDefaultLanguageStandard(clang::Language Lang,
     return LangStandard::lang_gnucxx17;
   case Language::HLSL:
     return LangStandard::lang_hlsl202x;
+#if ENABLE_BSC
+  case Language::BSC:
+    if (CLANG_DEFAULT_STD_C != LangStandard::lang_unspecified)
+      return CLANG_DEFAULT_STD_C;
+
+    return LangStandard::lang_gnu11;
+#endif
   }
   llvm_unreachable("unhandled Language kind!");
 }

@@ -26,6 +26,7 @@ class LitConfig(object):
         path,
         quiet,
         useValgrind,
+        useBSC,
         valgrindLeakCheck,
         valgrindArgs,
         noExecute,

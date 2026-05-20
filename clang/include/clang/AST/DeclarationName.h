@@ -683,6 +683,12 @@ public:
 
   /// Get the name of the literal operator function with II as the identifier.
   DeclarationName getCXXLiteralOperatorName(const IdentifierInfo *II);
+#if ENABLE_BSC
+  DeclarationName getBSCOperatorName(IdentifierInfo *II,
+                                     OverloadedOperatorKind Op);
+  std::vector<IdentifierInfo *>
+  getBSCOperatorIdentifierInfoTable(OverloadedOperatorKind Op);
+#endif
 };
 
 /// DeclarationNameLoc - Additional source/type location info

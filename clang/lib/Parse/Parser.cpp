@@ -742,7 +742,17 @@ bool Parser::ParseTopLevelDecl(DeclGroupPtrTy &Result,
 
     // Late template parsing can begin.
     Actions.SetLateTemplateParser(LateTemplateParserCallback, nullptr, this);
-    Actions.ActOnEndOfTranslationUnit();
+#if ENABLE_BSC
+    if (!PP.isIncrementalProcessingEnabled()) {
+      Actions.ActOnEndOfTranslationUnit();
+      for (RecordDecl *ins : Actions.Context.InstantiationVec) {
+        Actions.DesugarDestructor(ins);
+      }
+    }
+#else
+    if (!PP.isIncrementalProcessingEnabled())
+      Actions.ActOnEndOfTranslationUnit();
+#endif
     //else don't tell Sema that we ended parsing: more input might come.
     return true;
 
@@ -1975,7 +1985,12 @@ bool Parser::TryKeywordIdentFallback(bool DisableKeyword) {
 }
 
 bool Parser::TryAnnotateTypeOrScopeToken(
-    ImplicitTypenameContext AllowImplicitTypename) {
+    ImplicitTypenameContext AllowImplicitTypename
+#if ENABLE_BSC
+    ,
+    QualType ExtendedTy
+#endif
+) {
   assert((Tok.is(tok::identifier) || Tok.is(tok::coloncolon) ||
           Tok.is(tok::kw_typename) || Tok.is(tok::annot_cxxscope) ||
           Tok.is(tok::kw_decltype) || Tok.is(tok::annot_template_id) ||
@@ -2090,6 +2105,26 @@ bool Parser::TryAnnotateTypeOrScopeToken(
   bool WasScopeAnnotation = Tok.is(tok::annot_cxxscope);
 
   CXXScopeSpec SS;
+
+#if ENABLE_BSC
+  if (getLangOpts().BSC) {
+    // For code like:
+    // @Code
+    //    ; ::
+    //    { :: }
+    if (Tok.is(tok::coloncolon))
+      return true;
+    // For code like:
+    // @Code
+    //    foo<int, int>(1,2);
+    if (Tok.is(tok::identifier) && PP.LookAhead(0).is(tok::less))
+      if (ParseOptionalCXXScopeSpecifier(SS, /*ObjectType=*/nullptr,
+                                         /*ObjectHasErrors=*/false,
+                                         /*EnteringContext*/ false))
+        return true;
+  }
+#endif
+
   if (getLangOpts().CPlusPlus)
     if (ParseOptionalCXXScopeSpecifier(SS, /*ObjectType=*/nullptr,
                                        /*ObjectHasErrors=*/false,
@@ -2097,12 +2132,22 @@ bool Parser::TryAnnotateTypeOrScopeToken(
       return true;
 
   return TryAnnotateTypeOrScopeTokenAfterScopeSpec(SS, !WasScopeAnnotation,
-                                                   AllowImplicitTypename);
+                                                   AllowImplicitTypename
+#if ENABLE_BSC
+                                                   ,
+                                                   ExtendedTy
+#endif
+  );
 }
 
 bool Parser::TryAnnotateTypeOrScopeTokenAfterScopeSpec(
     CXXScopeSpec &SS, bool IsNewScope,
-    ImplicitTypenameContext AllowImplicitTypename) {
+    ImplicitTypenameContext AllowImplicitTypename
+#if ENABLE_BSC
+    ,
+    QualType ExtendedTy
+#endif
+) {
   if (Tok.is(tok::identifier)) {
     // Determine whether the identifier is a type name.
     if (ParsedType Ty = Actions.getTypeName(
@@ -2110,7 +2155,13 @@ bool Parser::TryAnnotateTypeOrScopeTokenAfterScopeSpec(
             false, NextToken().is(tok::period), nullptr,
             /*IsCtorOrDtorName=*/false,
             /*NonTrivialTypeSourceInfo=*/true,
-            /*IsClassTemplateDeductionContext=*/true, AllowImplicitTypename)) {
+            /*IsClassTemplateDeductionContext=*/true, AllowImplicitTypename
+#if ENABLE_BSC
+            ,
+            /*CorrectedII*/ nullptr,
+            /*ExtendedTy*/ ExtendedTy
+#endif
+            )) {
       SourceLocation BeginLoc = Tok.getLocation();
       if (SS.isNotEmpty()) // it was a C++ qualified type name.
         BeginLoc = SS.getBeginLoc();
@@ -2217,8 +2268,14 @@ bool Parser::TryAnnotateTypeOrScopeTokenAfterScopeSpec(
 }
 
 bool Parser::TryAnnotateCXXScopeToken(bool EnteringContext) {
+#if ENABLE_BSC
+  assert((getLangOpts().CPlusPlus || getLangOpts().BSC) &&
+         "Call sites of this function should be guarded by checking for C++ "
+         "and BSC");
+#else
   assert(getLangOpts().CPlusPlus &&
          "Call sites of this function should be guarded by checking for C++");
+#endif
   assert(MightBeCXXScopeToken() && "Cannot be a type or scope token!");
 
   CXXScopeSpec SS;

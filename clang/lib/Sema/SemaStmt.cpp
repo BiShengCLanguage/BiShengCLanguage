@@ -53,10 +53,10 @@ StmtResult Sema::ActOnExprStmt(ExprResult FE, bool DiscardedValue) {
   if (FE.isInvalid())
     return StmtError();
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (CheckTemporaryVarMemoryLeak(FE.get()))
     return StmtError();
-  #endif
+#endif
 
   // C99 6.8.3p2: The expression in an expression statement is evaluated as a
   // void expression for its side effects.  Conversion to void allows any
@@ -1811,6 +1811,29 @@ Sema::DiagnoseAssignmentEnum(QualType DstType, QualType SrcType,
         << DstType.getUnqualifiedType();
   }
 }
+
+#if ENABLE_BSC
+void Sema::DiagnoseAssignmentOwnedStruct(QualType DstType, Expr *SrcExpr) {
+  if (!getLangOpts().BSC)
+    return;
+  if (getCurScope()->isFunctionScope() && getCurFunctionDecl() &&
+      getCurFunctionDecl()->getParent()) {
+    if (isa<BSCMethodDecl>(getCurFunctionDecl()) &&
+        isa<RecordDecl>(getCurFunctionDecl()->getParent())) {
+      auto *MD = cast<BSCMethodDecl>(getCurFunctionDecl());
+      auto RD = cast<RecordDecl>(getCurFunctionDecl()->getParent());
+      QualType ClassType = Context.getTypeDeclType(RD);
+      if (MD->isDestructor() &&
+          ("_Owned " + ClassType.getAsString()) == DstType.getAsString()) {
+        if (auto DRF = dyn_cast<DeclRefExpr>(SrcExpr)) {
+          if (isa<ParmVarDecl>(DRF->getDecl()))
+            Diag(SrcExpr->getExprLoc(), diag::err_assignment_in_destructor);
+        }
+      }
+    }
+  }
+}
+#endif
 
 StmtResult Sema::ActOnWhileStmt(SourceLocation WhileLoc,
                                 SourceLocation LParenLoc, ConditionResult Cond,
@@ -3884,6 +3907,14 @@ Sema::ActOnReturnStmt(SourceLocation ReturnLoc, Expr *RetValExp,
 
   StmtResult R =
       BuildReturnStmt(ReturnLoc, RetVal.get(), /*AllowRecovery=*/true);
+#if ENABLE_BSC
+  if (getLangOpts().BSC) {
+    if (auto RT = dyn_cast_or_null<ReturnStmt>(R.get())) {
+      CheckMoveVarMemoryLeak(RT->getRetValue(), ReturnLoc);
+      CheckReturnStmtMemoryLeak(RT->getRetValue());
+    }
+  }
+#endif
   if (R.isInvalid() || ExprEvalContexts.back().isDiscardedStatementContext())
     return R;
 
@@ -3937,6 +3968,17 @@ StmtResult Sema::BuildReturnStmt(SourceLocation ReturnLoc, Expr *RetValExp,
 
   if (const FunctionDecl *FD = getCurFunctionDecl()) {
     FnRetType = FD->getReturnType();
+#if ENABLE_BSC
+    if (getLangOpts().BSC && RetValExp && TryDesugarTrait(FnRetType) &&
+        !TryDesugarTrait(RetValExp->getType())) {
+      Expr *TraitDesugaredExpr = ConvertParmTraitToStructTrait(
+          RetValExp, FnRetType, RetValExp->getBeginLoc());
+      if (TraitDesugaredExpr)
+        RetValExp = TraitDesugaredExpr;
+      else
+        return StmtError();
+    }
+#endif
     if (FD->hasAttrs())
       Attrs = &FD->getAttrs();
     if (FD->isNoReturn() && !getCurFunction()->isCoroutine())

@@ -264,6 +264,23 @@ void StmtPrinter::VisitNullStmt(NullStmt *Node) {
 }
 
 void StmtPrinter::VisitDeclStmt(DeclStmt *Node) {
+#if ENABLE_BSC
+  if (Policy.RewriteBSC) {
+    if (Node->isSingleDecl()) {
+      if (auto *VD = dyn_cast<VarDecl>(Node->getSingleDecl())) {
+        if (VD->getType()->hasTraitType())
+          return;
+      }
+    } else {
+      for (auto N : Node->getDeclGroup()) {
+        if (auto *VD = dyn_cast<VarDecl>(N)) {
+          if (VD->getType()->hasTraitType())
+            return;
+        }
+      }
+    }
+  }
+#endif
   Indent();
   PrintRawDeclStmt(Node);
   // Certain pragma declarations shouldn't have a semi-colon after them.
@@ -300,6 +317,15 @@ void StmtPrinter::VisitLabelStmt(LabelStmt *Node) {
   Indent(-1) << Node->getName() << ":" << NL;
   PrintStmt(Node->getSubStmt(), 0);
 }
+
+#if ENABLE_BSC
+void StmtPrinter::VisitSafeStmt(SafeStmt *Node) {
+  PrintStmt(Node->getSubStmt(), 0);
+}
+void StmtPrinter::VisitSafeExpr(SafeExpr *Node) {
+  PrintExpr(Node->getSubExpr());
+}
+#endif
 
 void StmtPrinter::VisitAttributedStmt(AttributedStmt *Node) {
   ArrayRef<const Attr *> Attrs = Node->getAttrs();
@@ -1305,6 +1331,69 @@ void StmtPrinter::VisitConstantExpr(ConstantExpr *Node) {
 }
 
 void StmtPrinter::VisitDeclRefExpr(DeclRefExpr *Node) {
+#if ENABLE_BSC
+  if (Policy.RewriteBSC) {
+    if (VarDecl *VD = dyn_cast<VarDecl>(Node->getDecl())) {
+      APValue *Res = VD->getEvaluatedValue();
+      if (VD->isConstexpr() && Res && Res->isInt()) {
+        OS << Res->getInt();
+        return;
+      }
+    }
+    if (auto *BD = dyn_cast<BSCMethodDecl>(Node->getFoundDecl())) {
+      if (BD->isDestructor()) {
+        auto *RD = dyn_cast<RecordDecl>(Node->getFoundDecl()->getDeclContext());
+        std::string ExtendedTypeStr = MangleBSCContext::getBSCTypeName(
+            RD->getTypeForDecl()->getCanonicalTypeInternal(), Policy);
+        OS << ExtendedTypeStr << "_D";
+        return;
+      }
+    }
+    if (Node->getFoundDecl()->isTemplateDecl()) {
+      if (auto *BD = dyn_cast<BSCMethodDecl>(Node->getDecl())) {
+        std::string FunctionNameStr;
+        std::string ExtendedTypeStr =
+            MangleBSCContext::getBSCTypeName(BD->getExtendedType(), Policy);
+        FunctionNameStr = ExtendedTypeStr + "_" + Node->getNameInfo().getAsString();
+        if (const TemplateArgumentList *TArgs = BD->getTemplateSpecializationArgs()) {
+          std::string TemplateArgsName =
+              MangleBSCContext::getBSCTemplateArgsName(TArgs->asArray(), Policy);
+          FunctionNameStr += TemplateArgsName;
+        }
+        OS << FunctionNameStr;
+        return;
+      }
+    }
+    if (Node->getFoundDecl()->isTemplateDecl()) {
+      auto *FD = dyn_cast<FunctionDecl>(Node->getDecl());
+      std::string FunctionNameStr =
+          MangleBSCContext::getBSCFunctionMangleName(FD, Policy);
+      OS << FunctionNameStr;
+      return;
+    }
+    if (auto *FD = dyn_cast<FunctionDecl>(Node->getFoundDecl())) {
+      if (FD->isOverloadedOperator()) {
+        std::string FunctionNameStr =
+            MangleBSCContext::getBSCFunctionMangleName(FD, Policy);
+        OS << FunctionNameStr;
+        return;
+      }
+    }
+    if (auto *BD = dyn_cast<BSCMethodDecl>(Node->getFoundDecl())) {
+      std::string ExtendedTypeStr =
+          MangleBSCContext::getBSCTypeName(BD->getExtendedType(), Policy);
+      OS << ExtendedTypeStr << "_" << Node->getNameInfo().getAsString();
+      return;
+    }
+    if (auto *VD = dyn_cast<VarDecl>(Node->getFoundDecl())) {
+      if (auto *RD = dyn_cast<RecordDecl>(VD->getDeclContext())) {
+        std::string Prefix = MangleBSCContext::getBSCTypeName(RD->getTypeForDecl()->getCanonicalTypeInternal(), Policy);
+        OS << Prefix << "_" << Node->getNameInfo().getAsString();
+        return;
+      }
+    }
+  }
+#endif
   ValueDecl *VD = Node->getDecl();
   if (const auto *OCED = dyn_cast<OMPCapturedExprDecl>(VD)) {
     OCED->getInit()->IgnoreImpCasts()->printPretty(OS, nullptr, Policy);
@@ -2189,7 +2278,55 @@ void StmtPrinter::VisitAtomicExpr(AtomicExpr *Node) {
     break;
 #include "clang/Basic/Builtins.inc"
   }
-  OS << Name;
+#if ENABLE_BSC
+  if (Policy.RewriteBSC) {
+    std::string NameStr = getAtomicFunctionName(Node, Name);
+    OS << NameStr << "(";
+    if (isAtomicFlagExpr(Node->getPtr())) {
+      auto *UO = dyn_cast<UnaryOperator>(Node->getPtr());
+      auto *ME = dyn_cast<MemberExpr>(UO->getSubExpr());
+      auto *PE = dyn_cast<ParenExpr>(ME->getBase());
+      auto *UO2 = dyn_cast<UnaryOperator>(PE->getSubExpr());
+      PrintExpr(UO2);
+      if (isExplicitExpr(Node->getOrder())) {
+        OS << ", ";
+        PrintExpr(Node->getOrder());
+      }
+      OS << ")";
+      return;
+    } else {
+      PrintExpr(Node->getPtr());
+    }
+    if (Node->getOp() != AtomicExpr::AO__c11_atomic_load &&
+        Node->getOp() != AtomicExpr::AO__atomic_load_n &&
+        Node->getOp() != AtomicExpr::AO__opencl_atomic_load &&
+        Node->getOp() != AtomicExpr::AO__hip_atomic_load) {
+      OS << ", ";
+      PrintExpr(Node->getVal1());
+    }
+    if (Node->getOp() == AtomicExpr::AO__atomic_exchange || Node->isCmpXChg()) {
+      OS << ", ";
+      PrintExpr(Node->getVal2());
+    }
+    if (Node->getOp() == AtomicExpr::AO__atomic_compare_exchange ||
+        Node->getOp() == AtomicExpr::AO__atomic_compare_exchange_n) {
+      OS << ", ";
+      PrintExpr(Node->getWeak());
+    }
+    if (Node->getOp() != AtomicExpr::AO__c11_atomic_init &&
+        Node->getOp() != AtomicExpr::AO__opencl_atomic_init &&
+        isExplicitExpr(Node->getOrder())) {
+      OS << ", ";
+      PrintExpr(Node->getOrder());
+    }
+    if (Node->isCmpXChg()) {
+      OS << ", ";
+      PrintExpr(Node->getOrderFail());
+    }
+    OS << ")";
+    return;
+  }
+#endif
 
   // AtomicExpr stores its subexpressions in a permuted order.
   PrintExpr(Node->getPtr());

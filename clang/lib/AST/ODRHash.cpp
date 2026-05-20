@@ -726,6 +726,9 @@ void ODRHash::AddFunctionDecl(const FunctionDecl *Function,
 
   ID.AddInteger(Function->getStorageClass());
   AddBoolean(Function->isInlineSpecified());
+#if ENABLE_BSC
+  AddBoolean(Function->isAsyncSpecified());
+#endif
   AddBoolean(Function->isVirtualAsWritten());
   AddBoolean(Function->isPureVirtual());
   AddBoolean(Function->isDeletedAsWritten());
@@ -1204,6 +1207,9 @@ public:
 
   void VisitRecordType(const RecordType *T) { VisitTagType(T); }
   void VisitEnumType(const EnumType *T) { VisitTagType(T); }
+#if ENABLE_BSC
+  void VisitTraitType(const TraitType *T) { VisitTagType(T); }
+#endif
 
   void VisitTemplateSpecializationType(const TemplateSpecializationType *T) {
     ID.AddInteger(T->template_arguments().size());
@@ -1241,6 +1247,13 @@ public:
     ID.AddInteger(llvm::to_underlying(T->getKeyword()));
     VisitType(T);
   };
+
+#if ENABLE_BSC
+  void VisitConditionalType(const ConditionalType *T) {
+    AddQualType(T->getUnderlyingType());
+    VisitType(T);
+  }
+#endif
 
   void VisitDependentNameType(const DependentNameType *T) {
     AddNestedNameSpecifier(T->getQualifier());

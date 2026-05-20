@@ -469,9 +469,9 @@ public:
 #define DEF_TRAVERSE_TMPL_INST(TMPLDECLKIND)                                   \
   bool TraverseTemplateInstantiations(TMPLDECLKIND##TemplateDecl *D);
   DEF_TRAVERSE_TMPL_INST(Class)
-  #if ENABLE_BSC
+#if ENABLE_BSC
   DEF_TRAVERSE_TMPL_INST(Trait)
-  #endif
+#endif
   DEF_TRAVERSE_TMPL_INST(Var)
   DEF_TRAVERSE_TMPL_INST(Function)
 #undef DEF_TRAVERSE_TMPL_INST
@@ -499,10 +499,10 @@ private:
                                           unsigned Count);
   bool TraverseArrayTypeLocHelper(ArrayTypeLoc TL);
   bool TraverseRecordHelper(RecordDecl *D);
-  #if ENABLE_BSC
+#if ENABLE_BSC
   bool TraverseTraitHelper(TraitDecl *D);
   bool TraverseImplTraitHelper(ImplTraitDecl *D);
-  #endif
+#endif
   bool TraverseCXXRecordHelper(CXXRecordDecl *D);
   bool TraverseDeclaratorHelper(DeclaratorDecl *D);
   bool TraverseDeclContextHelper(DeclContext *DC);
@@ -2153,6 +2153,10 @@ bool RecursiveASTVisitor<Derived>::TraverseCXXRecordHelper(CXXRecordDecl *D) {
 
 DEF_TRAVERSE_DECL(RecordDecl, { TRY_TO(TraverseRecordHelper(D)); })
 
+#if ENABLE_BSC
+DEF_TRAVERSE_DECL(TraitDecl, { TRY_TO(TraverseTraitHelper(D)); })
+#endif
+
 DEF_TRAVERSE_DECL(CXXRecordDecl, { TRY_TO(TraverseCXXRecordHelper(D)); })
 
 template <typename Derived>
@@ -2196,6 +2200,9 @@ bool RecursiveASTVisitor<Derived>::TraverseTemplateArgumentLocsHelper(
   })
 
 DEF_TRAVERSE_TMPL_SPEC_DECL(Class, CXXRecord)
+#if ENABLE_BSC
+DEF_TRAVERSE_TMPL_SPEC_DECL(Trait, Trait)
+#endif
 DEF_TRAVERSE_TMPL_SPEC_DECL(Var, Var)
 
 #define DEF_TRAVERSE_TMPL_PART_SPEC_DECL(TMPLDECLKIND, DECLKIND)               \

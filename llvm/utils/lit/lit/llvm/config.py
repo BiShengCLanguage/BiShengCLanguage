@@ -701,9 +701,10 @@ class LLVMConfig(object):
         if self.config.clang:
             self.config.available_features.add("clang")
             builtin_include_dir = self.get_clang_builtin_include_dir(self.config.clang)
+            bsc_args = ["-x", "bsc"] if self.lit_config.useBSC else []
             tool_substitutions = [
                 ToolSubst(
-                    "%clang", command=self.config.clang, extra_args=additional_flags
+                    "%clang", command=self.config.clang, extra_args=bsc_args + additional_flags
                 ),
                 ToolSubst(
                     "%clang_analyze_cc1",
@@ -715,8 +716,9 @@ class LLVMConfig(object):
                 ToolSubst(
                     "%clang_cc1",
                     command=self.config.clang,
-                    extra_args=[
-                        "-cc1",
+                    extra_args=["-cc1"]
+                    + bsc_args
+                    + [
                         "-internal-isystem",
                         builtin_include_dir,
                         "-nostdsysteminc",

@@ -507,7 +507,7 @@ public:
   using TemplateOrSpecializationInfo =
       llvm::PointerUnion<VarTemplateDecl *, MemberSpecializationInfo *>;
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   mutable llvm::DenseMap<const Type *, DeclContext *> BSCDeclContextMap;
 
   /// A mapping from TraitDecl to type implementation maps.
@@ -522,8 +522,7 @@ public:
   mutable llvm::DenseMap<const Decl *, SmallVector<NamedDecl *>>
       BSCDesugaredMap;
   llvm::SmallVector<RecordDecl *> InstantiationVec;
-
-  #endif
+#endif
 
 private:
   friend class ASTDeclReader;
@@ -1228,9 +1227,9 @@ public:
 
   // Builtin Types.
   CanQualType VoidTy;
-  #if ENABLE_BSC
+#if ENABLE_BSC
   CanQualType ThisTy;
-  #endif
+#endif
   CanQualType BoolTy;
   CanQualType CharTy;
   CanQualType WCharTy;  // [C++ 3.9.1p5].
@@ -1848,7 +1847,12 @@ public:
   QualType
   getUnresolvedUsingType(const UnresolvedUsingTypenameDecl *Decl) const;
 
+#if ENABLE_BSC
+  QualType getInjectedClassNameType(RecordDecl *Decl, QualType TST) const;
+  QualType getInjectedTraitNameType(TraitDecl *Decl, QualType TST) const;
+#else
   QualType getInjectedClassNameType(CXXRecordDecl *Decl, QualType TST) const;
+#endif
 
   QualType getAttributedType(attr::Kind attrKind, QualType modifiedType,
                              QualType equivalentType,
@@ -1862,6 +1866,12 @@ public:
 
   QualType getBTFTagAttributedType(const BTFTypeTagAttr *BTFAttr,
                                    QualType Wrapped) const;
+
+#if ENABLE_BSC
+  QualType getTraitType(const TraitDecl *Decl) const;
+  QualType getConditionalType(llvm::Optional<bool> CondResult, Expr *CondExpr,
+                              QualType CondType1, QualType CondType2) const;
+#endif
 
   QualType getHLSLAttributedResourceType(
       QualType Wrapped, QualType Contained,

@@ -97,6 +97,20 @@ public:
       : PD(PD), Loc(Loc), Stmts(Stmts) {}
 };
 
+#if ENABLE_BSC
+class InsCompoundSafeZoneInfo {
+private:
+  SafeZoneSpecifier SafeZoneSpec;
+
+public:
+  InsCompoundSafeZoneInfo(SafeZoneSpecifier SafeZoneSpec = SZ_None)
+      : SafeZoneSpec(SafeZoneSpec) {}
+  SafeZoneSpecifier getInsCompoundSafeZoneSpecifier() const {
+    return SafeZoneSpec;
+  }
+};
+#endif
+
 enum class FirstCoroutineStmtKind { CoReturn, CoAwait, CoYield };
 
 /// Retains information about a function, method, or block that is

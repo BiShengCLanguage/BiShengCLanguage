@@ -13,6 +13,9 @@
 #include "clang/AST/ASTConsumer.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/ASTMutationListener.h"
+#if ENABLE_BSC
+#include "clang/AST/BSC/DeclBSC.h"
+#endif
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/DependentDiagnostic.h"
 #include "clang/AST/Expr.h"
@@ -1690,6 +1693,25 @@ Decl *TemplateDeclInstantiator::VisitVarDecl(VarDecl *D,
                           D->getLocation(), D->getIdentifier(), DI->getType(),
                           DI, D->getStorageClass());
 
+#if ENABLE_BSC
+  // Check invalid _Owned-qualified array types after template argument
+  // substitution.
+  if (SemaRef.getLangOpts().BSC) {
+    Var->setDefInTopLevelSwitchBlock(D->isDefInTopLevelSwitchBlock());
+
+    QualType T = Var->getType().getCanonicalType();
+    if (T.isOwnedQualified() && T->isArrayType()) {
+      // diag::err_nested_owned_borrow_type_check uses a %select{...}0 in the
+      // .td definition, so argument #0 is required to choose (ownedQualified
+      // here).
+      enum { ownedQualified };
+      StringRef Env = "template instantiation";
+      SemaRef.Diag(Var->getBeginLoc(), diag::err_nested_owned_borrow_type_check)
+          << ownedQualified << "_Owned" << Env;
+    }
+  }
+#endif
+
   // In ARC, infer 'retaining' for variables of retainable type.
   if (SemaRef.getLangOpts().ObjCAutoRefCount &&
       SemaRef.ObjC().inferObjCARCLifetime(Var))
@@ -2828,6 +2850,10 @@ Decl *TemplateDeclInstantiator::VisitFunctionDecl(
     Function->setFriendConstraintRefersToEnclosingTemplate(
         D->FriendConstraintRefersToEnclosingTemplate());
     Function->setRangeEnd(D->getSourceRange().getEnd());
+#if ENABLE_BSC
+    if (SemaRef.getLangOpts().BSC)
+      Function->setSafeZoneSpecifier(D->getSafeZoneSpecifier());
+#endif
   }
 
   if (D->isInlined())

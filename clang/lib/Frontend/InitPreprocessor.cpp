@@ -1538,6 +1538,12 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
   if (LangOpts.PointerAuthIntrinsics)
     Builder.defineMacro("__PTRAUTH__");
 
+#if ENABLE_BSC
+  if (LangOpts.BSC) {
+    Builder.defineMacro("__bishengc");
+  }
+#endif
+
   // Get other target #defines.
   TI.getTargetDefines(LangOpts, Builder);
 }

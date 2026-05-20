@@ -15,6 +15,10 @@
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/ASTLambda.h"
 #include "clang/AST/Attr.h"
+#if ENABLE_BSC
+#include "clang/AST/BSC/ExprBSC.h"
+#include "clang/AST/BSC/StmtBSC.h"
+#endif
 #include "clang/AST/ComputeDependence.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclObjC.h"
@@ -103,7 +107,13 @@ const Expr *Expr::skipRValueSubobjectAdjustments(
       }
     } else if (const auto *ME = dyn_cast<MemberExpr>(E)) {
       if (!ME->isArrow()) {
+#if ENABLE_BSC
+        assert(ME->getBase()->getType()->isRecordType()
+               || ME->getBase()->getType()->isEnumeralType()
+               || ME->getBase()->getType()->isBuiltinType());
+#else
         assert(ME->getBase()->getType()->getAsRecordDecl());
+#endif
         if (const auto *Field = dyn_cast<FieldDecl>(ME->getMemberDecl())) {
           if (!Field->isBitField() && !Field->getType()->isReferenceType()) {
             E = ME->getBase();
@@ -2801,12 +2811,12 @@ bool Expr::isUnusedResultAWarning(const Expr *&WarnE, SourceLocation &Loc,
     return false;
   }
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case AwaitExprClass: {
     return cast<AwaitExpr>(this)->getSubExpr()->isUnusedResultAWarning(
         WarnE, Loc, R1, R2, Ctx);
   }
-  #endif
+#endif
 
   // If we don't know precisely what we're looking at, let's not warn.
   case UnresolvedLookupExprClass:
@@ -3709,9 +3719,9 @@ bool Expr::HasSideEffects(const ASTContext &Ctx,
   case CoawaitExprClass:
   case DependentCoawaitExprClass:
   case CoyieldExprClass:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case AwaitExprClass:
-  #endif
+#endif
     // These always have a side-effect.
     return true;
 
@@ -3751,6 +3761,9 @@ bool Expr::HasSideEffects(const ASTContext &Ctx,
   case ShuffleVectorExprClass:
   case ConvertVectorExprClass:
   case AsTypeExprClass:
+#if ENABLE_BSC
+  case SafeExprClass:
+#endif
   case CXXParenListInitExprClass:
     // These have a side-effect if any subexpression does.
     break;

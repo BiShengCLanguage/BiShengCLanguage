@@ -38,6 +38,10 @@ std::string getTagType(TagTypeKind AS) {
     return "struct";
   case TagTypeKind::Enum:
     return "enum";
+#if ENABLE_BSC
+  case TagTypeKind::Trait:
+    return "trait";
+#endif
   }
   llvm_unreachable("Unknown TagTypeKind");
 }

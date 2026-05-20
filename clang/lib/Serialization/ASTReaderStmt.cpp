@@ -517,9 +517,6 @@ void ASTStmtReader::VisitDependentCoawaitExpr(DependentCoawaitExpr *E) {
     SubExpr = Record.readSubStmt();
 }
 
-//===----------------------------------------------------------------------===//
-// BSC Expressions
-//===----------------------------------------------------------------------===//
 #if ENABLE_BSC
 void ASTStmtReader::VisitAwaitExpr(AwaitExpr *E) {
   VisitExpr(E);
@@ -4440,6 +4437,18 @@ Stmt *ASTReader::ReadStmtFromStream(ModuleFile &F) {
     case EXPR_DEPENDENT_COAWAIT:
       S = new (Context) DependentCoawaitExpr(Empty);
       break;
+
+#if ENABLE_BSC
+    case EXPR_BSC_AWAIT:
+      S = new (Context) AwaitExpr(Empty);
+      break;
+    case STMT_SAFE:
+      S = new (Context) SafeStmt(Empty);
+      break;
+    case EXPR_SAFE:
+      S = new (Context) SafeExpr(Empty);
+      break;
+#endif
 
     case EXPR_CONCEPT_SPECIALIZATION: {
       S = new (Context) ConceptSpecializationExpr(Empty);

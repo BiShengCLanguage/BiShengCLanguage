@@ -118,6 +118,8 @@ def main(builtin_params={}):
 
     selected_tests = selected_tests[: opts.max_tests]
 
+    selected_tests = mark_bsc_excluded(lit_config.useBSC, selected_tests)
+
     mark_xfail(discovered_tests, opts)
 
     mark_excluded(discovered_tests, selected_tests)

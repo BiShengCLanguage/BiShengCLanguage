@@ -59,48 +59,54 @@ public:
   TypoCorrection(const DeclarationName &Name, NamedDecl *NameDecl,
                  NestedNameSpecifier *NNS = nullptr, unsigned CharDistance = 0,
                  unsigned QualifierDistance = 0
-                 #if ENABLE_BSC
-                 , Type *ET = nullptr
-                 #endif
+#if ENABLE_BSC
+                 ,
+                 Type *ET = nullptr
+#endif
                  )
       : CorrectionName(Name), CorrectionNameSpec(NNS),
         CharDistance(CharDistance), QualifierDistance(QualifierDistance)
-        #if ENABLE_BSC
-        , ExtendedType(ET)
-        #endif
-        {
+#if ENABLE_BSC
+        ,
+        ExtendedType(ET)
+#endif
+  {
     if (NameDecl)
       CorrectionDecls.push_back(NameDecl);
   }
 
   TypoCorrection(NamedDecl *Name, NestedNameSpecifier *NNS = nullptr,
                  unsigned CharDistance = 0
-                 #if ENABLE_BSC
-                 , Type *ET = nullptr
-                 #endif
+#if ENABLE_BSC
+                 ,
+                 Type *ET = nullptr
+#endif
                  )
       : CorrectionName(Name->getDeclName()), CorrectionNameSpec(NNS),
         CharDistance(CharDistance)
-        #if ENABLE_BSC
-        , ExtendedType(ET)
-        #endif
-        {
+#if ENABLE_BSC
+        ,
+        ExtendedType(ET)
+#endif
+  {
     if (Name)
       CorrectionDecls.push_back(Name);
   }
 
   TypoCorrection(DeclarationName Name, NestedNameSpecifier *NNS = nullptr,
                  unsigned CharDistance = 0
-                 #if ENABLE_BSC
-                 , Type *ET = nullptr
-                 #endif
+#if ENABLE_BSC
+                 ,
+                 Type *ET = nullptr
+#endif
                  )
       : CorrectionName(Name), CorrectionNameSpec(NNS),
         CharDistance(CharDistance)
-        #if ENABLE_BSC
-        , ExtendedType(ET)
-        #endif
-        {}
+#if ENABLE_BSC
+        ,
+        ExtendedType(ET)
+#endif
+  {}
 
   TypoCorrection() = default;
 
@@ -121,12 +127,12 @@ public:
     ForceSpecifierReplacement = (NNS != nullptr);
   }
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   /// Gets the QualType needed to use the typo correction for BSC
   Type *getExtendedType() const { return ExtendedType; }
 
   void setExtendedType(Type *ET) { ExtendedType = ET; }
-  #endif
+#endif
 
   void WillReplaceSpecifier(bool ForceReplacement) {
     ForceSpecifierReplacement = ForceReplacement;
@@ -299,9 +305,9 @@ private:
   SmallVector<NamedDecl *, 1> CorrectionDecls;
   unsigned CharDistance = 0;
   unsigned QualifierDistance = 0;
-  #if ENABLE_BSC
+#if ENABLE_BSC
   Type *ExtendedType = nullptr;
-  #endif
+#endif
   unsigned CallbackDistance = 0;
   SourceRange CorrectionRange;
   bool ForceSpecifierReplacement = false;
@@ -317,8 +323,16 @@ public:
   static const unsigned InvalidDistance = TypoCorrection::InvalidDistance;
 
   explicit CorrectionCandidateCallback(const IdentifierInfo *Typo = nullptr,
-                                       NestedNameSpecifier *TypoNNS = nullptr)
-      : Typo(Typo), TypoNNS(TypoNNS) {}
+                                       NestedNameSpecifier *TypoNNS = nullptr
+#if ENABLE_BSC
+                                       , const Type *ExtendedType = nullptr
+#endif
+                                       )
+      : Typo(Typo), TypoNNS(TypoNNS)
+#if ENABLE_BSC
+      , ExtendedType(ExtendedType)
+#endif
+      {}
 
   virtual ~CorrectionCandidateCallback() = default;
 
@@ -355,6 +369,9 @@ public:
 
   void setTypoName(const IdentifierInfo *II) { Typo = II; }
   void setTypoNNS(NestedNameSpecifier *NNS) { TypoNNS = NNS; }
+#if ENABLE_BSC
+  void setExtendType(const Type *ET) { ExtendedType = ET; }
+#endif
 
   // Flags for context-dependent keywords. WantFunctionLikeCasts is only
   // used/meaningful when WantCXXNamedCasts is false.
@@ -376,11 +393,18 @@ protected:
            candidate.getCorrectionAsIdentifierInfo() == Typo &&
            // FIXME: This probably does not return true when both
            // NestedNameSpecifiers have the same textual representation.
-           candidate.getCorrectionSpecifier() == TypoNNS;
+           candidate.getCorrectionSpecifier() == TypoNNS
+#if ENABLE_BSC
+           && candidate.getExtendedType() == ExtendedType
+#endif
+        ;
   }
 
   const IdentifierInfo *Typo;
   NestedNameSpecifier *TypoNNS;
+#if ENABLE_BSC
+  const Type *ExtendedType;
+#endif
 };
 
 class DefaultFilterCCC final : public CorrectionCandidateCallback {

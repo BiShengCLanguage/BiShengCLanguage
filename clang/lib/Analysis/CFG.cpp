@@ -3611,10 +3611,26 @@ CFGBlock *CFGBuilder::VisitGotoStmt(GotoStmt *G) {
   // If we already know the mapping to the label block add the successor now.
   LabelMapTy::iterator I = LabelMap.find(G->getLabel());
 
-  if (I == LabelMap.end())
-    // We will need to backpatch this block later.
-    BackpatchBlocks.push_back(JumpSource(Block, ScopePos));
-  else {
+  if (I == LabelMap.end()) {
+#if ENABLE_BSC
+    // Label appears first, then goto stmt
+    // This is not structured cfg, bishengc should report error
+    if (BuildOpts.BSCMode) {
+      badCFG = true;
+      DiagnosticsEngine &Diag = getDiagnostic();
+      unsigned ID = Diag.getCustomDiagID(
+        DiagnosticsEngine::Error,
+        "invalid code structure, jumping back to previous labels is not allowed"
+      );
+      Diag.Report(G->getBeginLoc(), ID);
+    } else {
+#endif
+      // We will need to backpatch this block later.
+      BackpatchBlocks.push_back(JumpSource(Block, ScopePos));
+#if ENABLE_BSC
+    }
+#endif
+  } else {
     JumpTarget JT = I->second;
     addSuccessor(Block, JT.block);
     addScopeChangesHandling(ScopePos, JT.scopePosition, G);

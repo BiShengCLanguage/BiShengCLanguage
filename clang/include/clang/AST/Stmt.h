@@ -1767,13 +1767,21 @@ class CompoundStmt final
 public:
   static CompoundStmt *Create(const ASTContext &C, ArrayRef<Stmt *> Stmts,
                               FPOptionsOverride FPFeatures, SourceLocation LB,
-                              SourceLocation RB);
+                              SourceLocation RB
+#if ENABLE_BSC
+                              , SafeZoneSpecifier SafeZoneSpec = SZ_None
+#endif
+                              );
 
   // Build an empty compound statement with a location.
   explicit CompoundStmt(SourceLocation Loc) : CompoundStmt(Loc, Loc) {}
 
   CompoundStmt(SourceLocation Loc, SourceLocation EndLoc)
-      : Stmt(CompoundStmtClass), LBraceLoc(Loc), RBraceLoc(EndLoc) {
+      : Stmt(CompoundStmtClass), LBraceLoc(Loc), RBraceLoc(EndLoc)
+#if ENABLE_BSC
+        , SafeZoneSpec(SZ_None)
+#endif
+  {
     CompoundStmtBits.NumStmts = 0;
     CompoundStmtBits.HasFPFeatures = 0;
   }

@@ -526,6 +526,16 @@ void TypeLocWriter::VisitTypeOfTypeLoc(TypeOfTypeLoc TL) {
   Record.AddTypeSourceInfo(TL.getUnmodifiedTInfo());
 }
 
+#if ENABLE_BSC
+void TypeLocWriter::VisitConditionalTypeLoc(ConditionalTypeLoc TL) {
+  addSourceLocation(TL.getConditionalLoc());
+  addSourceLocation(TL.getRParenLoc());
+  Record.AddTypeSourceInfo(TL.getConditionalTInfo1());
+  Record.AddTypeSourceInfo(TL.getConditionalTInfo2());
+  Record.AddTypeSourceInfo(TL.getUnderlyingTInfo());
+}
+#endif
+
 void TypeLocWriter::VisitDecltypeTypeLoc(DecltypeTypeLoc TL) {
   addSourceLocation(TL.getDecltypeLoc());
   addSourceLocation(TL.getRParenLoc());
@@ -6347,6 +6357,18 @@ void ASTWriter::WriteDeclAndTypes(ASTContext &Context) {
     // In reduced BMI, skip unreached declarations.
     if (!wasDeclEmitted(D))
       continue;
+
+#if ENABLE_BSC
+    if (getLangOpts().BSC) {
+      if (isa<ImplTraitDecl>(D) || isa<TraitDecl>(D) ||
+          isa<TraitTemplateDecl>(D) || isa<TypeAliasDecl>(D) ||
+          isa<TypeAliasTemplateDecl>(D))
+        continue;
+      if (auto *TDD = dyn_cast_or_null<TypedefDecl>(D))
+        if (TDD->getUnderlyingType().getCanonicalType().getTypePtr()->isTraitType())
+          continue;
+    }
+#endif
 
     NewGlobalKindDeclPairs.push_back(D->getKind());
     NewGlobalKindDeclPairs.push_back(GetDeclRef(D).getRawValue());

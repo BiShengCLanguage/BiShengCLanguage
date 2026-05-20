@@ -651,8 +651,15 @@ private:
   unsigned DeclVarAbbrev = 0;
   unsigned DeclFieldAbbrev = 0;
   unsigned DeclEnumAbbrev = 0;
+#if ENABLE_BSC
+  unsigned DeclTraitAbbrev = 0;
+  unsigned DeclImplTraitAbbrev = 0;
+#endif
   unsigned DeclObjCIvarAbbrev = 0;
   unsigned DeclCXXMethodAbbrev = 0;
+#if ENABLE_BSC
+  unsigned DeclBSCMethodAbbrev = 0;
+#endif
   unsigned DeclSpecializationsAbbrev = 0;
   unsigned DeclPartialSpecializationsAbbrev = 0;
 
@@ -854,6 +861,10 @@ public:
   unsigned getDeclVarAbbrev() const { return DeclVarAbbrev; }
   unsigned getDeclFieldAbbrev() const { return DeclFieldAbbrev; }
   unsigned getDeclEnumAbbrev() const { return DeclEnumAbbrev; }
+#if ENABLE_BSC
+  unsigned getDeclTraitAbbrev() const { return DeclTraitAbbrev; }
+  unsigned getDeclImplTraitAbbrev() const { return DeclImplTraitAbbrev; }
+#endif
   unsigned getDeclObjCIvarAbbrev() const { return DeclObjCIvarAbbrev; }
   unsigned getDeclCXXMethodAbbrev(FunctionDecl::TemplatedKind Kind) const {
     switch (Kind) {
@@ -872,6 +883,9 @@ public:
     }
     llvm_unreachable("Unknwon Template Kind!");
   }
+#if ENABLE_BSC
+  unsigned getDeclBSCMethodAbbrev() const { return DeclBSCMethodAbbrev; }
+#endif
   unsigned getDeclTemplateTypeParmAbbrev() const {
     return DeclTemplateTypeParmAbbrev;
   }
@@ -935,11 +949,11 @@ private:
   void AddedCXXTemplateSpecialization(
       const ClassTemplateDecl *TD,
       const ClassTemplateSpecializationDecl *D) override;
-  #if ENABLE_BSC
+#if ENABLE_BSC
   void AddedCXXTemplateSpecialization(
       const TraitTemplateDecl *TD,
       const TraitTemplateSpecializationDecl *D) override;
-  #endif
+#endif
   void AddedCXXTemplateSpecialization(
       const VarTemplateDecl *TD,
       const VarTemplateSpecializationDecl *D) override;

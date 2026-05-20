@@ -13,6 +13,7 @@
 
 #include "clang/Parse/Parser.h"
 #include "clang/Sema/ParsedTemplate.h"
+#include "clang/Sema/Lookup.h"
 using namespace clang;
 
 bool Parser::isCXXDeclarationStatement(

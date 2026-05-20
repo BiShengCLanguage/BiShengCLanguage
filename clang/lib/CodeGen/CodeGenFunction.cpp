@@ -297,6 +297,9 @@ TypeEvaluationKind CodeGenFunction::getEvaluationKind(QualType type) {
     case Type::IncompleteArray:
     case Type::VariableArray:
     case Type::Record:
+#if ENABLE_BSC
+    case Type::Trait:
+#endif
     case Type::ObjCObject:
     case Type::ObjCInterface:
     case Type::ArrayParameter:
@@ -2484,6 +2487,9 @@ void CodeGenFunction::EmitVariablyModifiedType(QualType type) {
     case Type::ConstantMatrix:
     case Type::Record:
     case Type::Enum:
+#if ENABLE_BSC
+    case Type::Trait:
+#endif
     case Type::Using:
     case Type::TemplateSpecialization:
     case Type::ObjCTypeParam:
@@ -2581,9 +2587,9 @@ void CodeGenFunction::EmitVariablyModifiedType(QualType type) {
 
     case Type::Paren:
     case Type::TypeOf:
-    #if ENABLE_BSC
+#if ENABLE_BSC
     case Type::Conditional:
-    #endif
+#endif
     case Type::UnaryTransform:
     case Type::Attributed:
     case Type::BTFTagAttributed:

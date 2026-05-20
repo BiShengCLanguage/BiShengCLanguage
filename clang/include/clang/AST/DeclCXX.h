@@ -472,7 +472,7 @@ private:
     return static_cast<LambdaDefinitionData&>(*DD);
   }
 
-  #if !ENABLE_BSC
+#if !ENABLE_BSC
   /// The template or declaration that this declaration
   /// describes or was instantiated from, respectively.
   ///
@@ -484,7 +484,7 @@ private:
   /// instantiated or specialized.
   llvm::PointerUnion<ClassTemplateDecl *, MemberSpecializationInfo *>
       TemplateOrInstantiation;
-  #endif
+#endif
 
   /// Called from setBases and addedMember to notify the class that a
   /// direct or virtual base class or a member of class type has been added.
@@ -1502,7 +1502,7 @@ public:
   /// the CXXRecordDecl X<T>::A. When a complete definition of
   /// X<int>::A is required, it will be instantiated from the
   /// declaration returned by getInstantiatedFromMemberClass().
-  #if !ENABLE_BSC
+#if !ENABLE_BSC
   CXXRecordDecl *getInstantiatedFromMemberClass() const;
 
   /// If this class is an instantiation of a member class of a
@@ -1546,7 +1546,7 @@ public:
     return const_cast<CXXRecordDecl *>(const_cast<const CXXRecordDecl *>(this)
                                            ->getTemplateInstantiationPattern());
   }
-  #endif
+#endif
 
   /// Returns the destructor decl for this class.
   CXXDestructorDecl *getDestructor() const;
@@ -1562,6 +1562,7 @@ public:
   /// a field or in base class.
   bool isHLSLIntangible() const { return data().IsHLSLIntangible; }
 
+#if !ENABLE_BSC
   /// If the class is a local class [class.local], returns
   /// the enclosing function declaration.
   const FunctionDecl *isLocalClass() const {
@@ -1575,7 +1576,7 @@ public:
     return const_cast<FunctionDecl*>(
         const_cast<const CXXRecordDecl*>(this)->isLocalClass());
   }
-  #endif
+#endif
 
   /// Determine whether this dependent class is a current instantiation,
   /// when viewed from within the given context.
@@ -2135,9 +2136,17 @@ protected:
                 QualType T, TypeSourceInfo *TInfo, StorageClass SC,
                 bool UsesFPIntrin, bool isInline,
                 ConstexprSpecKind ConstexprKind, SourceLocation EndLocation,
-                const AssociatedConstraint &TrailingRequiresClause = {})
+                const AssociatedConstraint &TrailingRequiresClause = {}
+#if ENABLE_BSC
+                , bool isAsync = false
+#endif
+                )
       : FunctionDecl(DK, C, RD, StartLoc, NameInfo, T, TInfo, SC, UsesFPIntrin,
-                     isInline, ConstexprKind, TrailingRequiresClause) {
+                     isInline, ConstexprKind, TrailingRequiresClause
+#if ENABLE_BSC
+                     , isAsync
+#endif
+                     ) {
     if (EndLocation.isValid())
       setRangeEnd(EndLocation);
   }

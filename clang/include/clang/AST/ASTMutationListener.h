@@ -36,6 +36,10 @@ namespace clang {
   class QualType;
   class RecordDecl;
   class TagDecl;
+#if ENABLE_BSC
+  class TraitTemplateDecl;
+  class TraitTemplateSpecializationDecl;
+#endif
   class TranslationUnitDecl;
   class ValueDecl;
   class VarDecl;

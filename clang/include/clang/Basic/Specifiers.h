@@ -79,6 +79,10 @@ namespace clang {
     TST_enum,
     TST_union,
     TST_struct,
+#if ENABLE_BSC
+    TST_trait,
+    TST_conditionalType,
+#endif
     TST_class,             // C++ class type
     TST_interface,         // C++ (Microsoft-specific) __interface type
     TST_typename,          // Typedef, C++ class-name or enum name, etc.
@@ -94,6 +98,9 @@ namespace clang {
     TST_auto_type,       // __auto_type extension
     TST_unknown_anytype, // __unknown_anytype extension
     TST_atomic,          // C11 _Atomic
+#if ENABLE_BSC
+    TST_This,
+#endif
     TST_typename_pack_indexing,
 #define GENERIC_IMAGE_TYPE(ImgType, Id)                                      \
     TST_##ImgType##_t, // OpenCL image types

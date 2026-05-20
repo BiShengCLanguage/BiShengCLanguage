@@ -107,6 +107,9 @@ SymbolInfo index::getSymbolInfo(const Decl *D) {
 
   if (const TagDecl *TD = dyn_cast<TagDecl>(D)) {
     switch (TD->getTagKind()) {
+#if ENABLE_BSC
+    case TagTypeKind::Trait:
+#endif
     case TagTypeKind::Struct:
       Info.Kind = SymbolKind::Struct; break;
     case TagTypeKind::Union:

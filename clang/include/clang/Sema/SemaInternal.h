@@ -320,6 +320,9 @@ private:
   SmallVector<TypoCorrection, 2> QualifiedResults;
   bool EnteringContext;
   bool SearchNamespaces;
+#if ENABLE_BSC
+  QualType ExtendedType;
+#endif
 };
 
 } // end namespace clang

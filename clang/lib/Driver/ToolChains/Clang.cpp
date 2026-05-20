@@ -352,6 +352,13 @@ static void addDashXForInput(const ArgList &Args, const InputInfo &Input,
   CmdArgs.push_back("-x");
   if (Args.hasArg(options::OPT_rewrite_objc))
     CmdArgs.push_back(types::getTypeName(types::TY_ObjCXX));
+#if ENABLE_BSC
+  else if (Args.hasArg(options::OPT_rewrite_bsc)) {
+    CmdArgs.push_back(types::getTypeName(types::TY_PP_BSC));
+    if (Args.hasArg(options::OPT_rewrite_bsc_line))
+      CmdArgs.push_back("-line");
+  }
+#endif
   else {
     // Map the driver type to the frontend type. This is mostly an identity
     // mapping, except that the distinction between module interface units
@@ -1144,6 +1151,16 @@ void Clang::AddPreprocessingOptions(Compilation &C, const JobAction &JA,
       CmdArgs.push_back(Args.MakeArgString(P));
     }
   }
+
+#if ENABLE_BSC
+  // Add bsc include arguments, if needed.
+  if (types::isBSC(Inputs[0].getType())) {
+    forAllAssociatedToolChains(C, JA, getToolChain(),
+                               [&Args, &CmdArgs](const ToolChain &TC) {
+                                 TC.AddClangBSCSystemIncludeArgs(Args, CmdArgs);
+                               });
+  }
+#endif
 
   // Add system include arguments for all targets but IAMCU.
   if (!IsIAMCU)
@@ -5254,6 +5271,11 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     } else if (JA.getType() == types::TY_RewrittenLegacyObjC) {
       CmdArgs.push_back("-rewrite-objc");
       rewriteKind = RK_Fragile;
+#if ENABLE_BSC
+    } else if (JA.getType() == types::TY_RewrittenBSC ||
+               JA.getType() == types::TY_RewrittenBSCHeader) {
+      CmdArgs.push_back("-rewrite-bsc");
+#endif
     } else if (JA.getType() == types::TY_CIR) {
       CmdArgs.push_back("-emit-cir");
     } else {

@@ -887,11 +887,11 @@ TargetCXXABI::Kind ASTContext::getCXXABIKind() const {
 }
 
 CXXABI *ASTContext::createCXXABI(const TargetInfo &T) {
-  if (!(LangOpts.CPlusPlus
-      #if ENABLE_BSC
-      || LangOpts.BSC
-      #endif
-      )) return nullptr;
+#if ENABLE_BSC
+  if (!LangOpts.CPlusPlus && !LangOpts.BSC) return nullptr;
+#else
+  if (!LangOpts.CPlusPlus) return nullptr;
+#endif
 
   switch (getCXXABIKind()) {
   case TargetCXXABI::AppleARM64:
@@ -1293,9 +1293,9 @@ void ASTContext::InitBuiltinTypes(const TargetInfo &Target,
   // C99 6.2.5p19.
   InitBuiltinType(VoidTy,              BuiltinType::Void);
   // BSC
-  #if ENABLE_BSC
+#if ENABLE_BSC
   InitBuiltinType(ThisTy, BuiltinType::This);
-  #endif
+#endif
   // C99 6.2.5p2.
   InitBuiltinType(BoolTy,              BuiltinType::Bool);
   // C99 6.2.5p3.
@@ -1377,10 +1377,10 @@ void ASTContext::InitBuiltinTypes(const TargetInfo &Target,
 
   // C++20 (proposed)
   InitBuiltinType(Char8Ty,              BuiltinType::Char8);
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (LangOpts.BSC)
     InitBuiltinType(ThisTy, BuiltinType::This);
-  #endif
+#endif
   if (LangOpts.CPlusPlus) // C++0x 3.9.1p5, extension for C++
     InitBuiltinType(Char16Ty,           BuiltinType::Char16);
   else // C99
@@ -2174,13 +2174,13 @@ TypeInfo ASTContext::getTypeInfoImpl(const Type *T) const {
   case Type::Builtin:
     switch (cast<BuiltinType>(T)->getKind()) {
     default: llvm_unreachable("Unknown builtin type!");
-    #if ENABLE_BSC
+#if ENABLE_BSC
     case BuiltinType::This:
       // BSC ThisType for Trait
       Width = 0;
       Align = 8;
       break;
-    #endif
+#endif
     case BuiltinType::Void:
       // GCC extension: alignof(void) = 8 bits.
       Width = 0;
@@ -2491,9 +2491,9 @@ TypeInfo ASTContext::getTypeInfoImpl(const Type *T) const {
     break;
   }
   case Type::Record:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Type::Trait:
-  #endif
+#endif
   case Type::Enum: {
     const auto *TT = cast<TagType>(T);
 
@@ -4324,10 +4324,10 @@ QualType ASTContext::getVariableArrayDecayedType(QualType type) const {
   case Type::ObjCObjectPointer:
   case Type::Record:
   case Type::Enum:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Type::Trait:
   case Type::Conditional:
-  #endif
+#endif
   case Type::UnresolvedUsing:
   case Type::TypeOfExpr:
   case Type::TypeOf:
@@ -4335,9 +4335,9 @@ QualType ASTContext::getVariableArrayDecayedType(QualType type) const {
   case Type::UnaryTransform:
   case Type::DependentName:
   case Type::InjectedClassName:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Type::InjectedTraitName:
-  #endif
+#endif
   case Type::TemplateSpecialization:
   case Type::DependentTemplateSpecialization:
   case Type::TemplateTypeParm:
@@ -5277,22 +5277,22 @@ static bool NeedsInjectedClassNameType(const RecordDecl *D) {
 /// getInjectedClassNameType - Return the unique reference to the
 /// injected class name type for the specified templated declaration.
 QualType ASTContext::getInjectedClassNameType(
-                                              #if ENABLE_BSC
-                                              RecordDecl *Decl,
-                                              #else
-                                              CXXRecordDecl *Decl,
-                                              #endif
-                                              QualType TST) const {
+#if ENABLE_BSC
+    RecordDecl *Decl,
+#else
+    CXXRecordDecl *Decl,
+#endif
+    QualType TST) const {
   assert(NeedsInjectedClassNameType(Decl));
   if (Decl->TypeForDecl) {
     assert(isa<InjectedClassNameType>(Decl->TypeForDecl));
   } else if (
-            #if ENABLE_BSC
-            RecordDecl *PrevDecl = Decl->getPreviousDecl()
-            #else
-            CXXRecordDecl *PrevDecl = Decl->getPreviousDecl()
-            #endif
-            ) {
+#if ENABLE_BSC
+      RecordDecl *PrevDecl = Decl->getPreviousDecl()
+#else
+      CXXRecordDecl *PrevDecl = Decl->getPreviousDecl()
+#endif
+  ) {
     assert(PrevDecl->TypeForDecl && "previous declaration has no type");
     Decl->TypeForDecl = PrevDecl->TypeForDecl;
     assert(isa<InjectedClassNameType>(Decl->TypeForDecl));
@@ -5431,17 +5431,44 @@ QualType ASTContext::getUsingType(const UsingShadowDecl *Found,
 }
 
 QualType ASTContext::getRecordType(const RecordDecl *Decl) const {
-  if (Decl->TypeForDecl) return QualType(Decl->TypeForDecl, 0);
+  if (Decl->TypeForDecl) return QualType(Decl->TypeForDecl, 0
+#if ENABLE_BSC
+                                         , Decl->isOwnedDecl()
+#endif
+  );
 
   if (const RecordDecl *PrevDecl = Decl->getPreviousDecl())
     if (PrevDecl->TypeForDecl)
-      return QualType(Decl->TypeForDecl = PrevDecl->TypeForDecl, 0);
+      return QualType(Decl->TypeForDecl = PrevDecl->TypeForDecl, 0
+#if ENABLE_BSC
+                      , Decl->isOwnedDecl()
+#endif
+      );
 
   auto *newType = new (*this, alignof(RecordType)) RecordType(Decl);
   Decl->TypeForDecl = newType;
   Types.push_back(newType);
+  return QualType(newType, 0
+#if ENABLE_BSC
+                  , Decl->isOwnedDecl()
+#endif
+  );
+}
+
+#if ENABLE_BSC
+QualType ASTContext::getTraitType(const TraitDecl *Decl) const {
+  if (Decl->TypeForDecl) return QualType(Decl->TypeForDecl, 0);
+
+  if (const TraitDecl *PrevDecl = Decl->getPreviousDecl())
+    if (PrevDecl->TypeForDecl)
+      return QualType(Decl->TypeForDecl = PrevDecl->TypeForDecl, 0);
+
+  auto *newType = new (*this, alignof(TraitType)) TraitType(Decl);
+  Decl->TypeForDecl = newType;
+  Types.push_back(newType);
   return QualType(newType, 0);
 }
+#endif
 
 QualType ASTContext::getEnumType(const EnumDecl *Decl) const {
   if (Decl->TypeForDecl) return QualType(Decl->TypeForDecl, 0);
@@ -9187,9 +9214,9 @@ static char getObjCEncodingForPrimitiveType(const ASTContext *C,
     case BuiltinType::SatUShortFract:
     case BuiltinType::SatUFract:
     case BuiltinType::SatULongFract:
-    #if ENABLE_BSC
+#if ENABLE_BSC
     case BuiltinType::This:
-    #endif
+#endif
       // FIXME: potentially need @encodes for these!
       return ' ';
 
@@ -9529,10 +9556,10 @@ void ASTContext::getObjCEncodingForTypeImpl(QualType T, std::string &S,
     return;
   }
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Type::Trait:
     return;
-  #endif
+#endif
 
   case Type::BlockPointer: {
     const auto *BT = T->castAs<BlockPointerType>();
@@ -12003,6 +12030,9 @@ QualType ASTContext::mergeTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
                               /*AllowCXX=*/false, IsConditionalOperator);
   case Type::Record:
   case Type::Enum:
+#if ENABLE_BSC
+  case Type::Trait:
+#endif
     return mergeTagDefinitions(LHS, RHS);
   case Type::Builtin:
     // Only exactly equal builtin types are compatible, which is tested above.
@@ -12879,11 +12909,11 @@ static GVALinkage basicGVALinkageForFunction(const ASTContext &Context,
       FD->hasAttr<GNUInlineAttr>()) {
     // FIXME: This doesn't match gcc's behavior for dllexport inline functions.
 
-    #if ENABLE_BSC
+#if ENABLE_BSC
     // BSC constexpr functions are implicited-inlined, and the symbol should be externally visible.
     if (Context.getLangOpts().BSC && FD->isConstexpr())
       return External;
-    #endif
+#endif
 
     // GNU or C99 inline semantics. Determine whether this symbol should be
     // externally visible.

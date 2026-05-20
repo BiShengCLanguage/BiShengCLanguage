@@ -79,7 +79,12 @@ struct PrintingPolicy {
         PrintAsCanonical(false), PrintInjectedClassNameWithArguments(true),
         UsePreferredNames(true), AlwaysIncludeTypeForTemplateArgument(false),
         CleanUglifiedParameters(false), EntireContentsOfLargeArray(true),
-        UseEnumerators(true), UseHLSLTypes(LO.HLSL) {}
+        UseEnumerators(true), UseHLSLTypes(LO.HLSL)
+#if ENABLE_BSC
+        , RewriteBSC(false), MangleWithSafeQualifier(false),
+        FunctionDeclarationOnly(false), NullptrTypeInBSC(LO.BSC)
+#endif
+        {}
 
   /// Adjust this printing policy for cases where it's known that we're
   /// printing C++ code (for instance, if AST dumping reaches a C++-only
@@ -329,6 +334,13 @@ struct PrintingPolicy {
   LLVM_PREFERRED_TYPE(bool)
   unsigned PrintInjectedClassNameWithArguments : 1;
 
+#if ENABLE_BSC
+  /// Whether to print an InjectedTraitNameType with template arguments or as
+  /// written. When a template argument is unnamed, printing it results in
+  /// invalid BSC code.
+  unsigned PrintInjectedTraitNameWithArguments : 1;
+#endif
+
   /// Whether to use C++ template preferred_name attributes when printing
   /// templates.
   LLVM_PREFERRED_TYPE(bool)
@@ -354,6 +366,21 @@ struct PrintingPolicy {
   /// enumerator name or via cast of an integer.
   LLVM_PREFERRED_TYPE(bool)
   unsigned UseEnumerators : 1;
+
+#if ENABLE_BSC
+  /// Whether rewriting BSC source code to C source code.
+  LLVM_PREFERRED_TYPE(bool)
+  unsigned RewriteBSC : 1;
+  /// Whether add safe qualifiers for BSC method name mangling
+  LLVM_PREFERRED_TYPE(bool)
+  unsigned MangleWithSafeQualifier : 1;
+  /// Whether printing function declaration only while rewriting BSC source code.
+  LLVM_PREFERRED_TYPE(bool)
+  unsigned FunctionDeclarationOnly : 1;
+  /// Whether 'nullptr_t' is in BSC.
+  LLVM_PREFERRED_TYPE(bool)
+  unsigned NullptrTypeInBSC : 1;
+#endif
 
   /// Whether or not we're printing known HLSL code and should print HLSL
   /// sugared types when possible.

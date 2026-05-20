@@ -14,6 +14,9 @@
 #include "clang/AST/ASTDumper.h"
 #include "clang/AST/ASTConcept.h"
 #include "clang/AST/ASTContext.h"
+#if ENABLE_BSC
+#include "clang/AST/BSC/StmtBSC.h"
+#endif
 #include "clang/AST/DeclLookups.h"
 #include "clang/AST/JSONNodeDumper.h"
 #include "clang/Basic/SourceManager.h"
@@ -166,17 +169,15 @@ void ASTDumper::VisitClassTemplateDecl(const ClassTemplateDecl *D) {
   dumpTemplateDecl(D, false);
 }
 
-#if ENABLE_BSC
-void ASTDumper::VisitTraitTemplateDecl(const TraitTemplateDecl *D) {
-  dumpTemplateDecl(D, false);
-}
-#endif
-
 void ASTDumper::VisitVarTemplateDecl(const VarTemplateDecl *D) {
   dumpTemplateDecl(D, false);
 }
 
 #if ENABLE_BSC
+void ASTDumper::VisitTraitTemplateDecl(const TraitTemplateDecl *D) {
+  dumpTemplateDecl(D, false);
+}
+
 void ASTDumper::VisitCompoundStmt(const CompoundStmt *Node) {
   VisitStmt(Node);
   SafeZoneSpecifier SafeZoneSpec = Node->getCompSafeZoneSpecifier();

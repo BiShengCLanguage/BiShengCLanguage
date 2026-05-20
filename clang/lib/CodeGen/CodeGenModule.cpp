@@ -2324,13 +2324,13 @@ CodeGenModule::getFunctionLinkage(GlobalDecl GD) {
 
   GVALinkage Linkage = getContext().GetGVALinkageForFunction(D);
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (const auto *MD = dyn_cast<BSCMethodDecl>(D)) {
     if (MD->getDeclContext()->isRecord() && !MD->isOutOfLine()) {
       return llvm::GlobalValue::LinkOnceODRLinkage;
     }
   }
-  #endif
+#endif
   if (const auto *Dtor = dyn_cast<CXXDestructorDecl>(D))
     return getCXXABI().getCXXDestructorLinkage(Linkage, Dtor, GD.getDtorType());
 
@@ -5702,6 +5702,11 @@ void CodeGenModule::EmitGlobalVarDefinition(const VarDecl *D,
   if (getLangOpts().OpenCL && ASTTy->isSamplerT())
     return;
 
+#if ENABLE_BSC
+  if (getLangOpts().BSC && ASTTy->hasTraitType())
+    return;
+#endif
+
   // HLSL default buffer constants will be emitted during HLSLBufferDecl codegen
   if (getLangOpts().HLSL &&
       D->getType().getAddressSpace() == LangAS::hlsl_constant)
@@ -7206,13 +7211,20 @@ void CodeGenModule::EmitTopLevelDecl(Decl *D) {
   if (D->isTemplated())
     return;
 
-  // Consteval function shouldn't be emitted.
+  // Consteval and async function shouldn't be emitted.
   if (auto *FD = dyn_cast<FunctionDecl>(D); FD && FD->isImmediateFunction())
     return;
+#if ENABLE_BSC
+  if (auto *FD = dyn_cast<FunctionDecl>(D); FD && FD->isAsyncSpecified())
+    return;
+#endif
 
   switch (D->getKind()) {
   case Decl::CXXConversion:
   case Decl::CXXMethod:
+#if ENABLE_BSC
+  case Decl::BSCMethod:
+#endif
   case Decl::Function:
     EmitGlobal(cast<FunctionDecl>(D));
     // Always provide some coverage mapping
@@ -7220,11 +7232,11 @@ void CodeGenModule::EmitTopLevelDecl(Decl *D) {
     AddDeferredUnusedCoverageMapping(D);
     break;
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Decl::ImplTrait:
     // impl-trait decls, do not result in codegen.
     break;
-  #endif
+#endif
   case Decl::CXXDeductionGuide:
     // Function-like, but does not result in code emission.
     break;
@@ -7275,9 +7287,9 @@ void CodeGenModule::EmitTopLevelDecl(Decl *D) {
     // No code generation needed.
   case Decl::UsingShadow:
   case Decl::ClassTemplate:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Decl::TraitTemplate:
-  #endif
+#endif
   case Decl::VarTemplate:
   case Decl::Concept:
   case Decl::VarTemplatePartialSpecialization:
@@ -7536,9 +7548,9 @@ void CodeGenModule::AddDeferredUnusedCoverageMapping(Decl *D) {
     return;
   switch (D->getKind()) {
   case Decl::CXXConversion:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Decl::BSCMethod:
-  #endif
+#endif
   case Decl::CXXMethod:
   case Decl::Function:
   case Decl::ObjCMethod:

@@ -158,6 +158,21 @@ Improvements to clang-tidy
 New checks
 ^^^^^^^^^^
 
+- New :doc:`bsc-access-specific-type
+  <clang-tidy/checks/bsc/access-specific-type>` check.
+
+  FIXME: add release notes.
+
+- New :doc:`bsc-add-new-field
+  <clang-tidy/checks/bsc/add-new-field>` check.
+
+  FIXME: add release notes.
+
+- New :doc:`bsc-explicit-cast
+  <clang-tidy/checks/bsc/explicit-cast>` check.
+
+  FIXME: add release notes.
+
 - New :doc:`bugprone-capturing-this-in-member-variable
   <clang-tidy/checks/bugprone/capturing-this-in-member-variable>` check.
 

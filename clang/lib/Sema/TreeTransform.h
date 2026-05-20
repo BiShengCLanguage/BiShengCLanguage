@@ -1042,7 +1042,7 @@ public:
   QualType RebuildRecordType(RecordDecl *Record) {
     return SemaRef.Context.getTypeDeclType(Record);
   }
-  #if ENABLE_BSC
+#if ENABLE_BSC
   QualType RebuildTraitType(TraitDecl *Trait) {
     return SemaRef.Context.getTypeDeclType(Trait);
   }
@@ -1050,7 +1050,7 @@ public:
   QualType RebuildConditionalType(llvm::Optional<bool> CondRes, Expr* CondE, QualType T1, QualType T2) {
     return SemaRef.Context.getConditionalType(CondRes, CondE, T1, T2);
   }
-  #endif
+#endif
   /// Build a new Enum type.
   QualType RebuildEnumType(EnumDecl *Enum) {
     return SemaRef.Context.getTypeDeclType(Enum);
@@ -4137,7 +4137,7 @@ public:
                                      Sema::AtomicArgumentOrder::AST);
   }
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   /// Build a new await operation expression.
   ///
   /// By default, performs semantic analysis to build the new expression.
@@ -4145,7 +4145,7 @@ public:
   ExprResult RebuildAwaitExpr(SourceLocation BuiltinLoc, Expr *SubExprs) {
     return getSema().BuildAwaitExpr(BuiltinLoc, SubExprs);
   }
-  #endif
+#endif
 
   ExprResult RebuildRecoveryExpr(SourceLocation BeginLoc, SourceLocation EndLoc,
                                  ArrayRef<Expr *> SubExprs, QualType Type) {
@@ -8261,6 +8261,15 @@ TreeTransform<Derived>::TransformCompoundStmt(CompoundStmt *S,
                                               bool IsStmtExpr) {
   Sema::CompoundScopeRAII CompoundScope(getSema());
   Sema::FPFeaturesStateRAII FPSave(getSema());
+#if ENABLE_BSC
+  SafeZoneSpecifier SafeZoneSpec = SZ_None;
+  if (S->getCompSafeZoneSpecifier() != SZ_None) {
+    SafeZoneSpec = S->getCompSafeZoneSpecifier();
+  } else {
+    SafeZoneSpec = getSema().getInstantiationSafeZoneSpecifier();
+  }
+  Sema::InsSafeZoneRAII InsSafeZone(getSema(), SafeZoneSpec);
+#endif
   if (S->hasStoredFPFeatures())
     getSema().resetFPOptions(
         S->getStoredFPFeatures().applyOverrides(getSema().getLangOpts()));
@@ -13599,13 +13608,13 @@ TreeTransform<Derived>::TransformCallExpr(CallExpr *E) {
   if (Callee.isInvalid())
     return ExprError();
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   // Keep flag unchanged in transformation.
   Callee.get()->IsDesugaredBSCMethodCall = E->getCallee()->IsDesugaredBSCMethodCall;
   Callee.get()->HasBSCScopeSpec = E->getCallee()->HasBSCScopeSpec;
   Callee.get()->IgnoreImplicit()->HasBSCScopeSpec =
       E->getCallee()->IgnoreImplicit()->HasBSCScopeSpec;
-  #endif
+#endif
 
   // Transform arguments.
   bool ArgChanged = false;

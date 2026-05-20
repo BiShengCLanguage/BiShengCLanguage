@@ -3247,6 +3247,10 @@ void MicrosoftCXXNameMangler::mangleTagTypeKind(TagTypeKind TTK) {
   case TagTypeKind::Enum:
     Out << "W4";
     break;
+#if ENABLE_BSC
+  case TagTypeKind::Trait:
+    break;
+#endif
   }
 }
 void MicrosoftCXXNameMangler::mangleType(const EnumType *T, Qualifiers,
@@ -3645,6 +3649,13 @@ void MicrosoftCXXNameMangler::mangleType(const InjectedClassNameType *,
   llvm_unreachable("Cannot mangle injected class name type.");
 }
 
+#if ENABLE_BSC
+void MicrosoftCXXNameMangler::mangleType(const InjectedTraitNameType *,
+                                         Qualifiers, SourceRange) {
+  llvm_unreachable("Cannot mangle injected trait name type.");
+}
+#endif
+
 void MicrosoftCXXNameMangler::mangleType(const TemplateSpecializationType *T,
                                          Qualifiers, SourceRange Range) {
   Error(Range.getBegin(), "template specialization type") << Range;
@@ -3676,6 +3687,16 @@ void MicrosoftCXXNameMangler::mangleType(const TypeOfType *T, Qualifiers,
                                          SourceRange Range) {
   Error(Range.getBegin(), "typeof(type)") << Range;
 }
+
+#if ENABLE_BSC
+void MicrosoftCXXNameMangler::mangleType(const ConditionalType *T, Qualifiers,
+                                         SourceRange Range) {
+  DiagnosticsEngine &Diags = Context.getDiags();
+  unsigned DiagID = Diags.getCustomDiagID(
+      DiagnosticsEngine::Error, "cannot mangle this conditional(type) yet");
+  Diags.Report(Range.getBegin(), DiagID) << Range;
+}
+#endif
 
 void MicrosoftCXXNameMangler::mangleType(const TypeOfExprType *T, Qualifiers,
                                          SourceRange Range) {

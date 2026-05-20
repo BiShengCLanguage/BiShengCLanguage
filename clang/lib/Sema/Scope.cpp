@@ -40,6 +40,12 @@ void Scope::setFlags(Scope *parent, unsigned flags) {
     DeclParent = parent->DeclParent;
     MSLastManglingParent = parent->MSLastManglingParent;
     MSCurManglingNumber = getMSLastManglingNumber();
+#if ENABLE_BSC
+    SafeZoneSpec = parent->SafeZoneSpec;
+    SafeZoneSrc = SZS_Inherit;
+    SafeZoneLoc = parent->SafeZoneLoc;
+    BraceLoc = SourceLocation();
+#endif
     if ((Flags & (FnScope | ClassScope | BlockScope | TemplateParamScope |
                   FunctionPrototypeScope | AtCatchScope | ObjCMethodScope)) ==
         0)
@@ -56,6 +62,12 @@ void Scope::setFlags(Scope *parent, unsigned flags) {
     DeclParent = nullptr;
     MSLastManglingNumber = 1;
     MSCurManglingNumber = 1;
+#if ENABLE_BSC
+    SafeZoneSpec = SZ_Unsafe;
+    SafeZoneSrc = SZS_Inherit;
+    SafeZoneLoc = SourceLocation();
+    BraceLoc = SourceLocation();
+#endif
   }
 
   // If this scope is a function or contains breaks/continues, remember it.

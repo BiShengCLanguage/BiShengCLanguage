@@ -93,6 +93,11 @@ public:
     Benign,
   };
 
+#if ENABLE_BSC
+  enum NullCheckZone { NC_SAFE, NC_ALL };
+  enum UninitCheckZone { UC_NONE, UC_SAFE, UC_ALL };
+  enum SpatialCheckMode { SC_STATIC, SC_USER };
+#endif
   enum GCMode { NonGC, GCOnly, HybridGC };
   enum StackProtectorMode { SSPOff, SSPOn, SSPStrong, SSPReq };
 
@@ -761,7 +766,13 @@ public:
   /// Returns true if implicit function declarations are allowed in the current
   /// language mode.
   bool implicitFunctionsAllowed() const {
+#if ENABLE_BSC
+    // Bisheng C disallow impllicit function declarations to strengthen
+    // safety and relibility.
+    return !requiresStrictPrototypes() && !OpenCL && !BSC;
+#else
     return !requiresStrictPrototypes() && !OpenCL;
+#endif
   }
 
   /// Returns true if the language supports calling the 'atexit' function.

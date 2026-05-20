@@ -1531,6 +1531,17 @@ public:
     return Filename == "<scratch space>";
   }
 
+#if ENABLE_BSC
+  /// Returns whether \p Loc is located in a hbs file.
+  bool isWrittenInHBSFile(SourceLocation Loc) const {
+    PresumedLoc Presumed = getPresumedLoc(Loc);
+    if (Presumed.isInvalid())
+      return false;
+    StringRef Filename(Presumed.getFilename());
+    return Filename.endswith(".hbs");
+  }
+#endif
+
   /// Returns whether \p Loc is located in a built-in or command line source.
   bool isInPredefinedFile(SourceLocation Loc) const {
     PresumedLoc Presumed = getPresumedLoc(Loc);

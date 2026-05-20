@@ -40,6 +40,13 @@ Parser::ParseDeclarationStartingWithTemplate(DeclaratorContext Context,
                                       DeclEnd, AccessAttrs,
                                       AccessSpecifier::AS_none);
   }
+#if ENABLE_BSC
+  // Parse BSC template declaration
+  // TODO: change if statement entrance condition, abandon isBSCTemplateDecl()
+  if (isBSCTemplateDecl()) {
+    return ParseBSCGenericDeclaration(Context, DeclEnd, AccessAttrs, AS);
+  }
+#endif
   return ParseTemplateDeclarationOrSpecialization(Context, DeclEnd, AccessAttrs,
                                                   AccessSpecifier::AS_none);
 }
@@ -172,9 +179,16 @@ Parser::DeclGroupPtrTy Parser::ParseDeclarationAfterTemplate(
   }
 
   // We are parsing a member template.
-  if (Context == DeclaratorContext::Member)
+  if (Context == DeclaratorContext::Member) {
+#if ENABLE_BSC
+    if (getLangOpts().BSC) {
+      return ParseBSCClassMemberDeclaration(AS, AccessAttrs, TemplateInfo,
+                                            &DiagsFromTParams);
+    }
+#endif
     return ParseCXXClassMemberDeclaration(AS, AccessAttrs, TemplateInfo,
                                           &DiagsFromTParams);
+  }
 
   ParsedAttributes DeclAttrs(AttrFactory);
   ParsedAttributes DeclSpecAttrs(AttrFactory);
@@ -187,7 +201,11 @@ Parser::DeclGroupPtrTy Parser::ParseDeclarationAfterTemplate(
          MaybeParseGNUAttributes(DeclSpecAttrs))
     ;
 
-  if (Tok.is(tok::kw_using))
+  if (Tok.is(tok::kw_using)
+#if ENABLE_BSC
+      || (getLangOpts().BSC && Tok.is(tok::kw_typedef))
+#endif
+  )
     return ParseUsingDirectiveOrDeclaration(Context, TemplateInfo, DeclEnd,
                                             DeclAttrs);
 
@@ -1301,7 +1319,11 @@ ParsedTemplateArgument Parser::ParseTemplateArgument() {
     Actions, Sema::ExpressionEvaluationContext::ConstantEvaluated,
     /*LambdaContextDecl=*/nullptr,
     /*ExprContext=*/Sema::ExpressionEvaluationContextRecord::EK_TemplateArgument);
-  if (isCXXTypeId(TentativeCXXTypeIdContext::AsTemplateArgument)) {
+  if (
+#if ENABLE_BSC
+    !(getLangOpts().BSC && IsBSCStaticMemberFunctionCallInTemplateArgumentList()) &&
+#endif
+    isCXXTypeId(TentativeCXXTypeIdContext::AsTemplateArgument)) {
     TypeResult TypeArg = ParseTypeName(
         /*Range=*/nullptr, DeclaratorContext::TemplateArg);
     return Actions.ActOnTemplateTypeArgument(TypeArg);

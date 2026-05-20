@@ -329,6 +329,10 @@ Sema::Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
   assert(pp.TUKind == TUKind);
   TUScope = nullptr;
 
+#if ENABLE_BSC
+  BSCDataflowAnalysisFlag = false;
+#endif
+
   LoadedExternalKnownNamespaces = false;
   for (unsigned I = 0; I != NSAPI::NumNSNumberLiteralMethods; ++I)
     ObjC().NSNumberLiteralMethods[I] = nullptr;
@@ -1240,7 +1244,11 @@ void Sema::ActOnEndOfTranslationUnit() {
 
   // Complete translation units and modules define vtables and perform implicit
   // instantiations. PCH files do not.
-  if (TUKind != TU_Prefix) {
+  if (TUKind != TU_Prefix
+#if ENABLE_BSC
+      || getLangOpts().BSC
+#endif
+      ) {
     ObjC().DiagnoseUseOfUnimplementedSelectors();
 
     ActOnEndOfTranslationUnitFragment(

@@ -207,6 +207,13 @@ public:
                                     ParentDC, SymbolRoleSet(), Relations);
   }
 
+#if ENABLE_BSC
+  bool VisitInjectedTraitNameTypeLoc(InjectedTraitNameTypeLoc TL) {
+    return IndexCtx.handleReference(TL.getDecl(), TL.getNameLoc(), Parent,
+                                    ParentDC, SymbolRoleSet(), Relations);
+  }
+#endif
+
   bool VisitDependentNameTypeLoc(DependentNameTypeLoc TL) {
     std::vector<const NamedDecl *> Symbols =
         IndexCtx.getResolver()->resolveDependentNameType(TL.getTypePtr());

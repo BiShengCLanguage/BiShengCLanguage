@@ -171,7 +171,12 @@ bool Sema::isDependentScopeSpecifier(const CXXScopeSpec &SS) {
 }
 
 CXXRecordDecl *Sema::getCurrentInstantiationOf(NestedNameSpecifier *NNS) {
+#if ENABLE_BSC
+  assert((getLangOpts().CPlusPlus || getLangOpts().BSC) &&
+         "Only callable in C++ and BSC");
+#else
   assert(getLangOpts().CPlusPlus && "Only callable in C++");
+#endif
   assert(NNS->isDependent() && "Only dependent nested-name-specifier allowed");
 
   if (!NNS->getAsType())
@@ -212,16 +217,16 @@ bool Sema::RequireCompleteDeclContext(CXXScopeSpec &SS,
     return false;
 
   SourceLocation loc = SS.getLastQualifierNameLoc();
+#if ENABLE_BSC
   if (loc.isInvalid()) {
-#if ENABLE_BSC
-    if (!LangOpts.BSC)
-#endif
-      loc = SS.getRange().getBegin();
-#if ENABLE_BSC
-    else
+    if (LangOpts.BSC)
       loc = tag->getBeginLoc(); // FIXME: not same as SS.getRange().getBegin()
-#endif
+    else
+      loc = SS.getRange().getBegin();
   }
+#else
+  if (loc.isInvalid()) loc = SS.getRange().getBegin();
+#endif
 
   // The type must be complete.
   if (RequireCompleteType(loc, type, diag::err_incomplete_nested_name_spec,
@@ -230,7 +235,7 @@ bool Sema::RequireCompleteDeclContext(CXXScopeSpec &SS,
     // For BSC, SS.getRange() is invalid
     if (!LangOpts.BSC)
 #endif
-      SS.SetInvalid(SS.getRange());
+    SS.SetInvalid(SS.getRange());
     return true;
   }
 
@@ -853,11 +858,16 @@ bool Sema::IsInvalidUnlessNestedName(Scope *S, CXXScopeSpec &SS,
                                       /*ScopeLookupResult=*/nullptr, true);
 }
 
-bool Sema::ActOnCXXNestedNameSpecifier(
-    Scope *S, CXXScopeSpec &SS, SourceLocation TemplateKWLoc,
-    TemplateTy &OpaqueTemplate, SourceLocation TemplateNameLoc,
-    SourceLocation LAngleLoc, ASTTemplateArgsPtr TemplateArgsIn,
-    SourceLocation RAngleLoc, SourceLocation CCLoc, bool EnteringContext) {
+bool Sema::ActOnCXXNestedNameSpecifier(Scope *S,
+                                       CXXScopeSpec &SS,
+                                       SourceLocation TemplateKWLoc,
+                                       TemplateTy OpaqueTemplate,
+                                       SourceLocation TemplateNameLoc,
+                                       SourceLocation LAngleLoc,
+                                       ASTTemplateArgsPtr TemplateArgsIn,
+                                       SourceLocation RAngleLoc,
+                                       SourceLocation CCLoc,
+                                       bool EnteringContext) {
   if (SS.isInvalid())
     return true;
 

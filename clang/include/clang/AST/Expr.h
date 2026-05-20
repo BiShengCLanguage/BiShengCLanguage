@@ -138,7 +138,21 @@ protected:
   friend class ASTImporter;   // Sets dependence directly.
   friend class ASTStmtReader; // Sets dependence directly.
 
+#if ENABLE_BSC
+  SourceLocation EBLoc;
+#endif
+
 public:
+#if ENABLE_BSC
+  bool HasBSCScopeSpec = false;
+  // Safety cast expression flag.
+  bool IsDesugaredCastExpr = false;
+  // Add BSC Member func desugar flag.
+  bool IsDesugaredBSCMethodCall = false;
+
+  SourceLocation getExtendedTypeBeginLoc() { return EBLoc; }
+  void setExtendedTypeBeginLoc(SourceLocation L) { EBLoc = L; }
+#endif
   QualType getType() const { return TR; }
   void setType(QualType t) {
     // In C++, the type of an expression is always adjusted so that it
@@ -5284,6 +5298,15 @@ public:
   Expr * const *getInits() const {
     return reinterpret_cast<Expr * const *>(InitExprs.data());
   }
+
+#if ENABLE_BSC
+  // When there are trait pointer types in the struct,
+  // desugaring will be performed during initialization. We can use the
+  // 'getDesugaredIndex' method to obtain the index to which has been desugared,
+  // avoiding being repeated desugared.
+  unsigned getDesugaredIndex() { return DesugaredIndex; }
+  void setDesugaredIndex(unsigned index) { DesugaredIndex = index; }
+#endif
 
   ArrayRef<Expr *> inits() { return {getInits(), getNumInits()}; }
 

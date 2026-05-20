@@ -78,6 +78,9 @@ Clang-Tidy Checks
    :doc:`android-comparison-in-temp-failure-retry <android/comparison-in-temp-failure-retry>`,
    :doc:`boost-use-ranges <boost/use-ranges>`, "Yes"
    :doc:`boost-use-to-string <boost/use-to-string>`, "Yes"
+   :doc:`bsc-access-specific-type <bsc/access-specific-type.html>`_, "Yes"
+   :doc:`bsc-add-new-field <bsc/add-new-field.html>`_, "Yes"
+   :doc:`bsc-explicit-cast <bsc/explicit-cast.html>`_,
    :doc:`bugprone-argument-comment <bugprone/argument-comment>`, "Yes"
    :doc:`bugprone-assert-side-effect <bugprone/assert-side-effect>`,
    :doc:`bugprone-assignment-in-if-condition <bugprone/assignment-in-if-condition>`,

@@ -1124,6 +1124,9 @@ public:
 
     /// List-copy-initialization chose an explicit constructor.
     FK_ExplicitConstructor,
+#if ENABLE_BSC
+    FK_NeedExplicitConstructor,
+#endif
 
     /// Parenthesized list initialization failed at some point.
     /// This is a C++20 feature.

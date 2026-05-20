@@ -25,6 +25,7 @@
 #include "clang/Sema/ParsedTemplate.h"
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/SemaCodeCompletion.h"
+#include "clang/Sema/Lookup.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
 #include <numeric>
@@ -104,13 +105,62 @@ void Parser::CheckForTemplateAndDigraph(Token &Next, ParsedType ObjectType,
              /*AtDigraph*/false);
 }
 
+#if ENABLE_BSC
+// To judge if the syntax is a BSC template declaration.
+static bool IsBSCTemplateDeclaration(bool IsBSC,
+                                     bool IsIdentifier,
+                                     Preprocessor &PP) {
+  if (!PP.LookAhead(0).is(tok::less)) {
+    return false;
+  }
+  bool IsCase_1 = (PP.LookAhead(1).is(tok::kw_int) &&
+                   PP.LookAhead(2).is(tok::identifier));
+
+  bool IsCase_2 = (PP.LookAhead(1).is(tok::identifier) &&
+                   PP.LookAhead(2).isOneOf(tok::comma,
+                                           tok::greater));
+
+  bool IsCase_3 = (PP.LookAhead(1).is(tok::identifier) &&
+                   PP.LookAhead(2).is(tok::identifier) &&
+                   PP.LookAhead(3).isOneOf(tok::comma,
+                                           tok::greater));
+
+  bool IsCase_4 = (PP.LookAhead(1).isOneOf(tok::kw_unsigned,
+                                           tok::kw_signed,
+                                           tok::kw_long,
+                                           tok::kw_short) &&
+                   PP.LookAhead(2).isOneOf(tok::kw_int,
+                                           tok::identifier,
+                                           tok::kw_short,
+                                           tok::kw_long)  &&
+                   PP.LookAhead(3).isOneOf(tok::kw_int,
+                                           tok::identifier,
+                                           tok::comma,
+                                           tok::greater,
+                                           tok::kw_long));
+
+  bool IsBSCTemplateDecl = IsBSC &&
+                           IsIdentifier &&
+                           (IsCase_1 || IsCase_2 ||
+                            IsCase_3 || IsCase_4);
+
+  return IsBSCTemplateDecl;
+}
+#endif
+
 bool Parser::ParseOptionalCXXScopeSpecifier(
     CXXScopeSpec &SS, ParsedType ObjectType, bool ObjectHadErrors,
     bool EnteringContext, bool *MayBePseudoDestructor, bool IsTypename,
     const IdentifierInfo **LastII, bool OnlyNamespace, bool InUsingDeclaration,
     bool Disambiguation) {
+#if ENABLE_BSC
+  assert((getLangOpts().CPlusPlus || getLangOpts().BSC) &&
+         "Call sites of this function should be guarded by checking for C++ "
+         "or BSC");
+#else
   assert(getLangOpts().CPlusPlus &&
          "Call sites of this function should be guarded by checking for C++");
+#endif
 
   if (Tok.is(tok::annot_cxxscope)) {
     assert(!LastII && "want last identifier but have already annotated scope");
@@ -952,7 +1002,12 @@ Parser::tryParseCXXPackIndexingExpression(ExprResult PackIdExpression) {
   return E;
 }
 
-ExprResult Parser::ParseCXXIdExpression(bool isAddressOfOperand) {
+ExprResult Parser::ParseCXXIdExpression(bool isAddressOfOperand
+#if ENABLE_BSC
+                                        ,
+                                        QualType T
+#endif
+) {
   // qualified-id:
   //   '::'[opt] nested-name-specifier 'template'[opt] unqualified-id
   //   '::' unqualified-id

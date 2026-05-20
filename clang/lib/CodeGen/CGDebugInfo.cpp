@@ -818,10 +818,10 @@ llvm::DIType *CGDebugInfo::CreateType(const BuiltinType *BT) {
 #include "clang/AST/BuiltinTypes.def"
   case BuiltinType::Dependent:
     llvm_unreachable("Unexpected builtin type");
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case BuiltinType::This:
     llvm_unreachable("Unexpected builtin type");
-  #endif
+#endif
   case BuiltinType::NullPtr:
     return DBuilder.createNullPtrType();
   case BuiltinType::Void:
@@ -1478,6 +1478,12 @@ uint64_t CGDebugInfo::collectDefaultElementTypesForBlockPointer(
 
   return FieldOffset;
 }
+
+#if ENABLE_BSC
+llvm::DIType *CGDebugInfo::CreateType(const ConditionalType *Ty, llvm::DIFile *Unit) {
+  return getOrCreateType(Ty->getUnderlyingType(), Unit);
+}
+#endif
 
 llvm::DIType *CGDebugInfo::CreateType(const BlockPointerType *Ty,
                                       llvm::DIFile *Unit) {

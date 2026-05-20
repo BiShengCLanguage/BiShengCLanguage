@@ -34,6 +34,9 @@ InputKind FrontendOptions::getInputKindForExtension(StringRef Extension) {
       .Case("hip", Language::HIP)
       .Cases("ll", "bc", Language::LLVM_IR)
       .Case("hlsl", Language::HLSL)
+#if ENABLE_BSC
+      .Cases("cbs", "hbs", Language::BSC)
+#endif
       .Case("cir", Language::CIR)
       .Default(Language::Unknown);
 }

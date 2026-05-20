@@ -529,6 +529,9 @@ void USRGenerator::VisitTagDecl(const TagDecl *D) {
       case TagTypeKind::Interface:
       case TagTypeKind::Class:
       case TagTypeKind::Struct:
+#if ENABLE_BSC
+      case TagTypeKind::Trait:
+#endif
         Out << "@ST";
         break;
       case TagTypeKind::Union:
@@ -546,6 +549,9 @@ void USRGenerator::VisitTagDecl(const TagDecl *D) {
       case TagTypeKind::Interface:
       case TagTypeKind::Class:
       case TagTypeKind::Struct:
+#if ENABLE_BSC
+      case TagTypeKind::Trait:
+#endif
         Out << "@SP";
         break;
       case TagTypeKind::Union:
@@ -562,6 +568,9 @@ void USRGenerator::VisitTagDecl(const TagDecl *D) {
     switch (D->getTagKind()) {
     case TagTypeKind::Interface:
     case TagTypeKind::Class:
+#if ENABLE_BSC
+    case TagTypeKind::Trait:
+#endif
     case TagTypeKind::Struct:
       Out << "@S";
       break;
@@ -849,6 +858,9 @@ void USRGenerator::VisitType(QualType T) {
 #define PLACEHOLDER_TYPE(Id, SingletonId) case BuiltinType::Id:
 #include "clang/AST/BuiltinTypes.def"
         case BuiltinType::Dependent:
+#if ENABLE_BSC
+        case BuiltinType::This:
+#endif
           // If you're adding a new builtin type, please add its name prefixed
           // with "@BT@" to `Out` (see cases above).
           IgnoreResults = true;

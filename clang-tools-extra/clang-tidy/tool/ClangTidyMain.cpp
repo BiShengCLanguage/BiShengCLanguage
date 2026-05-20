@@ -339,6 +339,12 @@ all of the checks.
 )"),
                                    cl::init(false), cl::cat(ClangTidyCategory));
 
+static cl::opt<bool> NoClangDiagnostic("no-clang-diagnostic", cl::desc(R"(
+Disabled default clang diagnostic information.
+Only run checkers specified by users.
+)"),
+                                cl::init(false), cl::cat(ClangTidyCategory));
+
 namespace clang::tidy {
 
 static void printStats(const ClangTidyStats &Stats) {

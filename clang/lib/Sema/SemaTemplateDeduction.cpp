@@ -712,6 +712,14 @@ static bool IsPossiblyOpaquelyQualifiedTypeInternal(const Type *T) {
   assert(T->isCanonicalUnqualified());
 
   switch (T->getTypeClass()) {
+#if ENABLE_BSC
+  case Type::Conditional:
+    if (!OnlyDeduced)
+      MarkUsedTemplateParameters(Ctx,
+                                 cast<ConditionalType>(T)->getUnderlyingType(),
+                                 OnlyDeduced, Depth, Used);
+    break;
+#endif
   case Type::TypeOfExpr:
   case Type::TypeOf:
   case Type::DependentName:

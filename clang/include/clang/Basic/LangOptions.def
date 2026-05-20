@@ -243,6 +243,13 @@ LANGOPT(OpenMPForceUSM     , 1, 0, NotCompatible, "Enable OpenMP unified shared 
 LANGOPT(NoGPULib  , 1, 0, NotCompatible, "Indicate a build without the standard GPU libraries.")
 
 LANGOPT(HLSL, 1, 0, NotCompatible, "HLSL")
+#if ENABLE_BSC
+LANGOPT(BSC, 1, 0, NotCompatible, "BSC")
+LANGOPT(DumpBSCIR, 1, 0, NotCompatible, "dump BSCIR")
+ENUM_LANGOPT(NullabilityCheck, NullCheckZone, 2, NC_SAFE, NotCompatible, "nullability check")
+ENUM_LANGOPT(UninitCheck, UninitCheckZone, 2, UC_SAFE, NotCompatible, "init analysis check")
+ENUM_LANGOPT(SpatialCheck, SpatialCheckMode, 2, SC_STATIC, NotCompatible, "spatial safety check")
+#endif
 ENUM_LANGOPT(HLSLVersion, HLSLLangStd, 16, HLSL_Unset, NotCompatible, "HLSL Version")
 LANGOPT(HLSLStrictAvailability, 1, 0, NotCompatible,
         "Strict availability diagnostic mode for HLSL built-in functions.")

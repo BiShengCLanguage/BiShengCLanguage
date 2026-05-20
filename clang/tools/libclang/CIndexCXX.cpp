@@ -117,6 +117,9 @@ enum CXCursorKind clang_getTemplateCursorKind(CXCursor C) {
                                                             getCursorDecl(C))) {
       switch (PartialSpec->getTagKind()) {
       case TagTypeKind::Interface:
+#if ENABLE_BSC
+      case TagTypeKind::Trait:
+#endif
       case TagTypeKind::Struct:
         return CXCursor_StructDecl;
       case TagTypeKind::Class:

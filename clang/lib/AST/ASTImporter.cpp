@@ -18,6 +18,9 @@
 #include "clang/AST/ASTLambda.h"
 #include "clang/AST/ASTStructuralEquivalence.h"
 #include "clang/AST/Attr.h"
+#if ENABLE_BSC
+#include "clang/AST/BSC/DeclBSC.h"
+#endif
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclAccessPair.h"
 #include "clang/AST/DeclBase.h"
@@ -409,6 +412,11 @@ namespace clang {
 #define TYPE(Class, Base)                                                    \
     ExpectedType Visit##Class##Type(const Class##Type *T);
 #include "clang/AST/TypeNodes.inc"
+#if ENABLE_BSC
+    // upgrade bsc fix
+    // ExpectedType VisitTraitType(const TraitType *T);
+    // ExpectedType VisitConditionalType(const ConditionalType *T);
+#endif
 
     // Importing declarations
     Error ImportDeclParts(NamedDecl *D, DeclarationName &Name, NamedDecl *&ToD,
@@ -1659,6 +1667,27 @@ ExpectedType ASTNodeImporter::VisitTypeOfType(const TypeOfType *T) {
   return Importer.getToContext().getTypeOfType(*ToUnderlyingTypeOrErr,
                                                T->getKind());
 }
+
+#if ENABLE_BSC
+ExpectedType ASTNodeImporter::VisitConditionalType(const ConditionalType *T) {
+  ExpectedExpr ToCondExprOrErr = import(T->getCondExpr());
+  if (!ToCondExprOrErr)
+    return ToCondExprOrErr.takeError();
+
+  ExpectedType ToConditionalType1OrErr = import(T->getConditionalType1());
+  if (!ToConditionalType1OrErr)
+    return ToConditionalType1OrErr.takeError();
+
+  ExpectedType ToConditionalType2OrErr = import(T->getConditionalType2());
+  if (!ToConditionalType2OrErr)
+    return ToConditionalType2OrErr.takeError();
+
+  std::optional<bool> CondResult = T->getCondResult();
+  return Importer.getToContext().getConditionalType(
+      CondResult, *ToCondExprOrErr, *ToConditionalType1OrErr,
+      *ToConditionalType2OrErr);
+}
+#endif
 
 ExpectedType ASTNodeImporter::VisitUsingType(const UsingType *T) {
   Expected<UsingShadowDecl *> FoundOrErr = import(T->getFoundDecl());

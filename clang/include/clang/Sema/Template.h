@@ -429,12 +429,26 @@ enum class TemplateSubstitutionKind : char {
     /// ArgsInPartiallySubstitutedPack.
     unsigned NumArgsInPartiallySubstitutedPack;
 
+#if ENABLE_BSC
+    SafeZoneSpecifier SafeZoneSpec;
+#endif
+
   public:
     LocalInstantiationScope(Sema &SemaRef, bool CombineWithOuterScope = false,
-                            bool InstantiatingLambdaOrBlock = false)
+                            bool InstantiatingLambdaOrBlock = false
+#if ENABLE_BSC
+                            ,
+                            SafeZoneSpecifier SafeZoneSpec = SZ_None
+#endif
+                            )
         : SemaRef(SemaRef), Outer(SemaRef.CurrentInstantiationScope),
           CombineWithOuterScope(CombineWithOuterScope),
-          InstantiatingLambdaOrBlock(InstantiatingLambdaOrBlock) {
+          InstantiatingLambdaOrBlock(InstantiatingLambdaOrBlock)
+#if ENABLE_BSC
+          ,
+          SafeZoneSpec(SafeZoneSpec)
+#endif
+    {
       SemaRef.CurrentInstantiationScope = this;
     }
 
@@ -661,6 +675,13 @@ enum class TemplateSubstitutionKind : char {
     Decl *VisitCXXMethodDecl(CXXMethodDecl *D,
                              TemplateParameterList *TemplateParams,
                              RewriteKind RK = RewriteKind::None);
+#if ENABLE_BSC
+    Decl *VisitBSCMethodDecl(BSCMethodDecl *D,
+                             TemplateParameterList *TemplateParams,
+                             Optional<const ASTTemplateArgumentListInfo *>
+                                 ClassScopeSpecializationArgs = llvm::None,
+                             RewriteKind RK = RewriteKind::None);
+#endif
     Decl *VisitFunctionDecl(FunctionDecl *D,
                             TemplateParameterList *TemplateParams,
                             RewriteKind RK = RewriteKind::None);
@@ -720,9 +741,9 @@ enum class TemplateSubstitutionKind : char {
                              SmallVectorImpl<ParmVarDecl *> &Params);
     bool InitFunctionInstantiation(FunctionDecl *New, FunctionDecl *Tmpl);
     bool InitMethodInstantiation(CXXMethodDecl *New, CXXMethodDecl *Tmpl);
-    #if ENABLE_BSC
+#if ENABLE_BSC
     bool InitMethodInstantiation(BSCMethodDecl *New, BSCMethodDecl *Tmpl);
-    #endif
+#endif
 
     bool SubstDefaultedFunction(FunctionDecl *New, FunctionDecl *Tmpl);
 

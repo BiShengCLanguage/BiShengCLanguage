@@ -15,11 +15,18 @@
 
 #include "clang/AST/Decl.h"
 #include "clang/Basic/Diagnostic.h"
+#if ENABLE_BSC
+#include "clang/Basic/SourceLocation.h"
+#include "clang/Basic/Specifiers.h"
+#endif
 #include "llvm/ADT/PointerIntPair.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/iterator_range.h"
 #include <cassert>
+#if ENABLE_BSC
+#include <stack>
+#endif
 #include <optional>
 
 namespace llvm {
@@ -381,9 +388,23 @@ public:
     if (auto *VD = dyn_cast<VarDecl>(D))
       if (!isa<ParmVarDecl>(VD))
         ReturnSlots.insert(VD);
-
+#if ENABLE_BSC
+    CollectLocalDecls(D);
+#endif
     DeclsInScope.insert(D);
   }
+
+#if ENABLE_BSC
+  void CollectLocalDecls(Decl *D) {
+    if (auto *VD = dyn_cast<VarDecl>(D)) {
+      if (!VD->hasGlobalStorage()) {
+        const Type *FieldType = VD->getType().getCanonicalType().getTypePtr();
+        if (FieldType->isOwnedStructureType())
+          DeclsInScopeToEmitDestructorCall.push(VD);
+      }
+    }
+  }
+#endif
 
   void RemoveDecl(Decl *D) { DeclsInScope.erase(D); }
 
