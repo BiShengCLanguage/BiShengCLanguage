@@ -362,6 +362,20 @@ if (LLVM_COMPILER_IS_GCC_COMPATIBLE)
   endif ()
 endif ()
 
+# Determine whether to build BSC version of clang
+option(ENABLE_BSC "Enable BiSheng C" ON)
+
+# Apply BSC configuration
+if (ENABLE_BSC)
+  message(STATUS "BSC is enabled")
+  set(ENABLE_BSC 1)
+  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DENABLE_BSC=1")
+  set(BSC_OPTION "-DBSC")
+else()
+  set(BSC_OPTION "")
+endif()
+unset(ENABLE_BSC CACHE)
+
 # Determine HOST_LINK_VERSION on Darwin.
 set(HOST_LINK_VERSION)
 if (APPLE AND NOT CMAKE_LINKER MATCHES ".*lld.*")

@@ -894,6 +894,30 @@ public:
 
   void setNumWarnings(unsigned NumWarnings) { this->NumWarnings = NumWarnings; }
 
+#if ENABLE_BSC
+  unsigned getNumOwnershipErrors() const { return NumOwnershipErrors; }
+  void increaseOwnershipErrors() {
+    NumOwnershipErrors++;
+  }
+  unsigned getNumBorrowCheckErrors() const { return NumBorrowCheckErrors; }
+  void increaseBorrowCheckErrors() {
+    NumBorrowCheckErrors++;
+  }
+  unsigned getNumNullabilityCheckErrors() const {
+    return NumNullabilityCheckErrors;
+  }
+  void increaseNullabilityCheckErrors() { NumNullabilityCheckErrors++; }
+  unsigned getNumInitCheckErrors() const { return NumInitCheckErrors; }
+  void increaseInitCheckErrors() { NumInitCheckErrors++; }
+  bool areAllErrorsFromBSCAnalyses() const {
+    return getNumErrors() ==
+      getNumOwnershipErrors() +
+      getNumBorrowCheckErrors() +
+      getNumNullabilityCheckErrors() +
+      getNumInitCheckErrors();
+  }
+#endif
+
   /// Return an ID for a diagnostic with the specified format string and
   /// level.
   ///

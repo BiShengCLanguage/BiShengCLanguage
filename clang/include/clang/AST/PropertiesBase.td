@@ -78,7 +78,12 @@ def ArraySizeModifier : EnumPropertyType<"ArraySizeModifier">;
 def AttrKind : EnumPropertyType<"attr::Kind">;
 def Attr : PropertyType<"const Attr *">;
 def AutoTypeKeyword : EnumPropertyType;
+#ifdef BSC
+// BSC Extensions.
+def Bool : CountPropertyType<"bool">;
+#else
 def Bool : PropertyType<"bool">;
+#endif
 def BuiltinTypeKind : EnumPropertyType<"BuiltinType::Kind">;
 def BTFTypeTagAttr : PropertyType<"const BTFTypeTagAttr *">;
 def CallingConv : EnumPropertyType;

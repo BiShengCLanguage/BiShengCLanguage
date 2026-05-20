@@ -259,6 +259,12 @@ PUNCTUATOR(at,                  "@")
 PUNCTUATOR(lesslessless,          "<<<")
 PUNCTUATOR(greatergreatergreater, ">>>")
 
+// BSC support
+#if ENABLE_BSC
+PUNCTUATOR(ampmut,            "&_Mut")
+PUNCTUATOR(ampconst,          "&_Const")
+#endif
+
 // C99 6.4.1: Keywords.  These turn into kw_* tokens.
 // Flags allowed:
 //   KEYALL   - This is a keyword in all variants of C and C++, or it
@@ -291,6 +297,7 @@ PUNCTUATOR(greatergreatergreater, ">>>")
 //   HALFSUPPORT - This is a keyword if 'half' is a built-in type
 //   WCHARSUPPORT - This is a keyword if 'wchar_t' is a built-in type
 //   CHAR8SUPPORT - This is a keyword if 'char8_t' is a built-in type
+//   KEYBSC     - This is a keyword introduced to BSC
 //   KEYFIXEDPOINT - This is a keyword according to the N1169 fixed point
 //                   extension.
 //   KEYZOS - This is a keyword in C/C++ on z/OS
@@ -413,10 +420,15 @@ CXX11_KEYWORD(alignas               , KEYC23)
 CXX11_UNARY_EXPR_OR_TYPE_TRAIT(alignof, AlignOf, KEYC23)
 CXX11_KEYWORD(char16_t              , KEYNOMS18)
 CXX11_KEYWORD(char32_t              , KEYNOMS18)
+#if ENABLE_BSC
+CXX11_KEYWORD(constexpr             , KEYC23|KEYBSC)
+CXX11_KEYWORD(nullptr               , KEYC23|KEYBSC)
+#else
 CXX11_KEYWORD(constexpr             , KEYC23)
+CXX11_KEYWORD(nullptr               , KEYC23)
+#endif
 CXX11_KEYWORD(decltype              , 0)
 CXX11_KEYWORD(noexcept              , 0)
-CXX11_KEYWORD(nullptr               , KEYC23)
 CXX11_KEYWORD(static_assert         , KEYMSCOMPAT|KEYC23)
 CXX11_KEYWORD(thread_local          , KEYC23)
 
@@ -485,6 +497,22 @@ KEYWORD(__FUNCTION__                , KEYALL)
 KEYWORD(__PRETTY_FUNCTION__         , KEYALL)
 KEYWORD(__auto_type                 , KEYALL)
 
+#if ENABLE_BSC
+// BSC keywords
+KEYWORD(_Async                      , KEYBSC)
+KEYWORD(_Await                      , KEYBSC)
+KEYWORD(_Owned                      , KEYBSC)
+KEYWORD(_Borrow                     , KEYBSC)
+KEYWORD(_ArrayElem                  , KEYBSC)
+KEYWORD(_Trait                      , KEYBSC)
+KEYWORD(_Impl                       , KEYBSC)
+KEYWORD(_Safe                       , KEYBSC)
+KEYWORD(_Unsafe                     , KEYBSC)
+KEYWORD(_Public                     , KEYBSC)
+KEYWORD(_Private                    , KEYBSC)
+KEYWORD(__conditional               , KEYBSC)
+#endif
+
 // MS Extensions
 KEYWORD(__FUNCDNAME__               , KEYMS)
 KEYWORD(__FUNCSIG__                 , KEYMS)
@@ -543,7 +571,11 @@ TYPE_TRAIT_1(__is_trivial, IsTrivial, KEYCXX)
 TYPE_TRAIT_2(__is_trivially_assignable, IsTriviallyAssignable, KEYCXX)
 TYPE_TRAIT_N(__is_trivially_constructible, IsTriviallyConstructible, KEYCXX)
 TYPE_TRAIT_1(__is_trivially_copyable, IsTriviallyCopyable, KEYCXX)
+#if ENABLE_BSC
+TYPE_TRAIT_1(__is_union, IsUnion, KEYCXX|KEYBSC)
+#else
 TYPE_TRAIT_1(__is_union, IsUnion, KEYCXX)
+#endif
 TYPE_TRAIT_1(__has_unique_object_representations,
              HasUniqueObjectRepresentations, KEYCXX)
 TYPE_TRAIT_2(__is_layout_compatible, IsLayoutCompatible, KEYCXX)
@@ -603,21 +635,44 @@ TYPE_TRAIT_1(__is_fundamental, IsFundamental, KEYCXX)
 TYPE_TRAIT_1(__is_object, IsObject, KEYCXX)
 TYPE_TRAIT_1(__is_scalar, IsScalar, KEYCXX)
 TYPE_TRAIT_1(__is_compound, IsCompound, KEYCXX)
+#if ENABLE_BSC
+TYPE_TRAIT_1(__is_pointer, IsPointer, KEYCXX|KEYBSC)
+#else
 TYPE_TRAIT_1(__is_pointer, IsPointer, KEYCXX)
+#endif
 TYPE_TRAIT_1(__is_member_object_pointer, IsMemberObjectPointer, KEYCXX)
 TYPE_TRAIT_1(__is_member_function_pointer, IsMemberFunctionPointer, KEYCXX)
 TYPE_TRAIT_1(__is_member_pointer, IsMemberPointer, KEYCXX)
+#if ENABLE_BSC
+TYPE_TRAIT_1(__is_const, IsConst, KEYCXX|KEYBSC)
+TYPE_TRAIT_1(__is_volatile, IsVolatile, KEYCXX|KEYBSC)
+TYPE_TRAIT_1(__is_signed, IsSigned, KEYCXX|KEYBSC)
+TYPE_TRAIT_1(__is_unsigned, IsUnsigned, KEYCXX|KEYBSC)
+TYPE_TRAIT_1(__is_struct, IsStruct, KEYBSC)
+TYPE_TRAIT_1(__is_move_semantic, IsMoveSemantic, KEYBSC)
+TYPE_TRAIT_1(__is_owned_pointer, IsOwnedPointer, KEYBSC)
+TYPE_TRAIT_1(__is_borrow, IsBorrow, KEYBSC)
+TYPE_TRAIT_1(__is_owned_struct, IsOwnedStruct, KEYBSC)
+TYPE_TRAIT_1(__is_trivial_data, IsTrivialData, KEYBSC)
+#else
 TYPE_TRAIT_1(__is_const, IsConst, KEYCXX)
 TYPE_TRAIT_1(__is_volatile, IsVolatile, KEYCXX)
 TYPE_TRAIT_1(__is_signed, IsSigned, KEYCXX)
 TYPE_TRAIT_1(__is_unsigned, IsUnsigned, KEYCXX)
-
+#endif
 // Embarcadero Binary Type Traits
+#if ENABLE_BSC
+TYPE_TRAIT_2(__is_same, IsSame, KEYCXX|KEYBSC)
+TYPE_TRAIT_2(__is_convertible, IsConvertible, KEYCXX|KEYBSC)
+ARRAY_TYPE_TRAIT(__array_rank, ArrayRank, KEYCXX|KEYBSC)
+ARRAY_TYPE_TRAIT(__array_extent, ArrayExtent, KEYCXX|KEYBSC)
+#else
 TYPE_TRAIT_2(__is_same, IsSame, KEYCXX)
 TYPE_TRAIT_2(__is_convertible, IsConvertible, KEYCXX)
 TYPE_TRAIT_2(__is_nothrow_convertible, IsNothrowConvertible, KEYCXX)
 ARRAY_TYPE_TRAIT(__array_rank, ArrayRank, KEYCXX)
 ARRAY_TYPE_TRAIT(__array_extent, ArrayExtent, KEYCXX)
+#endif
 // Name for GCC 6 compatibility.
 ALIAS("__is_same_as", __is_same, KEYCXX)
 

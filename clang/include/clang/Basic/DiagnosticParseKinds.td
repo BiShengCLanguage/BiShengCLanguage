@@ -1873,4 +1873,9 @@ def err_hlsl_number_literal_underflow : Error<
   "float literal has a magnitude that is too small to be represented as a float type">;
 def err_hlsl_rootsig_non_zero_flag : Error<"flag value is neither a literal 0 nor a named value">;
 
+// BSC Parser Diagnostics
+#ifdef BSC
+include "clang/Basic/BSC/DiagnosticBSCParseKinds.td"
+#endif
+
 } // end of Parser diagnostics

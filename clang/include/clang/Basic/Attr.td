@@ -5112,6 +5112,11 @@ def VTablePointerAuthentication : InheritableAttr {
               IntArgument<"CustomDiscriminationValue", 1>];
 }
 
+// BSC attributes
+#ifdef BSC
+include "clang/Basic/BSC/BSCAttr.td"
+#endif
+
 def FunctionReturnThunks : InheritableAttr,
     TargetSpecificAttr<TargetAnyX86> {
   let Spellings = [GCC<"function_return">];

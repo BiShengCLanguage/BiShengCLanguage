@@ -139,10 +139,12 @@ function(add_entrypoint_library target_name)
   get_all_object_file_deps(all_deps "${fq_deps_list}")
 
   set(objects "")
+  # Pack multiple object files into a BIG OBJECT "objects"
   foreach(dep IN LISTS all_deps)
     list(APPEND objects $<$<STREQUAL:$<TARGET_NAME_IF_EXISTS:${dep}>,${dep}>:$<TARGET_OBJECTS:${dep}>>)
   endforeach(dep)
 
+  # Create a static library using those object files.
   add_library(
     ${target_name}
     STATIC

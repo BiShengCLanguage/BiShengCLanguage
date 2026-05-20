@@ -6368,11 +6368,19 @@ def err_redefinition_different_typedef : Error<
   "redefinition with different types%diff{ ($ vs $)|}1,2">;
 def err_redefinition_different_concept : Error<
   "redefinition of concept %0 with different template parameters or requirements">;
+#ifdef BSC
+def err_tag_reference_non_tag : Error<
+  "%select{non-struct type|non-class type|non-union type|non-enum "
+  "type|typedef|type alias|template|alias template|template "
+  "template argument}1 %0 cannot be referenced with the '"
+  "%select{struct|interface|union|class|enum|_Trait}2' specifier">;
+#else
 def err_tag_reference_non_tag : Error<
   "%select{non-struct type|non-class type|non-union type|non-enum "
   "type|typedef|type alias|template|alias template|template "
   "template argument}1 %0 cannot be referenced with the '"
   "%select{struct|interface|union|class|enum}2' specifier">;
+#endif
 def err_tag_reference_conflict : Error<
   "implicit declaration introduced by elaborated type conflicts with a "
   "%select{non-struct type|non-class type|non-union type|non-enum "
@@ -13482,4 +13490,9 @@ def err_acc_device_type_multiple_archs
 // AMDGCN builtins diagnostics
 def err_amdgcn_load_lds_size_invalid_value : Error<"invalid size value">;
 def note_amdgcn_load_lds_size_valid_value : Note<"size must be %select{1, 2, or 4|1, 2, 4, 12 or 16}0">;
+// BSC warnings and errors
+#ifdef BSC
+include "clang/Basic/BSC/DiagnosticBSCSemaKinds.td"
+#endif
+
 } // end of sema component.

@@ -1,6 +1,6 @@
 macro(clang_diag_gen component)
   clang_tablegen(Diagnostic${component}Kinds.inc
-    -gen-clang-diags-defs -clang-component=${component}
+    -gen-clang-diags-defs -clang-component=${component} ${BSC_OPTION}
     SOURCE Diagnostic.td
     TARGET ClangDiagnostic${component})
 
@@ -33,11 +33,11 @@ clang_diag_gen(Parse)
 clang_diag_gen(Refactoring)
 clang_diag_gen(Sema)
 clang_diag_gen(Serialization)
-clang_tablegen(DiagnosticGroups.inc -gen-clang-diag-groups
+clang_tablegen(DiagnosticGroups.inc -gen-clang-diag-groups ${BSC_OPTION}
   SOURCE Diagnostic.td
   TARGET ClangDiagnosticGroups)
 
-clang_tablegen(DiagnosticIndexName.inc -gen-clang-diags-index-name
+clang_tablegen(DiagnosticIndexName.inc -gen-clang-diags-index-name ${BSC_OPTION}
   SOURCE Diagnostic.td
   TARGET ClangDiagnosticIndexName)
 
@@ -46,17 +46,17 @@ clang_tablegen(DiagnosticAllCompatIDs.inc
   SOURCE Diagnostic.td
   TARGET ClangDiagnosticAllCompatIDs)
 
-clang_tablegen(AttrList.inc -gen-clang-attr-list
+clang_tablegen(AttrList.inc -gen-clang-attr-list ${BSC_OPTION}
   -I ${CMAKE_CURRENT_SOURCE_DIR}/../../
   SOURCE Attr.td
   TARGET ClangAttrList)
 
-clang_tablegen(AttrParsedAttrList.inc -gen-clang-attr-parsed-attr-list
+clang_tablegen(AttrParsedAttrList.inc -gen-clang-attr-parsed-attr-list ${BSC_OPTION}
   -I ${CMAKE_CURRENT_SOURCE_DIR}/../../
   SOURCE Attr.td
   TARGET ClangAttrParsedAttrList)
 
-clang_tablegen(AttrSubMatchRulesList.inc -gen-clang-attr-subject-match-rule-list
+clang_tablegen(AttrSubMatchRulesList.inc -gen-clang-attr-subject-match-rule-list ${BSC_OPTION}
   -I ${CMAKE_CURRENT_SOURCE_DIR}/../../
   SOURCE Attr.td
   TARGET ClangAttrSubjectMatchRuleList)
@@ -67,7 +67,7 @@ clang_tablegen(RegularKeywordAttrInfo.inc -gen-clang-regular-keyword-attr-info
   TARGET ClangRegularKeywordAttrInfo
   )
 
-clang_tablegen(AttrHasAttributeImpl.inc -gen-clang-attr-has-attribute-impl
+clang_tablegen(AttrHasAttributeImpl.inc -gen-clang-attr-has-attribute-impl ${BSC_OPTION}
   -I ${CMAKE_CURRENT_SOURCE_DIR}/../../
   SOURCE Attr.td
   TARGET ClangAttrHasAttributeImpl

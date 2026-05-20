@@ -15,7 +15,7 @@ clang_tablegen(Opcodes.inc
   SOURCE ByteCode/Opcodes.td
   TARGET Opcodes)
 
-clang_tablegen(AttrDocTable.inc -gen-clang-attr-doc-table
+clang_tablegen(AttrDocTable.inc -gen-clang-attr-doc-table ${BSC_OPTION}
   -I ${CMAKE_CURRENT_SOURCE_DIR}/../../include/
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/../../include/clang/Basic/Attr.td
   TARGET ClangAttrDocTable)
@@ -33,6 +33,11 @@ add_clang_library(clangAST
   ASTTypeTraits.cpp
   AttrDocTable.cpp
   AttrImpl.cpp
+  BSC/DeclBSC.cpp
+  BSC/ExprBSC.cpp
+  BSC/StmtBSC.cpp
+  BSC/TypeBSC.cpp
+  BSC/MangleBSC.cpp
   Availability.cpp
   Comment.cpp
   CommentBriefParser.cpp

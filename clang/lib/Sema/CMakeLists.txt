@@ -15,6 +15,17 @@ clang_tablegen(OpenCLBuiltins.inc -gen-clang-opencl-builtins
 
 add_clang_library(clangSema
   AnalysisBasedWarnings.cpp
+  BSC/SemaBSCDestructor.cpp
+  BSC/SemaBSCOverload.cpp
+  BSC/SemaBSCOwnedStruct.cpp
+  BSC/SemaBSCCoroutine.cpp
+  BSC/SemaBSCOwnership.cpp
+  BSC/SemaBSCSafeZone.cpp
+  BSC/SemaBSCTrait.cpp
+  BSC/SemaStmtBSC.cpp
+  BSC/SemaDeclBSC.cpp
+  BSC/SemaTemplateInstantiateDeclBSC.cpp
+  BSC/DeclSpecBSC.cpp
   CheckExprLifetime.cpp
   CodeCompleteConsumer.cpp
   DeclSpec.cpp

@@ -375,6 +375,14 @@ set(openmp_wrapper_files
   openmp_wrappers/new
 )
 
+if (ENABLE_BSC)
+  set(bsc_include_files
+    bsc_include/bsc_type_traits.hbs
+    bsc_include/bsc_conditional.hbs
+    bsc_include/future.hbs
+  )
+endif()
+
 set(llvm_offload_wrapper_files
   llvm_offload_wrappers/__llvm_offload.h
   llvm_offload_wrappers/__llvm_offload_host.h
@@ -550,7 +558,8 @@ add_dependencies("clang-resource-headers"
                  "openmp-resource-headers"
                  "llvm-libc-resource-headers"
                  "windows-resource-headers"
-                 "utility-resource-headers")
+                 "utility-resource-headers"
+                 "bsc-resource-headers")
 
 # Core/common headers
 add_header_target("core-resource-headers" ${core_files})
