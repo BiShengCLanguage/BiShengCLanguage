@@ -355,14 +355,24 @@ public:
   /// are invalid.
   bool
   TryAnnotateTypeOrScopeToken(ImplicitTypenameContext AllowImplicitTypename =
-                                  ImplicitTypenameContext::No);
+                                  ImplicitTypenameContext::No
+  #if ENABLE_BSC
+                                  ,
+                                  QualType ExtendedTy = QualType()
+  #endif
+  );
 
   /// Try to annotate a type or scope token, having already parsed an
   /// optional scope specifier. \p IsNewScope should be \c true unless the scope
   /// specifier was extracted from an existing tok::annot_cxxscope annotation.
   bool TryAnnotateTypeOrScopeTokenAfterScopeSpec(
       CXXScopeSpec &SS, bool IsNewScope,
-      ImplicitTypenameContext AllowImplicitTypename);
+      ImplicitTypenameContext AllowImplicitTypename
+  #if ENABLE_BSC
+      ,
+      QualType ExtendedTy = QualType()
+  #endif
+  );
 
   /// TryAnnotateScopeToken - Like TryAnnotateTypeOrScopeToken but only
   /// annotates C++ scope specifiers and template-ids.  This returns
@@ -787,6 +797,11 @@ private:
   /// cleanup pool so that it gets destroyed when parsing the current top level
   /// declaration is finished.
   TemplateIdAnnotation *takeTemplateIdAnnotation(const Token &tok);
+
+#if ENABLE_BSC
+  /// Judge whether there is a \param FindToken before StopTokens.
+  bool FindUntil(tok::TokenKind FindToken);
+#endif
 
   /// ExpectAndConsume - The parser expects that 'ExpectedTok' is next in the
   /// input.  If so, it is consumed and false is returned.
@@ -1547,6 +1562,9 @@ private:
                             // 'instancetype'
     DSC_condition,          // condition declaration context
     DSC_association, // A _Generic selection expression's type association
+  #if ENABLE_BSC
+    DSC_BSC_scope_specifier, // BSC scope
+  #endif
     DSC_new,         // C++ new expression
   };
 
@@ -1887,6 +1905,22 @@ private:
                              LateParsedAttrList *LateAttrs,
                              ImplicitTypenameContext AllowImplicitTypename);
 
+#if ENABLE_BSC
+  /// Capture '<' ... '>' tokens (nested) without advancing the real parse
+  /// cursor; used to replay the generic list after Sema commits parameters.
+  bool CollectBSCAngleTokensForGenericReplay(SmallVectorImpl<Token> &Out);
+  bool BSCTemplateIdIsImmediatelyFollowedByColonColon();
+  void ParseBSCScopeSpecifiers(DeclSpec &DS);
+  // check if it is a BSC static member function call in template argument list
+  bool IsBSCStaticMemberFunctionCallInTemplateArgumentList();
+  bool IsBSCStaticMemberFunctionCall();
+  void TryParseBSCGenericClassSpecifier(ParsedAttributes &DeclSpecAttrs);
+  bool ExtendedTypeOfBSCMemberFunctionIsTypealias(DeclSpec &DS);
+  void ParseConditionalSpecifier(DeclSpec &DS);
+  bool HandleBSCUnknownTypeName(DeclSpec &DS);
+  bool IsSupportedOverloadType(OverloadedOperatorKind Op);
+#endif
+
   /// Determine whether we're looking at something that might be a declarator
   /// in a simple-declaration. If it can't possibly be a declarator, maybe
   /// diagnose a missing semicolon after a prior tag definition in the decl
@@ -1967,6 +2001,19 @@ private:
   ///
   void ParseEnumBody(SourceLocation StartLoc, Decl *TagDecl,
                      SkipBodyInfo *SkipBody = nullptr);
+#if ENABLE_BSC
+  DeclGroupPtrTy ParseImplTraitDeclaration();
+  void ParseTraitSpecifier(SourceLocation StartLoc, DeclSpec &DS,
+                           const ParsedTemplateInfo &TemplateInfo,
+                           bool EnteringContext, DeclSpecContext DSC,
+                           ParsedAttributes &Attributes);
+  void ParseTraitBody(SourceLocation StartLoc, SourceLocation AttrFixitLoc,
+                      Decl *TagDecl);
+  bool ParseTraitMemberDeclaratorBeforeInitializer(
+      Declarator &DeclaratorInfo, VirtSpecifiers &VS, ExprResult &BitfieldSize,
+      LateParsedAttrList &LateAttrs);
+  DeclGroupPtrTy ParseTraitMemberDeclaration(ParsedAttributes &Attr);
+#endif
 
   /// ParseStructUnionBody
   /// \verbatim
@@ -2715,7 +2762,12 @@ private:
   ///
   void ParseFunctionDeclarator(Declarator &D, ParsedAttributes &FirstArgAttrs,
                                BalancedDelimiterTracker &Tracker,
-                               bool IsAmbiguous, bool RequiresArg = false);
+                               bool IsAmbiguous, bool RequiresArg = false
+  #if ENABLE_BSC
+                               ,
+                               bool isTraitMem = false
+  #endif
+  );
   void InitCXXThisScopeForDeclaratorIfRelevant(
       const Declarator &D, const DeclSpec &DS,
       std::optional<Sema::CXXThisScopeRAII> &ThisScope);
@@ -2794,7 +2846,13 @@ private:
   void ParseParameterDeclarationClause(
       DeclaratorContext DeclaratorContext, ParsedAttributes &attrs,
       SmallVectorImpl<DeclaratorChunk::ParamInfo> &ParamInfo,
-      SourceLocation &EllipsisLoc, bool IsACXXFunctionDeclaration = false);
+      SourceLocation &EllipsisLoc, bool IsACXXFunctionDeclaration = false
+  #if ENABLE_BSC
+      ,
+      QualType ExtendedType = QualType(), bool isTraitMem = false,
+      bool isDestructor = false
+  #endif
+  );
 
   /// \verbatim
   /// [C90]   direct-declarator '[' constant-expression[opt] ']'
@@ -3493,6 +3551,27 @@ private:
   ParseCXXClassMemberDeclarationWithPragmas(AccessSpecifier &AS,
                                             ParsedAttributes &AccessAttrs,
                                             DeclSpec::TST TagType, Decl *Tag);
+#if ENABLE_BSC
+  NamedDecl *ParseBSCInlineMethodDef(AccessSpecifier AS,
+                                     const ParsedAttributesView &AccessAttrs,
+                                     ParsingDeclarator &D,
+                                     const ParsedTemplateInfo &TemplateInfo);
+  void ParseBSCMemberSpecification(SourceLocation StartLoc,
+                                   SourceLocation AttrFixitLoc,
+                                   ParsedAttributes &Attrs, unsigned TagType,
+                                   Decl *TagDecl);
+  bool ParseBSCMemberDeclaratorBeforeInitializer(Declarator &DeclaratorInfo,
+                                                 ExprResult &BitfieldSize,
+                                                 LateParsedAttrList &LateAttrs);
+  DeclGroupPtrTy ParseBSCClassMemberDeclaration(
+      AccessSpecifier AS, ParsedAttributes &Attr,
+      const ParsedTemplateInfo &TemplateInfo = ParsedTemplateInfo(),
+      ParsingDeclRAIIObject *DiagsFromTParams = nullptr);
+  DeclGroupPtrTy
+  ParseBSCClassMemberDeclarationWithPragmas(AccessSpecifier &AS,
+                                            ParsedAttributes &AccessAttrs,
+                                            DeclSpec::TST TagType, Decl *Tag);
+#endif
 
   /// ParseConstructorInitializer - Parse a C++ constructor initializer,
   /// which explicitly initializes the members or base classes of a
@@ -4040,6 +4119,27 @@ private:
   ///                   '__is_rvalue_expr'
   /// \endverbatim
   ///
+#if ENABLE_BSC
+  ExprResult ParseOptionalBSCScopeSpecifier(
+      CastParseKind ParseKind, bool isAddressOfOperand, bool &NotCastExpr,
+      TypoCorrectionTypeBehavior CorrectionBehavior, bool isVectorLiteral = false,
+      bool *NotPrimaryExpression = nullptr, bool HasBSCScopeSpec = false);
+  ExprResult ParseCastExpression(
+      CastParseKind ParseKind, bool isAddressOfOperand, bool &NotCastExpr,
+      TypoCorrectionTypeBehavior CorrectionBehavior, bool isVectorLiteral = false,
+      bool *NotPrimaryExpression = nullptr, QualType T = QualType(),
+      bool HasBSCScopeSpec = false, SourceLocation BL = SourceLocation(),
+      CXXScopeSpec SS = CXXScopeSpec());
+  void CheckStmtTokInSafeZone(tok::TokenKind Kind);
+  ExprResult ParseCastExpression(CastParseKind ParseKind,
+                                 bool isAddressOfOperand = false,
+                                 TypoCorrectionTypeBehavior CorrectionBehavior =
+                                     TypoCorrectionTypeBehavior::AllowNonTypes,
+                                 bool isVectorLiteral = false,
+                                 bool *NotPrimaryExpression = nullptr,
+                                 QualType T = QualType());
+  ExprResult TryDesugarBSCTraitAddressExpr(ExprResult Res);
+#else
   ExprResult ParseCastExpression(CastParseKind ParseKind,
                                  bool isAddressOfOperand, bool &NotCastExpr,
                                  TypoCorrectionTypeBehavior CorrectionBehavior,
@@ -4051,6 +4151,7 @@ private:
                                      TypoCorrectionTypeBehavior::AllowNonTypes,
                                  bool isVectorLiteral = false,
                                  bool *NotPrimaryExpression = nullptr);
+#endif
 
   /// Returns true if the next token cannot start an expression.
   bool isNotExpressionStart();
@@ -4462,7 +4563,12 @@ private:
   //===--------------------------------------------------------------------===//
   // C++ Expressions
   ExprResult tryParseCXXIdExpression(CXXScopeSpec &SS, bool isAddressOfOperand,
-                                     Token &Replacement);
+                                     Token &Replacement
+  #if ENABLE_BSC
+                                     ,
+                                     QualType T = QualType()
+  #endif
+  );
 
   ExprResult tryParseCXXPackIndexingExpression(ExprResult PackIdExpression);
   ExprResult ParseCXXPackIndexingExpression(ExprResult PackIdExpression);
@@ -4513,7 +4619,12 @@ private:
   /// contexts, the only place where a qualified-id naming a non-static class
   /// member may appear.
   ///
-  ExprResult ParseCXXIdExpression(bool isAddressOfOperand = false);
+  ExprResult ParseCXXIdExpression(bool isAddressOfOperand = false
+  #if ENABLE_BSC
+                                  ,
+                                  QualType T = QualType()
+  #endif
+  );
 
   // Are the two tokens adjacent in the same source file?
   bool areTokensAdjacent(const Token &A, const Token &B);
@@ -4575,6 +4686,34 @@ private:
   /// \param OnlyNamespace If true, only considers namespaces in lookup.
   ///
   ///
+#if ENABLE_BSC
+  static bool IsBSCTemplateBlackList(tok::TokenKind TmpKind) {
+    switch (TmpKind) {
+    case tok::eof:
+    case tok::equal:
+    case tok::l_brace:
+    case tok::r_brace:
+    case tok::semi:
+    case tok::colon:
+    case tok::plus:
+    case tok::minus:
+    case tok::slash:
+    case tok::percent:
+    case tok::exclaim:
+    case tok::tilde:
+    case tok::question:
+    case tok::pipe:
+    case tok::caret:
+      return true;
+
+    default:
+      break;
+    }
+
+    return false;
+  }
+#endif
+
   /// \returns true if there was an error parsing a scope specifier
   bool ParseOptionalCXXScopeSpecifier(
       CXXScopeSpec &SS, ParsedType ObjectType, bool ObjectHasErrors,
@@ -4582,6 +4721,15 @@ private:
       bool IsTypename = false, const IdentifierInfo **LastII = nullptr,
       bool OnlyNamespace = false, bool InUsingDeclaration = false,
       bool Disambiguation = false);
+
+#if ENABLE_BSC
+  bool ParseOptionalBSCGenericSpecifier(
+      CXXScopeSpec &SS, ParsedType ObjectType, bool ObjectHasErrors,
+      bool EnteringContext, bool IsTemplated,
+      bool *MayBePseudoDestructor = nullptr, bool IsTypename = false,
+      IdentifierInfo **LastII = nullptr, bool OnlyNamespace = false,
+      bool InUsingDeclaration = false);
+#endif
 
   //===--------------------------------------------------------------------===//
   // C++11 5.1.2: Lambda expressions
@@ -7169,6 +7317,10 @@ private:
 
   void HandlePragmaAttribute();
 
+#if ENABLE_BSC
+  void HandlePragmaSafe();
+#endif
+
   ///@}
 
   //
@@ -7300,6 +7452,12 @@ public:
   ///
   StmtResult ParseLabeledStatement(ParsedAttributes &Attrs,
                                    ParsedStmtContext StmtCtx);
+#if ENABLE_BSC
+  StmtResult ParseSafeStatement(ParsedStmtContext StmtCtx);
+  ExprResult ParseSafeExpression();
+  struct ScopeSafeZoneInfo getCurScopeSafeZoneInfo();
+  void setCurScopeSafeZoneInfo(struct ScopeSafeZoneInfo SZ);
+#endif
 
   /// ParseCaseStatement
   /// \verbatim
@@ -8032,6 +8190,23 @@ private:
   clang::Parser::DeclGroupPtrTy ParseTemplateDeclarationOrSpecialization(
       DeclaratorContext Context, SourceLocation &DeclEnd, AccessSpecifier AS);
 
+#if ENABLE_BSC
+  // BSC style ParseTemplateDeclarationOrSpecialization
+  Decl *ParseBSCGenericDeclaration(DeclaratorContext Context,
+                                   SourceLocation &DeclEnd,
+                                   ParsedAttributes &AccessAttrs,
+                                   AccessSpecifier AS);
+  Decl *ParseBSCDeclarationAfterTemplateAngles(
+      DeclaratorContext Context, const ParsedTemplateInfo &TemplateInfo,
+      ParsingDeclRAIIObject &ParsingTemplateParams, SourceLocation &DeclEnd,
+      ParsedAttributes &AccessAttrs, AccessSpecifier AS,
+      const SmallVectorImpl<Token> &PrefixToks,
+      const SmallVectorImpl<Token> &AngleToks, const Token &SuffixTok);
+  Decl *ParseTemplateDeclarationOrSpecializationBSCCompact(
+      DeclaratorContext Context, SourceLocation &DeclEnd,
+      ParsedAttributes &AccessAttrs, AccessSpecifier AS);
+#endif
+
   /// Parse a single declaration that declares a template,
   /// template specialization, or explicit instantiation of a template.
   ///
@@ -8060,6 +8235,13 @@ private:
                                SmallVectorImpl<NamedDecl *> &TemplateParams,
                                SourceLocation &LAngleLoc,
                                SourceLocation &RAngleLoc);
+#if ENABLE_BSC
+  bool ParseBSCTemplateParameters(MultiParseScope &TemplateScopes,
+                                  unsigned Depth,
+                                  SmallVectorImpl<NamedDecl *> &TemplateParams,
+                                  SourceLocation &LAngleLoc,
+                                  SourceLocation &RAngleLoc);
+#endif
 
   /// ParseTemplateParameterList - Parse a template parameter list. If
   /// the parsing fails badly (i.e., closing bracket was left out), this
@@ -8073,6 +8255,11 @@ private:
   /// \endverbatim
   bool ParseTemplateParameterList(unsigned Depth,
                                   SmallVectorImpl<NamedDecl *> &TemplateParams);
+#if ENABLE_BSC
+  bool
+  ParseBSCTemplateParameterList(unsigned Depth,
+                                SmallVectorImpl<NamedDecl *> &TemplateParams);
+#endif
 
   enum class TPResult;
 
@@ -8116,6 +8303,9 @@ private:
   ///         'typename' identifier[opt] '=' type-id
   /// \endverbatim
   NamedDecl *ParseTypeParameter(unsigned Depth, unsigned Position);
+#if ENABLE_BSC
+  NamedDecl *ParseBSCTypeParameter(unsigned Depth, unsigned Position);
+#endif
 
   /// ParseTemplateTemplateParameter - Handle the parsing of template
   /// template parameters.

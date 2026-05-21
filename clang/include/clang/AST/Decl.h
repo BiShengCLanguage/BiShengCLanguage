@@ -1594,6 +1594,13 @@ public:
     NonParmVarDeclBits.EscapingByref = true;
   }
 
+#if ENABLE_BSC
+  bool isDefInTopLevelSwitchBlock() {return IsDefInTopLevelSwitchBlock;}
+  void setDefInTopLevelSwitchBlock(bool V) {
+    IsDefInTopLevelSwitchBlock = V;
+  }
+#endif
+
   bool isCXXCondDecl() const {
     return isa<ParmVarDecl>(this) ? false : NonParmVarDeclBits.IsCXXCondDecl;
   }
@@ -2145,7 +2152,12 @@ protected:
                const DeclarationNameInfo &NameInfo, QualType T,
                TypeSourceInfo *TInfo, StorageClass S, bool UsesFPIntrin,
                bool isInlineSpecified, ConstexprSpecKind ConstexprKind,
-               const AssociatedConstraint &TrailingRequiresClause);
+               const AssociatedConstraint &TrailingRequiresClause
+#if ENABLE_BSC
+               ,
+               bool isAsyncSpecified = false
+#endif
+               );
 
   using redeclarable_base = Redeclarable<FunctionDecl>;
 
@@ -2181,12 +2193,22 @@ public:
          TypeSourceInfo *TInfo, StorageClass SC, bool UsesFPIntrin = false,
          bool isInlineSpecified = false, bool hasWrittenPrototype = true,
          ConstexprSpecKind ConstexprKind = ConstexprSpecKind::Unspecified,
-         const AssociatedConstraint &TrailingRequiresClause = {}) {
+         const AssociatedConstraint &TrailingRequiresClause = {}
+#if ENABLE_BSC
+         ,
+         bool isAsyncSpecified = false
+#endif
+         ) {
     DeclarationNameInfo NameInfo(N, NLoc);
     return FunctionDecl::Create(C, DC, StartLoc, NameInfo, T, TInfo, SC,
                                 UsesFPIntrin, isInlineSpecified,
                                 hasWrittenPrototype, ConstexprKind,
-                                TrailingRequiresClause);
+                                TrailingRequiresClause
+#if ENABLE_BSC
+                                ,
+                                isAsyncSpecified
+#endif
+    );
   }
 
   static FunctionDecl *
@@ -2194,7 +2216,12 @@ public:
          const DeclarationNameInfo &NameInfo, QualType T, TypeSourceInfo *TInfo,
          StorageClass SC, bool UsesFPIntrin, bool isInlineSpecified,
          bool hasWrittenPrototype, ConstexprSpecKind ConstexprKind,
-         const AssociatedConstraint &TrailingRequiresClause);
+         const AssociatedConstraint &TrailingRequiresClause
+#if ENABLE_BSC
+         ,
+         bool isAsyncSpecified = false
+#endif
+         );
 
   static FunctionDecl *CreateDeserialized(ASTContext &C, GlobalDeclID ID);
 
@@ -2792,8 +2819,13 @@ public:
 
   /// Returns the minimum number of arguments needed to call this function. This
   /// may be fewer than the number of function parameters, if some of the
-  /// parameters have default arguments (in C++).
-  unsigned getMinRequiredArguments() const;
+  /// parameters have default arguments (in C++) or contain "this" parameter (in
+  /// BSC).
+  unsigned getMinRequiredArguments(
+#if ENABLE_BSC
+      bool HasBSCScopeSpec = false
+#endif
+  ) const;
 
   /// Returns the minimum number of non-object arguments needed to call this
   /// function. This produces the same value as getMinRequiredArguments except
@@ -3908,6 +3940,9 @@ public:
   bool isClass() const { return getTagKind() == TagTypeKind::Class; }
   bool isUnion() const { return getTagKind() == TagTypeKind::Union; }
   bool isEnum() const { return getTagKind() == TagTypeKind::Enum; }
+#if ENABLE_BSC
+  bool isTrait() const { return getTagKind() == TagTypeKind::Trait; }
+#endif
 
   /// Is this tag type named, either directly or via being defined in
   /// a typedef of this type?
@@ -4299,7 +4334,12 @@ protected:
 public:
   static RecordDecl *Create(const ASTContext &C, TagKind TK, DeclContext *DC,
                             SourceLocation StartLoc, SourceLocation IdLoc,
-                            IdentifierInfo *Id, RecordDecl* PrevDecl = nullptr);
+                            IdentifierInfo *Id, RecordDecl *PrevDecl = nullptr
+#if ENABLE_BSC
+                            ,
+                            bool DelayTypeCreation = false
+#endif
+  );
   static RecordDecl *CreateDeserialized(const ASTContext &C, GlobalDeclID ID);
 
   RecordDecl *getPreviousDecl() {
@@ -4329,6 +4369,19 @@ public:
   void setDesugaredTraitDecl(TraitDecl *TD) { DesugaredTD = TD; }
 
   TraitDecl *getDesugaredTraitDecl() { return DesugaredTD; }
+
+  /// The template or declaration that this declaration
+  /// describes or was instantiated from, respectively.
+  ///
+  /// For non-templates, this value will be null. For record
+  /// declarations that describe a class template, this will be a
+  /// pointer to a ClassTemplateDecl. For member
+  /// classes of class template specializations, this will be the
+  /// MemberSpecializationInfo referring to the member class that was
+  /// instantiated or specialized.
+  llvm::PointerUnion<ClassTemplateDecl *, MemberSpecializationInfo *>
+      TemplateOrInstantiation;
+
   BSCMethodDecl *getBSCDestructor() const;
 #endif
 
@@ -4416,6 +4469,75 @@ public:
   void setHasNonTrivialToPrimitiveCopyCUnion(bool V) {
     RecordDeclBits.HasNonTrivialToPrimitiveCopyCUnion = V;
   }
+
+#if ENABLE_BSC
+  /// The declaration for X<int>::A is a (non-templated) CXXRecordDecl
+  /// whose parent is the class template specialization X<int>. For
+  /// this declaration, getInstantiatedFromMemberClass() will return
+  /// the CXXRecordDecl X<T>::A. When a complete definition of
+  /// X<int>::A is required, it will be instantiated from the
+  /// declaration returned by getInstantiatedFromMemberClass().
+  RecordDecl *getInstantiatedFromMemberClass() const;
+
+  /// If this class is an instantiation of a member class of a
+  /// class template specialization, retrieves the member specialization
+  /// information.
+  MemberSpecializationInfo *getMemberSpecializationInfo() const;
+
+  /// Specify that this record is an instantiation of the
+  /// member class \p RD.
+  void setInstantiationOfMemberClass(RecordDecl *RD,
+                                     TemplateSpecializationKind TSK);
+
+  /// Retrieves the class template that is described by this
+  /// class declaration.
+  ///
+  /// Every class template is represented as a ClassTemplateDecl and a
+  /// CXXRecordDecl. The former contains template properties (such as
+  /// the template parameter lists) while the latter contains the
+  /// actual description of the template's
+  /// contents. ClassTemplateDecl::getTemplatedDecl() retrieves the
+  /// CXXRecordDecl that from a ClassTemplateDecl, while
+  /// getDescribedClassTemplate() retrieves the ClassTemplateDecl from
+  /// a CXXRecordDecl.
+  ClassTemplateDecl *getDescribedClassTemplate() const;
+
+  void setDescribedClassTemplate(ClassTemplateDecl *Template);
+
+  /// Determine whether this particular class is a specialization or
+  /// instantiation of a class template or member class of a class template,
+  /// and how it was instantiated or specialized.
+  TemplateSpecializationKind getTemplateSpecializationKind() const;
+
+  /// Set the kind of specialization or template instantiation this is.
+  void setTemplateSpecializationKind(TemplateSpecializationKind TSK);
+
+  /// Retrieve the record declaration from which this record could be
+  /// instantiated. Returns null if this class is not a template instantiation.
+  const RecordDecl *getTemplateInstantiationPattern() const;
+
+  RecordDecl *getTemplateInstantiationPattern() {
+    return const_cast<RecordDecl *>(const_cast<const RecordDecl *>(this)
+                                        ->getTemplateInstantiationPattern());
+  }
+
+  /// If the class is a local class [class.local], returns
+  /// the enclosing function declaration.
+  const FunctionDecl *isLocalClass() const {
+    if (const auto *RD = dyn_cast<RecordDecl>(getDeclContext()))
+      return RD->isLocalClass();
+
+    return dyn_cast<FunctionDecl>(getDeclContext());
+  }
+
+  FunctionDecl *isLocalClass() {
+    return const_cast<FunctionDecl *>(
+        const_cast<const RecordDecl *>(this)->isLocalClass());
+  }
+
+  bool isOwnedDecl() const { return RecordDeclBits.IsOwned; }
+  void setOwnedDecl(bool value) { RecordDeclBits.IsOwned = value; }
+#endif
 
   bool hasUninitializedExplicitInitFields() const {
     return RecordDeclBits.HasUninitializedExplicitInitFields;
@@ -4530,6 +4652,10 @@ public:
 private:
   /// Deserialize just the fields.
   void LoadFieldsFromExternalStorage() const;
+
+#if ENABLE_BSC
+  TraitDecl *DesugaredTD = nullptr;
+#endif
 
   /// True if a valid hash is stored in ODRHash.
   bool hasODRHash() const { return RecordDeclBits.ODRHash; }

@@ -347,6 +347,11 @@ public:
   static const TST TST_auto_type = clang::TST_auto_type;
   static const TST TST_unknown_anytype = clang::TST_unknown_anytype;
   static const TST TST_atomic = clang::TST_atomic;
+#if ENABLE_BSC
+  static const TST TST_trait = clang::TST_trait;
+  static const TST TST_This = clang::TST_This;
+  static const TST TST_conditionalType = clang::TST_conditionalType;
+#endif
 #define GENERIC_IMAGE_TYPE(ImgType, Id) \
   static const TST TST_##ImgType##_t = clang::TST_##ImgType##_t;
 #include "clang/Basic/OpenCLImageTypes.def"
@@ -356,15 +361,26 @@ public:
   static const TST TST_error = clang::TST_error;
 
   // type-qualifiers
-  enum TQ {   // NOTE: These flags must be kept in sync with Qualifiers::TQ.
+  enum TQ { // NOTE: These flags must be kept in sync with Qualifiers::TQ.
     TQ_unspecified = 0,
     TQ_const       = 1,
     TQ_restrict    = 2,
     TQ_volatile    = 4,
+#if ENABLE_BSC
+    TQ_owned       = 8,
+    TQ_borrow      = 16,
+    // Match Qualifiers::{UMask, ArrayElem} in include/clang/AST/Type.h.
+    TQ_unaligned   = 32,
+    TQ_arrayelem   = 64,
+    // This has no corresponding Qualifiers::TQ value, because it's not treated
+    // as a qualifier in our type system.
+    TQ_atomic      = 128
+#else
     TQ_unaligned   = 8,
     // This has no corresponding Qualifiers::TQ value, because it's not treated
     // as a qualifier in our type system.
     TQ_atomic      = 16
+#endif
   };
 
   /// ParsedSpecifiers - Flags to query which specifiers were applied.  This is
@@ -415,7 +431,11 @@ private:
 
   // type-qualifiers
   LLVM_PREFERRED_TYPE(TQ)
+#if ENABLE_BSC
+  unsigned TypeQualifiers : 8; // Bitwise OR of TQ.
+#else
   unsigned TypeQualifiers : 5;  // Bitwise OR of TQ.
+#endif
 
   // function-specifier
   LLVM_PREFERRED_TYPE(bool)
@@ -426,6 +446,12 @@ private:
   unsigned FS_virtual_specified : 1;
   LLVM_PREFERRED_TYPE(bool)
   unsigned FS_noreturn_specified : 1;
+#if ENABLE_BSC
+  LLVM_PREFERRED_TYPE(bool)
+  unsigned FS_async_specified : 1;
+  LLVM_PREFERRED_TYPE(SafeZoneSpecifier)
+  unsigned FS_safe_zone_specified : 2;
+#endif
 
   // friend-specifier
   LLVM_PREFERRED_TYPE(bool)
@@ -442,6 +468,13 @@ private:
     TemplateIdAnnotation *TemplateIdRep;
   };
   Expr *PackIndexingExpr = nullptr;
+
+#if ENABLE_BSC
+  llvm::Optional<bool> ConditionalCondResult;
+  ParsedType ConditionalType1;
+  ParsedType ConditionalType2;
+  Expr *ConditionalCondExpr;
+#endif
 
   /// ExplicitSpecifier - Store information about explicit spicifer.
   ExplicitSpecifier FS_explicit_specifier;
@@ -502,7 +535,11 @@ public:
   static bool isDeclRep(TST T) {
     return (T == TST_enum || T == TST_struct ||
             T == TST_interface || T == TST_union ||
-            T == TST_class);
+            T == TST_class
+#if ENABLE_BSC
+            || T == TST_trait
+#endif
+    );
   }
   static bool isTransformTypeTrait(TST T) {
     constexpr std::array<TST, 16> Traits = {
@@ -525,8 +562,11 @@ public:
         TypeSpecPipe(false), TypeSpecSat(false), ConstrainedAuto(false),
         TypeQualifiers(TQ_unspecified), FS_inline_specified(false),
         FS_forceinline_specified(false), FS_virtual_specified(false),
-        FS_noreturn_specified(false), FriendSpecifiedFirst(false),
-        ConstexprSpecifier(
+        FS_noreturn_specified(false),
+#if ENABLE_BSC
+        FS_async_specified(false), FS_safe_zone_specified(SZ_None),
+#endif
+        FriendSpecifiedFirst(false), ConstexprSpecifier(
             static_cast<unsigned>(ConstexprSpecKind::Unspecified)),
         Attrs(attrFactory), writtenBS(), ObjCQualifiers(nullptr) {}
 
@@ -653,12 +693,28 @@ public:
   SourceLocation getAtomicSpecLoc() const { return TQ_atomicLoc; }
   SourceLocation getUnalignedSpecLoc() const { return TQ_unalignedLoc; }
   SourceLocation getPipeLoc() const { return TQ_pipeLoc; }
+#if ENABLE_BSC
+  SourceLocation getOwnedSpecLoc() const { return TQ_ownedLoc; }
+  SourceLocation getBorrowSpecLoc() const { return TQ_borrowLoc; }
+  SourceLocation getArrayElemSpecLoc() const { return TQ_arrayelemLoc; }
+  void setImplTrait() { IsImplTrait = true; }
+  bool getImplTrait() { return IsImplTrait; }
+  llvm::Optional<bool> getConditionalCondResult() const { return ConditionalCondResult; }
+  ParsedType getConditionalType1() const { return ConditionalType1; }
+  ParsedType getConditionalType2() const { return ConditionalType2; }
+  Expr* getConditionalCondExpr() const { return ConditionalCondExpr; }
+#endif
   SourceLocation getEllipsisLoc() const { return EllipsisLoc; }
 
   /// Clear out all of the type qualifiers.
   void ClearTypeQualifiers() {
     TypeQualifiers = 0;
     TQ_constLoc = SourceLocation();
+#if ENABLE_BSC
+    TQ_ownedLoc = SourceLocation();
+    TQ_borrowLoc = SourceLocation();
+    TQ_arrayelemLoc = SourceLocation();
+#endif
     TQ_restrictLoc = SourceLocation();
     TQ_volatileLoc = SourceLocation();
     TQ_atomicLoc = SourceLocation();
@@ -833,6 +889,12 @@ public:
 
   void SetPackIndexingExpr(SourceLocation EllipsisLoc, Expr *Pack);
 
+#if ENABLE_BSC
+  bool SetConditionalType(SourceLocation KWLoc, const char *&PrevSpec,
+                          unsigned &DiagID, llvm::Optional<bool> CondResult,
+                          Expr *CondExpr, ParsedType Ty1, ParsedType Ty2,
+                          const PrintingPolicy &Policy);
+#endif
   bool SetTypeSpecError();
   void UpdateDeclRep(Decl *Rep) {
     assert(isDeclRep((TST) TypeSpecType));
@@ -1329,12 +1391,25 @@ struct DeclaratorChunk {
   ParsedAttributesView AttrList;
 
   struct PointerTypeInfo {
-    /// The type qualifiers: const/volatile/restrict/unaligned/atomic.
+    /// The type qualifiers: const/volatile/restrict/owned/unaligned/atomic.
     LLVM_PREFERRED_TYPE(DeclSpec::TQ)
+#if ENABLE_BSC
+    // Must hold the full DeclSpec::TQ bitmask
+    unsigned TypeQuals : 8;
+#else
     unsigned TypeQuals : 5;
+#endif
 
     /// The location of the const-qualifier, if any.
     SourceLocation ConstQualLoc;
+
+#if ENABLE_BSC
+    /// The location of the owned-qualifier, if any.
+    SourceLocation OwnedQualLoc;
+
+    /// The location of the borrow-qualifier, if any.
+    SourceLocation BorrowQualLoc;
+#endif
 
     /// The location of the volatile-qualifier, if any.
     SourceLocation VolatileQualLoc;
@@ -1363,9 +1438,13 @@ struct DeclaratorChunk {
 
   struct ArrayTypeInfo {
     /// The type qualifiers for the array:
-    /// const/volatile/restrict/__unaligned/_Atomic.
+    /// const/volatile/restrict/owned/__unaligned/_Atomic.
     LLVM_PREFERRED_TYPE(DeclSpec::TQ)
+#if ENABLE_BSC
+    unsigned TypeQuals : 8;
+#else
     unsigned TypeQuals : 5;
+#endif
 
     /// True if this dimension included the 'static' keyword.
     LLVM_PREFERRED_TYPE(bool)
@@ -1660,18 +1739,26 @@ struct DeclaratorChunk {
 
   struct BlockPointerTypeInfo {
     /// For now, sema will catch these as invalid.
-    /// The type qualifiers: const/volatile/restrict/__unaligned/_Atomic.
+    /// The type qualifiers: const/volatile/restrict/owned/__unaligned/_Atomic.
     LLVM_PREFERRED_TYPE(DeclSpec::TQ)
+#if ENABLE_BSC
+    unsigned TypeQuals : 8;
+#else
     unsigned TypeQuals : 5;
+#endif
 
     void destroy() {
     }
   };
 
   struct MemberPointerTypeInfo {
-    /// The type qualifiers: const/volatile/restrict/__unaligned/_Atomic.
+    /// The type qualifiers: const/volatile/restrict/owned/__unaligned/_Atomic.
     LLVM_PREFERRED_TYPE(DeclSpec::TQ)
+#if ENABLE_BSC
+    unsigned TypeQuals : 8;
+#else
     unsigned TypeQuals : 5;
+#endif
     /// Location of the '*' token.
     SourceLocation StarLoc;
     // CXXScopeSpec has a constructor, so it can't be a direct member.
@@ -2101,8 +2188,12 @@ public:
         ObjCWeakProperty(false), InlineStorageUsed(false),
         HasInitializer(false), Attrs(DS.getAttributePool().getFactory()),
         DeclarationAttrs(DeclarationAttrs), AsmLabel(nullptr),
-        TrailingRequiresClause(nullptr),
-        InventedTemplateParameterList(nullptr) {
+        TrailingRequiresClause(nullptr), InventedTemplateParameterList(nullptr)
+#if ENABLE_BSC
+        ,
+        IsTraitMember(false)
+#endif
+  {
     assert(llvm::all_of(DeclarationAttrs,
                         [](const ParsedAttr &AL) {
                           return (AL.isStandardAttributeSyntax() ||
@@ -2203,6 +2294,9 @@ public:
     ObjCWeakProperty = false;
     CommaLoc = SourceLocation();
     EllipsisLoc = SourceLocation();
+#if ENABLE_BSC
+    IsTraitMember = false;
+#endif
     PackIndexingExpr = nullptr;
   }
 
@@ -2418,6 +2512,12 @@ public:
   void SetIdentifier(const IdentifierInfo *Id, SourceLocation IdLoc) {
     Name.setIdentifier(Id, IdLoc);
   }
+
+#if ENABLE_BSC
+  bool getIsTraitMember() const { return IsTraitMember; }
+
+  void setIsTraitMember(bool i) { IsTraitMember = i; }
+#endif
 
   /// Set the decomposition bindings for this declarator.
   void setDecompositionBindings(

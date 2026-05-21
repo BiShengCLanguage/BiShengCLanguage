@@ -2459,7 +2459,12 @@ static bool IsStandardConversion(Sema &S, Expr* From, QualType ToType,
     SCS.Second = ICK_Floating_Conversion;
     FromType = ToType.getUnqualifiedType();
   } else if ((FromType->isRealFloatingType() &&
-              ToType->isIntegralType(S.Context)) ||
+#if ENABLE_BSC
+              ToType->isIntegralTypeInBSC(S.Context)
+#else
+              ToType->isIntegralType(S.Context)
+#endif
+                  ) ||
              (FromType->isIntegralOrUnscopedEnumerationType() &&
               ToType->isRealFloatingType())) {
 
@@ -2486,8 +2491,11 @@ static bool IsStandardConversion(Sema &S, Expr* From, QualType ToType,
     SCS.Second = SecondICK;
     SCS.Dimension = DimensionICK;
     FromType = ToType.getUnqualifiedType();
-  } else if (!S.getLangOpts().CPlusPlus &&
-             S.Context.typesAreCompatible(ToType, FromType)) {
+  } else if (!S.getLangOpts().CPlusPlus
+#if ENABLE_BSC
+             && !S.getLangOpts().BSC
+#endif
+             && S.Context.typesAreCompatible(ToType, FromType)) {
     // Compatible conversions (Clang extension for C function overloading)
     SCS.Second = ICK_Compatible_Conversion;
     FromType = ToType.getUnqualifiedType();
@@ -2557,6 +2565,17 @@ static bool IsStandardConversion(Sema &S, Expr* From, QualType ToType,
   }
 
   SCS.setToType(2, FromType);
+
+#if ENABLE_BSC
+  if (S.getLangOpts().BSC) {
+    if (TraitDecl *TD = S.TryDesugarTrait(CanonTo)) {
+      if (TD->getTypeImpledVarDecl(CanonFrom->getPointeeType()))
+        return true;
+      if (TD == S.TryDesugarTrait(FromType))
+        return true;
+    }
+  }
+#endif
 
   // If we have not converted the argument type to the parameter type,
   // this is a bad conversion sequence, unless we're resolving an overload in C.
@@ -2759,9 +2778,14 @@ bool Sema::IsIntegralPromotion(Expr *From, QualType FromType, QualType ToType) {
   if (From) {
     if (FieldDecl *MemberDecl = From->getSourceBitField()) {
       std::optional<llvm::APSInt> BitWidth;
-      if (FromType->isIntegralType(Context) &&
-          (BitWidth =
-               MemberDecl->getBitWidth()->getIntegerConstantExpr(Context))) {
+      if (
+#if ENABLE_BSC
+          FromType->isIntegralTypeInBSC(Context)
+#else
+          FromType->isIntegralType(Context)
+#endif
+          && (BitWidth =
+                  MemberDecl->getBitWidth()->getIntegerConstantExpr(Context))) {
         llvm::APSInt ToSize(BitWidth->getBitWidth(), BitWidth->isUnsigned());
         ToSize = Context.getTypeSize(ToType);
 
@@ -9209,6 +9233,11 @@ static void AddBuiltinAssignmentOperatorCandidates(Sema &S,
 /// if any, found in visible type conversion functions found in ArgExpr's type.
 static  Qualifiers CollectVRQualifiers(ASTContext &Context, Expr* ArgExpr) {
     Qualifiers VRQuals;
+#if ENABLE_BSC
+    // Don't do anything here to avoid issues with non-CXXRecordDecl types in BSC.
+    if (Context.getLangOpts().BSC)
+      return VRQuals;
+#endif
     CXXRecordDecl *ClassDecl;
     if (const MemberPointerType *RHSMPType =
             ArgExpr->getType()->getAs<MemberPointerType>())
@@ -15124,6 +15153,9 @@ Sema::CreateOverloadedUnaryOp(SourceLocation OpLoc, UnaryOperatorKind Opc,
       // We matched an overloaded operator. Build a call to that
       // operator.
 
+#if ENABLE_BSC
+      bool ArgDesugared = false;
+#endif
       // Convert the arguments.
       if (CXXMethodDecl *Method = dyn_cast<CXXMethodDecl>(FnDecl)) {
         CheckMemberOperatorAccess(OpLoc, Input, nullptr, Best->FoundDecl);
@@ -15138,6 +15170,14 @@ Sema::CreateOverloadedUnaryOp(SourceLocation OpLoc, UnaryOperatorKind Opc,
           return ExprError();
         Base = Input = InputInit.get();
       } else {
+#if ENABLE_BSC
+        if (Op == OO_Star) {
+          Input = DesugarOperatorFirstArg(FnDecl, ArgsArray);
+          if (ArgsArray[0] != Input) {
+            ArgDesugared = true;
+          }
+        }
+#endif
         // Convert the arguments.
         ExprResult InputInit
           = PerformCopyInitialization(InitializedEntity::InitializeParameter(
@@ -15163,10 +15203,23 @@ Sema::CreateOverloadedUnaryOp(SourceLocation OpLoc, UnaryOperatorKind Opc,
       ResultTy = ResultTy.getNonLValueExprType(Context);
 
       Args[0] = Input;
-      CallExpr *TheCall = CXXOperatorCallExpr::Create(
-          Context, Op, FnExpr.get(), ArgsArray, ResultTy, VK, OpLoc,
-          CurFPFeatureOverrides(),
-          static_cast<CallExpr::ADLCallKind>(Best->IsADLCandidate));
+      CallExpr *TheCall;
+#if ENABLE_BSC
+      if (getLangOpts().BSC) {
+        if (CheckIsUnsafeOverloadCall(FnExpr.get()))
+          return ExprError();
+
+        TheCall = CallExpr::Create(Context, FnExpr.get(), ArgsArray, ResultTy,
+                                   VK, OpLoc, CurFPFeatureOverrides());
+      } else {
+#endif
+        TheCall = CXXOperatorCallExpr::Create(
+            Context, Op, FnExpr.get(), ArgsArray, ResultTy, VK, OpLoc,
+            CurFPFeatureOverrides(),
+            static_cast<CallExpr::ADLCallKind>(Best->IsADLCandidate));
+#if ENABLE_BSC
+      }
+#endif
 
       if (CheckCallReturnType(FnDecl->getReturnType(), OpLoc, TheCall, FnDecl))
         return ExprError();
@@ -16805,6 +16858,14 @@ ExprResult Sema::BuildOverloadedArrowExpr(Scope *S, Expr *Base,
                           diag::err_typecheck_incomplete_tag, Base))
     return ExprError();
 
+#if ENABLE_BSC
+  if (getLangOpts().BSC) {
+    UnresolvedSet<16> Functions;
+    LookupOverloadedOperatorName(OO_Arrow, S, Functions);
+    AddNonMemberOperatorCandidates(Functions, Base, CandidateSet);
+  } else {
+#endif
+
   LookupResult R(*this, OpName, OpLoc, LookupOrdinaryName);
   LookupQualifiedName(R, Base->getType()->castAs<RecordType>()->getDecl());
   R.suppressAccessDiagnostics();
@@ -16815,6 +16876,10 @@ ExprResult Sema::BuildOverloadedArrowExpr(Scope *S, Expr *Base,
                        {}, CandidateSet,
                        /*SuppressUserConversion=*/false);
   }
+
+#if ENABLE_BSC
+  }
+#endif
 
   bool HadMultipleCandidates = (CandidateSet.size() > 1);
 
@@ -16867,6 +16932,39 @@ ExprResult Sema::BuildOverloadedArrowExpr(Scope *S, Expr *Base,
     return ExprError();
   }
   }
+
+#if ENABLE_BSC
+  if (getLangOpts().BSC) {
+    FunctionDecl *Method = cast<FunctionDecl>(Best->Function);
+    // Build the operator call.
+    ExprResult FnExpr = CreateFunctionRefExpr(
+        *this, Method, Best->FoundDecl, Base, HadMultipleCandidates, OpLoc);
+    if (FnExpr.isInvalid())
+      return ExprError();
+    if (CheckIsUnsafeOverloadCall(FnExpr.get()))
+      return ExprError();
+    QualType ResultTy = Method->getReturnType();
+    ExprValueKind VK = Expr::getValueKindForType(ResultTy);
+    ResultTy = ResultTy.getNonLValueExprType(Context);
+    Expr *Args = DesugarOperatorFirstArg(Method, Base);
+    if (Args->isLValue()) {
+      Args = ImplicitCastExpr::Create(Context, Args->getType(),
+                                      clang::CK_LValueToRValue, Args, nullptr,
+                                      VK_PRValue, FPOptionsOverride());
+    }
+    CallExpr *TheCall = CallExpr::Create(Context, FnExpr.get(), Args, ResultTy,
+                                         VK, OpLoc, CurFPFeatureOverrides());
+
+    if (CheckCallReturnType(Method->getReturnType(), OpLoc, TheCall, Method))
+      return ExprError();
+
+    if (CheckFunctionCall(Method, TheCall,
+                          Method->getType()->castAs<FunctionProtoType>()))
+      return ExprError();
+
+    return CheckForImmediateInvocation(MaybeBindToTemporary(TheCall), Method);
+  }
+#endif
 
   CheckMemberOperatorAccess(OpLoc, Base, nullptr, Best->FoundDecl);
 

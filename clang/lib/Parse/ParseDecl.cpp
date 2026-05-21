@@ -148,6 +148,18 @@ bool Parser::ParseSingleGNUAttribute(ParsedAttributes &Attrs,
   if (!AttrName)
     return true;
 
+#ifdef ENABLE_BSC
+  if (Tok.is(tok::kw_operator)) {
+    UnqualifiedId Name;
+    if (!ParseUnqualifiedIdOperator(D->getCXXScopeSpec(), false, nullptr,
+                                    Name))
+      Attrs.addNew(AttrName, Name.getBeginLoc(), nullptr,
+                   Name.getBeginLoc(), Name.OperatorFunctionId.Operator,
+                   ParsedAttr::AS_GNU);
+    return false;
+  }
+#endif
+
   SourceLocation AttrNameLoc = ConsumeToken();
 
   if (Tok.isNot(tok::l_paren)) {
@@ -1089,7 +1101,7 @@ void Parser::ParseNullabilityTypeSpecifiers(ParsedAttributes &attrs) {
     case tok::kw__Null_unspecified: {
       IdentifierInfo *AttrName = Tok.getIdentifierInfo();
       SourceLocation AttrNameLoc = ConsumeToken();
-      if (!getLangOpts().ObjC)
+      if (!getLangOpts().ObjC && !getLangOpts().BSC)
         Diag(AttrNameLoc, diag::ext_nullability)
           << AttrName;
       attrs.addNew(AttrName, AttrNameLoc, AttributeScopeInfo(), nullptr, 0,
@@ -2285,6 +2297,14 @@ Parser::DeclGroupPtrTy Parser::ParseDeclGroup(ParsingDeclSpec &DS,
                 ParseFunctionDefinition(D, TemplateInfo, &LateParsedAttrs);
           }
 
+#if ENABLE_BSC
+          FunctionDecl *FD = dyn_cast_or_null<FunctionDecl>(TheDecl);
+          if (getLangOpts().BSC && FD) {
+            SmallVector<Decl *, 8> Decls =
+                Actions.ActOnAsyncFunctionDefinition(FD);
+            return Actions.BuildDeclaratorGroup(Decls);
+          }
+#endif
           return Actions.ConvertDeclToDeclGroup(TheDecl);
         }
 
@@ -2378,6 +2398,18 @@ Parser::DeclGroupPtrTy Parser::ParseDeclGroup(ParsingDeclSpec &DS,
   D.complete(FirstDecl);
   if (FirstDecl)
     DeclsInGroup.push_back(FirstDecl);
+
+#if ENABLE_BSC
+  if (FirstDecl) {
+    FunctionDecl *FD = dyn_cast_or_null<FunctionDecl>(FirstDecl);
+    if (getLangOpts().BSC && FD && FD->isAsyncSpecified()) {
+      SmallVector<Decl *, 8> Decls = Actions.ActOnAsyncFunctionDeclaration(FD);
+      for (auto &D : Decls) {
+        DeclsInGroup.push_back(D);
+      }
+    }
+  }
+#endif
 
   bool ExpectSemi = Context != DeclaratorContext::ForInit;
 
@@ -2738,6 +2770,33 @@ Decl *Parser::ParseDeclarationAfterDeclaratorAndAttributes(
   }
   case InitKind::Uninitialized: {
     InitializerScopeRAII InitScope(*this, D, ThisDecl);
+#if ENABLE_BSC
+    VarDecl *VD = dyn_cast_or_null<VarDecl>(ThisDecl);
+    // Check if uninitialized declaration is allowed in the safe zone
+    if (Actions.IsInSafeZone() && VD) {
+      // Check if the type can be uninitialized in safe zones
+      if (!Actions.CanBeUninitializedInSafeZone(VD->getType())) {
+        Diag(Tok, diag::err_unsafe_action) << "uninitialized declarator";
+      }
+    }
+    if (getLangOpts().BSC && VD) {
+      QualType T = VD->getType();
+      if (T->isIncompleteType()) {
+        // Identify non-dependent class template specializations.
+        auto *Spec = dyn_cast_or_null<ClassTemplateSpecializationDecl>(
+            T->getAsRecordDecl());
+        if (Spec && !T->isDependentType() &&
+            T->getAs<TemplateSpecializationType>()) {
+          if (!Spec->hasDefinition()) {
+            // Force implicit instantiation.
+            Actions.InstantiateClassTemplateSpecialization(
+                VD->getLocation(), Spec, TSK_ImplicitInstantiation,
+                /*Complain=*/false);
+          }
+        }
+      }
+    }
+#endif
     Actions.ActOnUninitializedDecl(ThisDecl);
     break;
   }
@@ -3390,6 +3449,11 @@ void Parser::ParseDeclarationSpecifiers(
     DeclSpec &DS, ParsedTemplateInfo &TemplateInfo, AccessSpecifier AS,
     DeclSpecContext DSContext, LateParsedAttrList *LateAttrs,
     ImplicitTypenameContext AllowImplicitTypename) {
+#if ENABLE_BSC
+  bool BSCMethodFlag = false;
+  if (getLangOpts().BSC && DSContext != DeclSpecContext::DSC_BSC_scope_specifier)
+    BSCMethodFlag = FindUntil(tok::coloncolon);
+#endif
   if (DS.getSourceRange().isInvalid()) {
     // Start the range at the current token but make the end of the range
     // invalid.  This will make the entire range invalid unless we successfully
@@ -3453,6 +3517,51 @@ void Parser::ParseDeclarationSpecifiers(
     bool IsTemplateSpecOrInst =
         (TemplateInfo.Kind == ParsedTemplateKind::ExplicitInstantiation ||
          TemplateInfo.Kind == ParsedTemplateKind::ExplicitSpecialization);
+
+#if ENABLE_BSC
+    if (BSCMethodFlag) {
+      bool Uncombinable = DS.getTypeSpecType() == DeclSpec::TST_bool
+                  || DS.getTypeSpecType() == DeclSpec::TST_struct
+                  || DS.getTypeSpecType() == DeclSpec::TST_union
+                  || DS.getTypeSpecType() == DeclSpec::TST_enum
+                  || DS.getTypeSpecType() == DeclSpec::TST_typename;
+      // Tok cannot be tok::eof to avoid core dump
+      if (Tok.isNot(tok::eof) && PP.LookAhead(0).is(tok::coloncolon))
+        goto DoneWithDeclSpec;
+      if (Tok.isOneOf(tok::kw_struct, tok::kw_union, tok::kw_enum)) {
+        if (DS.hasTypeSpecifier())
+          goto DoneWithDeclSpec;
+      }
+      if (Tok.isOneOf(tok::kw_signed, tok::kw_unsigned)) {
+        if (DS.getTypeSpecSign() != TypeSpecifierSign::Unspecified
+            || Uncombinable
+            || DS.getTypeSpecType() == DeclSpec::TST_float
+            || DS.getTypeSpecType() == DeclSpec::TST_double)
+          goto DoneWithDeclSpec;
+      }
+      if (Tok.isOneOf(tok::kw_const, tok::kw_volatile, tok::kw_restrict)) {
+        if (DS.getTypeQualifiers() != DeclSpec::TQ_unspecified)
+          goto DoneWithDeclSpec;
+      }
+      if (Tok.isOneOf(tok::kw_void, tok::kw_char, tok::kw_int,
+                            tok::kw_float, tok::kw_double, tok::kw_bool,
+                            tok::kw__Bool)) {
+        if (DS.getTypeSpecType() != DeclSpec::TST_unspecified)
+          goto DoneWithDeclSpec;
+      }
+      if (Tok.is(tok::kw_short)) {
+        if (DS.getTypeSpecWidth() != TypeSpecifierWidth::Unspecified
+            || Uncombinable)
+          goto DoneWithDeclSpec;
+      }
+      if (Tok.is(tok::kw_long)) {
+        if (DS.getTypeSpecWidth() == TypeSpecifierWidth::Short ||
+            DS.getTypeSpecWidth() == TypeSpecifierWidth::LongLong ||
+            Uncombinable)
+          goto DoneWithDeclSpec;
+      }
+    }
+#endif
 
     switch (Tok.getKind()) {
     default:
@@ -3575,6 +3684,15 @@ void Parser::ParseDeclarationSpecifiers(
 
     case tok::coloncolon: // ::foo::bar
       // C++ scope specifier.  Annotate and loop, or bail out on error.
+#if ENABLE_BSC
+      if (DSContext == DeclSpecContext::DSC_BSC_scope_specifier)
+        goto DoneWithDeclSpec;
+      if (getLangOpts().BSC) {
+        Diag(Tok, diag::err_unsupport_global_scope);
+        ConsumeToken();
+        continue;
+      }
+#endif
       if (getLangOpts().CPlusPlus &&
           TryAnnotateCXXScopeToken(EnteringContext)) {
         if (!DS.hasTypeSpecifier())
@@ -3795,6 +3913,14 @@ void Parser::ParseDeclarationSpecifiers(
     case tok::kw_decltype:
     case tok::identifier:
     ParseIdentifier: {
+#if ENABLE_BSC
+      if (getLangOpts().BSC &&
+          Tok.getIdentifierInfo()->getName().equals("This")) {
+        isInvalid = DS.SetTypeSpecType(DeclSpec::TST_This, Loc, PrevSpec,
+                                       DiagID, Policy);
+        break;
+      }
+#endif
       // This identifier can only be a typedef name if we haven't already seen
       // a type-specifier.  Without this check we misparse:
       //  typedef int X; struct Y { short X; };  as 'short int'.
@@ -3920,11 +4046,21 @@ void Parser::ParseDeclarationSpecifiers(
                                   /*DeductionGuide=*/false,
                                   DS.isFriendSpecified()))
         goto DoneWithDeclSpec;
-
+#if ENABLE_BSC
+      bool HasOwnedQualifiers = false;
+      if (getLangOpts().BSC) {
+        HasOwnedQualifiers = (DS.getTypeQualifiers() & DeclSpec::TQ_owned);
+      }
+#endif
       ParsedType TypeRep = Actions.getTypeName(
           *Tok.getIdentifierInfo(), Tok.getLocation(), getCurScope(), nullptr,
           false, false, nullptr, false, false,
-          isClassTemplateDeductionContext(DSContext));
+          isClassTemplateDeductionContext(DSContext), nullptr
+#if ENABLE_BSC
+          ,
+          QualType(), HasOwnedQualifiers
+#endif
+      );
 
       // If this is not a typedef name, don't parse it as part of the declspec,
       // it must be an implicit int or an error.
@@ -6336,6 +6472,23 @@ void Parser::ParseTypeQualifierListOpt(
       isInvalid = DS.SetTypeQual(DeclSpec::TQ_restrict, Loc, PrevSpec, DiagID,
                                  getLangOpts());
       break;
+#if ENABLE_BSC
+    // owned-qualifier:
+    case tok::kw__Owned:
+      isInvalid = DS.SetTypeQual(DeclSpec::TQ_owned, Loc, PrevSpec, DiagID,
+                                 getLangOpts());
+      break;
+    // borrow-qualifier:
+    case tok::kw__Borrow:
+      isInvalid = DS.SetTypeQual(DeclSpec::TQ_borrow, Loc, PrevSpec, DiagID,
+                                 getLangOpts());
+      break;
+    // array element qualifier:
+    case tok::kw__ArrayElem:
+      isInvalid = DS.SetTypeQual(DeclSpec::TQ_arrayelem, Loc, PrevSpec, DiagID,
+                                 getLangOpts());
+      break;
+#endif
     case tok::kw__Atomic:
       if (!AtomicOrPtrauthAllowed)
         goto DoneWithTypeQuals;
@@ -7483,16 +7636,52 @@ void Parser::ParseFunctionDeclarator(Declarator &D,
     MaybeParseCXX11Attributes(FnAttrs);
     ProhibitAttributes(FnAttrs);
   } else {
-    if (Tok.isNot(tok::r_paren))
+    if (Tok.isNot(tok::r_paren)) {
+#if ENABLE_BSC
+      bool isDestructor = false;
+      if (getLangOpts().BSC &&
+          Actions.GetNameForDeclarator(D).getName().getNameKind() ==
+              DeclarationName::CXXDestructorName) {
+        isDestructor = true;
+      }
+      QualType ExtendedType;
+      if (D.getBSCScopeSpec().isNotEmpty() &&
+          !D.getBSCScopeSpec().getExtendedType().isNull()) {
+        ExtendedType = D.getBSCScopeSpec().getExtendedType();
+      }
+      ParseParameterDeclarationClause(
+          D.getContext(), FirstArgAttrs, ParamInfo, EllipsisLoc,
+          D.getCXXScopeSpec().isSet() &&
+              D.isFunctionDeclaratorAFunctionDeclaration(),
+          ExtendedType, isTraitMem, isDestructor);
+#else
       ParseParameterDeclarationClause(D, FirstArgAttrs, ParamInfo, EllipsisLoc);
-    else if (RequiresArg)
+#endif
+#if ENABLE_BSC
+    } else if (isTraitMem) {
+      Diag(Tok.getLocation(), diag::invalid_param_for_trait_member);
+#endif
+    } else if (RequiresArg)
       Diag(Tok, diag::err_argument_required_after_attribute);
+
+#if ENABLE_BSC
+    if (ParamInfo.size() > 0) {
+      ParmVarDecl *PD =
+          dyn_cast_or_null<ParmVarDecl>(ParamInfo.data()[0].Param);
+      if (PD && !D.getBSCScopeSpec().getExtendedType().isNull())
+        D.getBSCScopeSpec().HasThisParam = PD->IsThisParam;
+    }
+#endif
 
     // OpenCL disallows functions without a prototype, but it doesn't enforce
     // strict prototypes as in C23 because it allows a function definition to
     // have an identifier list. See OpenCL 3.0 6.11/g for more details.
     HasProto = ParamInfo.size() || getLangOpts().requiresStrictPrototypes() ||
-               getLangOpts().OpenCL;
+               getLangOpts().OpenCL
+#if ENABLE_BSC
+               || getLangOpts().BSC
+#endif
+        ;
 
     // If we have the closing ')', eat it.
     Tracker.consumeClose();
@@ -7718,7 +7907,12 @@ void Parser::ParseFunctionDeclaratorIdentifierList(
 void Parser::ParseParameterDeclarationClause(
     DeclaratorContext DeclaratorCtx, ParsedAttributes &FirstArgAttrs,
     SmallVectorImpl<DeclaratorChunk::ParamInfo> &ParamInfo,
-    SourceLocation &EllipsisLoc, bool IsACXXFunctionDeclaration) {
+    SourceLocation &EllipsisLoc, bool IsACXXFunctionDeclaration
+#if ENABLE_BSC
+    ,
+    QualType ExtendedType, bool isTraitMem, bool isDestructor
+#endif
+) {
 
   // Avoid exceeding the maximum function scope depth.
   // See https://bugs.llvm.org/show_bug.cgi?id=19607
@@ -7885,7 +8079,13 @@ void Parser::ParseParameterDeclarationClause(
       // Inform the actions module about the parameter declarator, so it gets
       // added to the current scope.
       Decl *Param =
-          Actions.ActOnParamDeclarator(getCurScope(), ParmDeclarator, ThisLoc);
+          Actions.ActOnParamDeclarator(getCurScope(), ParmDeclarator, ThisLoc
+#if ENABLE_BSC
+                                       ,
+                                       ParamInfo.size(), ExtendedType,
+                                       isDestructor
+#endif
+          );
       // Parse the default argument, if any. We parse the default
       // arguments in all dialects; the semantic analysis in
       // ActOnParamDefaultArgument will reject the default argument in

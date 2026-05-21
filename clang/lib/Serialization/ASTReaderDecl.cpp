@@ -18,6 +18,9 @@
 #include "clang/AST/ASTStructuralEquivalence.h"
 #include "clang/AST/Attr.h"
 #include "clang/AST/AttrIterator.h"
+#if ENABLE_BSC
+#include "clang/AST/BSC/DeclBSC.h"
+#endif
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclBase.h"
 #include "clang/AST/DeclCXX.h"
@@ -335,6 +338,11 @@ public:
   void VisitRecordDecl(RecordDecl *RD);
   RedeclarableResult VisitCXXRecordDeclImpl(CXXRecordDecl *D);
   void VisitCXXRecordDecl(CXXRecordDecl *D) { VisitCXXRecordDeclImpl(D); }
+#if ENABLE_BSC
+  RedeclarableResult VisitTraitDeclImpl(TraitDecl *TD);
+  void VisitTraitDecl(TraitDecl *TD) { VisitTraitDeclImpl(TD); }
+  void VisitImplTraitDecl(ImplTraitDecl *ITD);
+#endif
   RedeclarableResult
   VisitClassTemplateSpecializationDeclImpl(ClassTemplateSpecializationDecl *D);
 
@@ -342,6 +350,15 @@ public:
   VisitClassTemplateSpecializationDecl(ClassTemplateSpecializationDecl *D) {
     VisitClassTemplateSpecializationDeclImpl(D);
   }
+
+#if ENABLE_BSC
+  RedeclarableResult VisitTraitTemplateSpecializationDeclImpl(
+      TraitTemplateSpecializationDecl *D);
+  void
+  VisitTraitTemplateSpecializationDecl(TraitTemplateSpecializationDecl *D) {
+    VisitTraitTemplateSpecializationDeclImpl(D);
+  }
+#endif
 
   void VisitClassTemplatePartialSpecializationDecl(
       ClassTemplatePartialSpecializationDecl *D);
@@ -361,6 +378,9 @@ public:
   void VisitDeclaratorDecl(DeclaratorDecl *DD);
   void VisitFunctionDecl(FunctionDecl *FD);
   void VisitCXXDeductionGuideDecl(CXXDeductionGuideDecl *GD);
+#if ENABLE_BSC
+  void VisitBSCMethodDecl(BSCMethodDecl *D);
+#endif
   void VisitCXXMethodDecl(CXXMethodDecl *D);
   void VisitCXXConstructorDecl(CXXConstructorDecl *D);
   void VisitCXXDestructorDecl(CXXDestructorDecl *D);
@@ -386,6 +406,9 @@ public:
   void VisitRequiresExprBodyDecl(RequiresExprBodyDecl *D);
   RedeclarableResult VisitRedeclarableTemplateDecl(RedeclarableTemplateDecl *D);
   void VisitClassTemplateDecl(ClassTemplateDecl *D);
+#if ENABLE_BSC
+  void VisitTraitTemplateDecl(TraitTemplateDecl *D);
+#endif
   void VisitBuiltinTemplateDecl(BuiltinTemplateDecl *D);
   void VisitVarTemplateDecl(VarTemplateDecl *D);
   void VisitFunctionTemplateDecl(FunctionTemplateDecl *D);
@@ -839,6 +862,71 @@ RedeclarableResult ASTDeclReader::VisitRecordDeclImpl(RecordDecl *RD) {
   RD->setParamDestroyedInCallee(RecordDeclBits.getNextBit());
   RD->setArgPassingRestrictions(
       (RecordArgPassingKind)RecordDeclBits.getNextBits(/*Width=*/2));
+
+#if ENABLE_BSC
+  RD->setOwnedDecl(Record.readInt());
+  ASTContext &C = Reader.getContext();
+
+  enum CXXRecKind {
+    CXXRecNotTemplate = 0,
+    CXXRecTemplate,
+    CXXRecMemberSpecialization,
+    CXXLambda
+  };
+  switch ((CXXRecKind)Record.readInt()) {
+  case CXXRecNotTemplate:
+    // Merged when we merge the folding set entry in the primary template.
+    if (!isa<ClassTemplateSpecializationDecl>(RD))
+      mergeRedeclarable(RD, Redecl);
+    Record.readInt();
+    break;
+  case CXXRecTemplate: {
+    // Merged when we merge the template.
+    auto *Template = readDeclAs<ClassTemplateDecl>();
+    if (auto *CXXRD = dyn_cast<CXXRecordDecl>(RD))
+      CXXRD->TemplateOrInstantiation = Template;
+    if (!Template->getTemplatedDecl()) {
+      // We've not actually loaded the ClassTemplateDecl yet, because we're
+      // currently being loaded as its pattern. Rely on it to set up our
+      // TypeForDecl (see VisitClassTemplateDecl).
+      //
+      // Beware: we do not yet know our canonical declaration, and may still
+      // get merged once the surrounding class template has got off the ground.
+      DeferredTypeID = 0;
+    }
+    break;
+  }
+  case CXXRecMemberSpecialization: {
+    auto *CRD = readDeclAs<CXXRecordDecl>();
+    auto TSK = (TemplateSpecializationKind)Record.readInt();
+    SourceLocation POI = readSourceLocation();
+    MemberSpecializationInfo *MSI = new (C) MemberSpecializationInfo(CRD, TSK);
+    MSI->setPointOfInstantiation(POI);
+    if (auto *CXXRD = dyn_cast<CXXRecordDecl>(RD))
+      CXXRD->TemplateOrInstantiation = MSI;
+    mergeRedeclarable(RD, Redecl);
+    break;
+  }
+  case CXXLambda: {
+    if (auto *CXXRD = dyn_cast<CXXRecordDecl>(RD)) {
+      Decl *LambdaContext = readDecl();
+      unsigned IndexInLambdaContext = 0;
+      if (LambdaContext)
+        IndexInLambdaContext = Record.readInt();
+      if (LambdaContext)
+        MergeImpl.mergeLambda(CXXRD, Redecl, *LambdaContext,
+                              IndexInLambdaContext);
+      else
+        mergeRedeclarable(RD, Redecl);
+    } else {
+      // Not a CXXRecordDecl - skip lambda data
+      readDecl();
+    }
+    break;
+  }
+  }
+#endif
+
   return Redecl;
 }
 
@@ -872,6 +960,23 @@ void ASTDeclReader::VisitRecordDecl(RecordDecl *RD) {
     }
   }
 }
+
+#if ENABLE_BSC
+ASTDeclReader::RedeclarableResult
+ASTDeclReader::VisitTraitDeclImpl(TraitDecl *TD) {
+  RedeclarableResult Redecl = VisitTagDecl(TD);
+  TD->setTrait(readDeclAs<RecordDecl>());
+  TD->setOwnedTrait(readDeclAs<RecordDecl>());
+  TD->setBorrowTrait(readDeclAs<RecordDecl>());
+  TD->setVtable(readDeclAs<RecordDecl>());
+  return Redecl;
+}
+
+void ASTDeclReader::VisitImplTraitDecl(ImplTraitDecl *ITD) {
+  VisitRedeclarable(ITD);
+  VisitDeclaratorDecl(ITD);
+}
+#endif
 
 void ASTDeclReader::VisitValueDecl(ValueDecl *VD) {
   VisitNamedDecl(VD);
@@ -1072,6 +1177,11 @@ void ASTDeclReader::VisitFunctionDecl(FunctionDecl *FD) {
   FD->setUsesSEHTry(FunctionDeclBits.getNextBit());
   FD->setIsDestroyingOperatorDelete(FunctionDeclBits.getNextBit());
   FD->setIsTypeAwareOperatorNewOrDelete(FunctionDeclBits.getNextBit());
+
+#if ENABLE_BSC
+  FD->setSafeZoneSpecifier(static_cast<SafeZoneSpecifier>(Record.readInt()));
+  FD->setAsyncSpecified(Record.readInt());
+#endif
 
   FD->EndRangeLoc = readSourceLocation();
   if (FD->isExplicitlyDefaulted())
@@ -2216,6 +2326,7 @@ RedeclarableResult ASTDeclReader::VisitCXXRecordDeclImpl(CXXRecordDecl *D) {
 
   ASTContext &C = Reader.getContext();
 
+#if !ENABLE_BSC
   enum CXXRecKind {
     CXXRecNotTemplate = 0,
     CXXRecTemplate,
@@ -2305,6 +2416,14 @@ void ASTDeclReader::VisitCXXDeductionGuideDecl(CXXDeductionGuideDecl *D) {
       static_cast<CXXDeductionGuideDecl::SourceDeductionGuideKind>(
           Record.readInt()));
 }
+
+#if ENABLE_BSC
+void ASTDeclReader::VisitBSCMethodDecl(BSCMethodDecl *D) {
+  VisitFunctionDecl(D);
+  D->setExtendedType(Record.readQualType());
+  D->setHasThisParam(Record.readInt());
+}
+#endif
 
 void ASTDeclReader::VisitCXXMethodDecl(CXXMethodDecl *D) {
   VisitFunctionDecl(D);

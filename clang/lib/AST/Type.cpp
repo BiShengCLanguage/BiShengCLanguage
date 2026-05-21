@@ -1682,6 +1682,18 @@ QualType QualType::getAtomicUnqualifiedType() const {
   return T.getUnqualifiedType();
 }
 
+#if ENABLE_BSC
+void QualType::removeLocalArrayElem(ASTContext &Ctx) {
+  if (!isLocalArrayElemQualified())
+    return;
+  SplitQualType S = split();
+  Qualifiers Qs = S.Quals;
+  assert(Qs.hasArrayElem() && "local _ArrayElem should live in split qualifiers");
+  Qs.removeArrayElem();
+  *this = Ctx.getQualifiedType(S.Ty, Qs);
+}
+#endif
+
 std::optional<ArrayRef<QualType>>
 Type::getObjCSubstitutions(const DeclContext *dc) const {
   // Look through method scopes.
@@ -2126,6 +2138,21 @@ bool Type::isIntegralType(const ASTContext &Ctx) const {
   return isBitIntType();
 }
 
+#if ENABLE_BSC
+// Consistent with C++ rules in operator overload.
+bool Type::isIntegralTypeInBSC(const ASTContext &Ctx) const {
+  if (const auto *BT = dyn_cast<BuiltinType>(CanonicalType))
+    return BT->getKind() >= BuiltinType::Bool &&
+           BT->getKind() <= BuiltinType::Int128;
+
+  if (!Ctx.getLangOpts().CPlusPlus && !Ctx.getLangOpts().BSC)
+    if (const auto *ET = dyn_cast<EnumType>(CanonicalType))
+      return ET->getDecl()->isComplete();
+
+  return isBitIntType();
+}
+#endif
+
 bool Type::isIntegralOrUnscopedEnumerationType() const {
   if (const auto *BT = dyn_cast<BuiltinType>(CanonicalType))
     return BT->isInteger();
@@ -2471,6 +2498,14 @@ bool Type::isIncompleteType(NamedDecl **Def) const {
       *Def = Rec;
     return true;
   }
+  #if ENABLE_BSC
+  case Trait: {
+    TraitDecl *Rec = cast<TraitType>(CanonicalType)->getDecl();
+    if (Def)
+      *Def = Rec;
+    return !Rec->isCompleteDefinition();
+  }
+  #endif
   case ConstantArray:
   case VariableArray:
     // An array is incomplete if its element type is incomplete
@@ -3243,6 +3278,10 @@ TypeWithKeyword::getKeywordForTypeSpec(unsigned TypeSpec) {
     return ElaboratedTypeKeyword::Union;
   case TST_enum:
     return ElaboratedTypeKeyword::Enum;
+  #if ENABLE_BSC
+  case TST_trait:
+    return ElaboratedTypeKeyword::Trait;
+  #endif
   }
 }
 
@@ -3258,6 +3297,10 @@ TagTypeKind TypeWithKeyword::getTagTypeKindForTypeSpec(unsigned TypeSpec) {
     return TagTypeKind::Union;
   case TST_enum:
     return TagTypeKind::Enum;
+  #if ENABLE_BSC
+  case TST_trait:
+    return TagTypeKind::Trait;
+  #endif
   }
 
   llvm_unreachable("Type specifier is not a tag type kind.");
@@ -3276,6 +3319,10 @@ TypeWithKeyword::getKeywordForTagTypeKind(TagTypeKind Kind) {
     return ElaboratedTypeKeyword::Union;
   case TagTypeKind::Enum:
     return ElaboratedTypeKeyword::Enum;
+  #if ENABLE_BSC
+  case TagTypeKind::Trait:
+    return ElaboratedTypeKeyword::Trait;
+  #endif
   }
   llvm_unreachable("Unknown tag type kind.");
 }
@@ -3293,6 +3340,10 @@ TypeWithKeyword::getTagTypeKindForKeyword(ElaboratedTypeKeyword Keyword) {
     return TagTypeKind::Union;
   case ElaboratedTypeKeyword::Enum:
     return TagTypeKind::Enum;
+  #if ENABLE_BSC
+  case ElaboratedTypeKeyword::Trait:
+    return TagTypeKind::Trait;
+  #endif
   case ElaboratedTypeKeyword::None: // Fall through.
   case ElaboratedTypeKeyword::Typename:
     llvm_unreachable("Elaborated type keyword is not a tag type kind.");
@@ -3310,6 +3361,9 @@ bool TypeWithKeyword::KeywordIsTagTypeKind(ElaboratedTypeKeyword Keyword) {
   case ElaboratedTypeKeyword::Interface:
   case ElaboratedTypeKeyword::Union:
   case ElaboratedTypeKeyword::Enum:
+  #if ENABLE_BSC
+  case ElaboratedTypeKeyword::Trait:
+  #endif
     return true;
   }
   llvm_unreachable("Unknown elaborated type keyword.");
@@ -3331,6 +3385,10 @@ StringRef TypeWithKeyword::getKeywordName(ElaboratedTypeKeyword Keyword) {
     return "union";
   case ElaboratedTypeKeyword::Enum:
     return "enum";
+  #if ENABLE_BSC
+  case ElaboratedTypeKeyword::Trait:
+    return "_Trait";
+  #endif
   }
 
   llvm_unreachable("Unknown elaborated type keyword.");
@@ -3502,6 +3560,10 @@ StringRef BuiltinType::getName(const PrintingPolicy &Policy) const {
   case Char32:
     return "char32_t";
   case NullPtr:
+  #if ENABLE_BSC
+    if (Policy.NullptrTypeInBSC)
+      return "nullptr_t";
+  #endif
     return Policy.NullptrTypeInNamespace ? "std::nullptr_t" : "nullptr_t";
   case Overload:
     return "<overloaded function type>";
@@ -3707,6 +3769,11 @@ FunctionProtoType::FunctionProtoType(QualType result, ArrayRef<QualType> params,
   FunctionTypeBits.Variadic = epi.Variadic;
   FunctionTypeBits.HasTrailingReturn = epi.HasTrailingReturn;
   FunctionTypeBits.CFIUncheckedCallee = epi.CFIUncheckedCallee;
+#if ENABLE_BSC
+  // transform enum 'SafeZoneSpecifier' type to bit value 0 or 1.
+  // unsafe function value is bit 0, safe function value is bit 1.
+  FunctionTypeBits.SafeZoneSpec = epi.SafeZoneSpec & 1;
+#endif
 
   if (epi.requiresFunctionProtoTypeExtraBitfields()) {
     FunctionTypeBits.HasExtraBitfields = true;
@@ -3966,6 +4033,9 @@ void FunctionProtoType::Profile(llvm::FoldingSetNodeID &ID, QualType Result,
     for (unsigned i = 0; i != NumParams; ++i)
       ID.AddInteger(epi.ExtParameterInfos[i].getOpaqueValue());
   }
+#if ENABLE_BSC
+  ID.AddInteger(epi.SafeZoneSpec & 1);
+#endif
 
   epi.ExtInfo.Profile(ID);
 
@@ -4749,7 +4819,11 @@ static CachedProperties computeCachedProperties(const Type *T) {
     return CachedProperties(Linkage::External, false);
 
   case Type::Record:
-  case Type::Enum: {
+  case Type::Enum:
+  #if ENABLE_BSC
+  case Type::Trait:
+  #endif
+  {
     const TagDecl *Tag = cast<TagType>(T)->getDecl();
 
     // C++ [basic.link]p8:
@@ -4987,6 +5061,9 @@ bool Type::canHaveNullability(bool ResultIfUnknown) const {
   case Type::UnresolvedUsing:
   case Type::TypeOfExpr:
   case Type::TypeOf:
+  #if ENABLE_BSC
+  case Type::Conditional:
+  #endif
   case Type::Decltype:
   case Type::PackIndexing:
   case Type::UnaryTransform:
@@ -5104,7 +5181,13 @@ bool Type::canHaveNullability(bool ResultIfUnknown) const {
   case Type::FunctionNoProto:
   case Type::DeducedTemplateSpecialization:
   case Type::Enum:
+  #if ENABLE_BSC
+  case Type::Trait:
+  #endif
   case Type::InjectedClassName:
+  #if ENABLE_BSC
+  case Type::InjectedTraitName:
+  #endif
   case Type::PackExpansion:
   case Type::ObjCObject:
   case Type::ObjCInterface:

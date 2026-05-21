@@ -72,7 +72,11 @@ class Type;
 class Attr;
 
 enum {
+  #if ENABLE_BSC
+  TypeAlignmentInBits = 6,
+  #else
   TypeAlignmentInBits = 4,
+  #endif
   TypeAlignment = 1 << TypeAlignmentInBits
 };
 
@@ -347,7 +351,13 @@ public:
     Const = 0x1,
     Restrict = 0x2,
     Volatile = 0x4,
+    #if ENABLE_BSC
+    Owned    = 0x8,
+    Borrow   = 0x10,
+    CVRMask = Const | Volatile | Restrict | Owned | Borrow
+    #else
     CVRMask = Const | Volatile | Restrict
+    #endif
   };
 
   enum GC {
@@ -385,11 +395,19 @@ public:
 
   enum : uint64_t {
     /// The maximum supported address space number.
-    /// 23 bits should be enough for anyone.
+    /// 21 bits should be enough for anyone.
+    #if ENABLE_BSC
+    MaxAddressSpace = 0x1fffffu,
+    #else
     MaxAddressSpace = 0x7fffffu,
+    #endif
 
     /// The width of the "fast" qualifier mask.
+    #if ENABLE_BSC
+    FastWidth = 5,
+    #else
     FastWidth = 3,
+    #endif
 
     /// The fast qualifier mask.
     FastMask = (1 << FastWidth) - 1
@@ -866,8 +884,13 @@ public:
   void Profile(llvm::FoldingSetNodeID &ID) const { ID.AddInteger(Mask); }
 
 private:
+  #if ENABLE_BSC
+  // bits:     |0 1 2 3 4|5|6|7 .. 8|9 .. 11|12 ...   31|32 ... 63|
+  //           |C R V O B|U|A|GCAttr|Lifetime|AddressSpace| PtrAuth |
+  #else
   // bits:     |0 1 2|3|4 .. 5|6  ..  8|9   ...   31|32 ... 63|
   //           |C R V|U|GCAttr|Lifetime|AddressSpace| PtrAuth |
+  #endif
   uint64_t Mask = 0;
   static_assert(sizeof(PointerAuthQualifier) == sizeof(uint32_t),
                 "PointerAuthQualifier must be 32 bits");
@@ -875,15 +898,34 @@ private:
   static constexpr uint64_t PtrAuthShift = 32;
   static constexpr uint64_t PtrAuthMask = UINT64_C(0xffffffff) << PtrAuthShift;
 
+  #if ENABLE_BSC
+  static constexpr uint64_t UMask = 0x20;
+  static constexpr uint64_t UShift = 5;
+  static constexpr uint64_t ArrayElemMask = 0x40;
+  static constexpr uint64_t ArrayElemShift = 6;
+  static constexpr uint64_t GCAttrMask = 0x180;
+  static constexpr uint64_t GCAttrShift = 7;
+  static constexpr uint64_t LifetimeMask = 0xE00;
+  static constexpr uint64_t LifetimeShift = 9;
+  #else
   static constexpr uint64_t UMask = 0x8;
   static constexpr uint64_t UShift = 3;
   static constexpr uint64_t GCAttrMask = 0x30;
   static constexpr uint64_t GCAttrShift = 4;
   static constexpr uint64_t LifetimeMask = 0x1C0;
   static constexpr uint64_t LifetimeShift = 6;
+  #endif
   static constexpr uint64_t AddressSpaceMask =
+  #if ENABLE_BSC
+      ~(CVRMask | UMask | ArrayElemMask | GCAttrMask | LifetimeMask | PtrAuthMask);
+  #else
       ~(CVRMask | UMask | GCAttrMask | LifetimeMask | PtrAuthMask);
+  #endif
+  #if ENABLE_BSC
+  static constexpr uint64_t AddressSpaceShift = 12;
+  #else
   static constexpr uint64_t AddressSpaceShift = 9;
+  #endif
 };
 
 class QualifiersAndAtomic {
@@ -1115,6 +1157,36 @@ public:
   /// Determine whether this type is const-qualified.
   bool isConstQualified() const;
 
+  #if ENABLE_BSC
+  /// Determine whether this particular QualType instance has the
+  /// "owned" qualifier set, without looking through typedefs that may have
+  /// added "owned" at a different level.
+  bool isLocalOwnedQualified() const {
+    return (getLocalFastQualifiers() & Qualifiers::Owned);
+  }
+
+  /// Determine whether this type is owned-qualified.
+  bool isOwnedQualified() const;
+
+  /// Determine whether this particular QualType instance has the
+  /// "borrow" qualifier set, without looking through typedefs that may have
+  /// added "borrow" at a different level.
+  bool isLocalBorrowQualified() const {
+    return (getLocalFastQualifiers() & Qualifiers::Borrow);
+  }
+
+  /// Determine whether this type is borrow-qualified.
+  bool isBorrowQualified() const;
+
+  /// Determine whether this particular QualType instance has the
+  /// "arrayelem" qualifier set, without looking through typedefs that may have
+  /// added it at a different level.
+  bool isLocalArrayElemQualified() const;
+
+  /// Determine whether this type is arrayelem-qualified.
+  bool isArrayElemQualified() const;
+  #endif
+
   enum class NonConstantStorageReason {
     MutableField,
     NonConstNonReferenceType,
@@ -1308,6 +1380,11 @@ public:
   }
 
   void removeLocalConst();
+  #if ENABLE_BSC
+  void removeLocalOwned();
+  void removeLocalBorrow();
+  void removeLocalArrayElem(ASTContext &Ctx);
+  #endif
   void removeLocalVolatile();
   void removeLocalRestrict();
 
@@ -2081,6 +2158,9 @@ protected:
     ///
     /// C++ 8.3.5p4: The return type, the parameter type list and the
     /// cv-qualifier-seq, [...], are part of the function type.
+    ///
+    /// BSC adds extra fast qualifiers here beyond the default C/C++ layout,
+    /// which can increase the bit count enough to grow sizeof(Type).
     LLVM_PREFERRED_TYPE(Qualifiers)
     unsigned FastTypeQuals : Qualifiers::FastWidth;
     /// Whether this function has extended Qualifiers.
@@ -2121,6 +2201,11 @@ protected:
     /// somewhat easy to exceed with metaprogramming and so we would like to
     /// keep NumParams as wide as reasonably possible.
     unsigned NumParams : FunctionTypeNumParamsWidth;
+
+#if ENABLE_BSC
+    // Whether the function is safe. 0 is unsafe, 1 is safe.
+    unsigned SafeZoneSpec : 1;
+#endif
   };
 
   class ObjCObjectTypeBitfields {
@@ -2418,6 +2503,10 @@ protected:
     DependentTemplateSpecializationTypeBitfields
       DependentTemplateSpecializationTypeBits;
     PackExpansionTypeBitfields PackExpansionTypeBits;
+    // Add some debug code. Bellow will fail now.
+    // static_assert(sizeof(FunctionTypeBitfields) <= 8,
+    //               "FunctionTypeBitfields is larger than 8 bytes!");
+    // TODO: Investigate if its worth it to break above static_assert.
     CountAttributedTypeBitfields CountAttributedTypeBits;
   };
 
@@ -2435,6 +2524,8 @@ protected:
   Type(TypeClass tc, QualType canon, TypeDependence Dependence)
       : ExtQualsTypeCommonBase(this,
                                canon.isNull() ? QualType(this_(), 0) : canon) {
+    // Add owned, borrow, sizeof(FunctionTypeBitfields) > 8 now.
+    // sizeof(Type) is larger too.
     static_assert(sizeof(*this) <=
                       alignof(decltype(*this)) + sizeof(ExtQualsTypeCommonBase),
                   "changing bitfields changed sizeof(Type)!");
@@ -2657,6 +2748,9 @@ public:
   bool isAnyCharacterType() const;
   bool isUnicodeCharacterType() const;
   bool isIntegralType(const ASTContext &Ctx) const;
+#if ENABLE_BSC
+  bool isIntegralTypeInBSC(const ASTContext &Ctx) const;
+#endif
 
   /// Determine whether this type is an integral or enumeration type.
   bool isIntegralOrEnumerationType() const;
@@ -2720,6 +2814,17 @@ public:
   bool isArrayParameterType() const;
   bool isDependentSizedArrayType() const;
   bool isRecordType() const;
+  #if ENABLE_BSC
+  bool isTraitType() const;
+  bool isTraitPointerType() const;
+  bool hasTraitType() const;
+  bool isBSCCalculatedTypeInCompileTime() const;
+  bool checkFunctionProtoType(SafeZoneSpecifier SZS) const;
+  bool isOwnedStructureType() const;
+  bool isOwnedTemplateSpecializationType() const;
+  bool isMoveSemanticType() const;
+  bool isTrivialDataType() const;
+  #endif
   bool isClassType() const;
   bool isStructureType() const;
   bool isStructureTypeWithFlexibleArrayMember() const;
@@ -3413,6 +3518,11 @@ public:
   }
 
   static bool classof(const Type *T) { return T->getTypeClass() == Pointer; }
+  #if ENABLE_BSC
+  bool hasOwnedFields() const;
+
+  bool hasBorrowFields() const;
+  #endif
 };
 
 /// [BoundsSafety] Represents information of declarations referenced by the
@@ -5422,6 +5532,9 @@ public:
     unsigned Variadic : 1;
     LLVM_PREFERRED_TYPE(bool)
     unsigned HasTrailingReturn : 1;
+#if ENABLE_BSC
+    SafeZoneSpecifier SafeZoneSpec = SZ_None;
+#endif
     LLVM_PREFERRED_TYPE(bool)
     unsigned CFIUncheckedCallee : 1;
     unsigned AArch64SMEAttributes : 9;
@@ -5605,6 +5718,9 @@ public:
     ExtProtoInfo EPI;
     EPI.ExtInfo = getExtInfo();
     EPI.Variadic = isVariadic();
+#if ENABLE_BSC
+    EPI.SafeZoneSpec = getFunSafeZoneSpecifier();
+#endif
     EPI.EllipsisLoc = getEllipsisLoc();
     EPI.HasTrailingReturn = hasTrailingReturn();
     EPI.CFIUncheckedCallee = hasCFIUncheckedCallee();
@@ -7275,6 +7391,50 @@ public:
   }
 };
 
+#if ENABLE_BSC
+class InjectedTraitNameType : public Type {
+  friend class ASTContext; // ASTContext creates these.
+  friend class ASTNodeImporter;
+  friend class ASTReader; // FIXME: ASTContext::InjectedTraitNameType is not
+                          // currently suitable for AST reading, too much
+                          // interdependencies.
+  template <class T> friend class serialization::AbstractTypeReader;
+
+  TraitDecl *Decl;
+
+  QualType InjectedType;
+
+  InjectedTraitNameType(TraitDecl *D, QualType TST)
+      : Type(InjectedTraitName, QualType(),
+             TypeDependence::DependentInstantiation),
+        Decl(D), InjectedType(TST) {
+    assert(isa<TemplateSpecializationType>(TST));
+    assert(!TST.hasQualifiers());
+    assert(TST->isDependentType());
+  }
+
+public:
+  QualType getInjectedSpecializationType() const { return InjectedType; }
+
+  const TemplateSpecializationType *getInjectedTST() const {
+    return cast<TemplateSpecializationType>(InjectedType.getTypePtr());
+  }
+
+  TemplateName getTemplateName() const {
+    return getInjectedTST()->getTemplateName();
+  }
+
+  TraitDecl *getDecl() const;
+
+  bool isSugared() const { return false; }
+  QualType desugar() const { return QualType(this, 0); }
+
+  static bool classof(const Type *T) {
+    return T->getTypeClass() == InjectedTraitName;
+  }
+};
+#endif
+
 /// The elaboration keyword that precedes a qualified type name or
 /// introduces an elaborated-type-specifier.
 enum class ElaboratedTypeKeyword {
@@ -7292,6 +7452,11 @@ enum class ElaboratedTypeKeyword {
 
   /// The "enum" keyword introduces the elaborated-type-specifier.
   Enum,
+
+  #if ENABLE_BSC
+  /// The "trait" keyword introduces the elaborated-type-specifier.
+  Trait,
+  #endif
 
   /// The "typename" keyword precedes the qualified type name, e.g.,
   /// \c typename T::type.
@@ -7317,6 +7482,11 @@ enum class TagTypeKind {
 
   /// The "enum" keyword.
   Enum
+
+  #if ENABLE_BSC
+  /// The "trait" keyword.
+  , Trait
+  #endif
 };
 
 /// A helper class for Type nodes having an ElaboratedTypeKeyword.

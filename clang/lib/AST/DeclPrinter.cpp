@@ -23,6 +23,9 @@
 #include "clang/Basic/Module.h"
 #include "clang/Basic/SourceManager.h"
 #include "llvm/Support/raw_ostream.h"
+#if ENABLE_BSC
+#include "clang/AST/BSC/MangleBSC.h"
+#endif
 using namespace clang;
 
 namespace {
@@ -279,6 +282,13 @@ bool DeclPrinter::prettyPrintAttributes(const Decl *D,
 #define PRAGMA_SPELLING_ATTR(X) case attr::X:
 #include "clang/Basic/AttrList.inc"
         break;
+#if ENABLE_BSC
+      case attr::Operator:
+        if (Policy.RewriteBSC) {
+          continue;
+        }
+        LLVM_FALLTHROUGH;
+#endif
       default:
         AttrPosAsWritten APos = getPosAsWritten(A, D);
         assert(APos != AttrPosAsWritten::Default &&
@@ -775,13 +785,21 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
     prettyPrintAttributes(D, AttrPosAsWritten::Left);
   }
 
-  if (D->isFunctionTemplateSpecialization())
-    Out << "template<> ";
-  else if (!D->getDescribedFunctionTemplate()) {
+  if (D->isFunctionTemplateSpecialization()) {
+#if ENABLE_BSC
+    if (!Context.getLangOpts().BSC)
+#endif
+      Out << "template<> ";
+  } else if (!D->getDescribedFunctionTemplate()) {
     for (unsigned I = 0, NumTemplateParams = D->getNumTemplateParameterLists();
          I < NumTemplateParams; ++I)
       printTemplateParameters(D->getTemplateParameterList(I));
   }
+
+#if ENABLE_BSC
+  if (Policy.RewriteBSC)
+    prettyPrintAttributes(D, AttrPosAsWritten::Left);
+#endif
 
   CXXConstructorDecl *CDecl = dyn_cast<CXXConstructorDecl>(D);
   CXXConversionDecl *ConversionDecl = dyn_cast<CXXConversionDecl>(D);
@@ -797,10 +815,18 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
     }
 
     if (D->isInlineSpecified())  Out << "inline ";
+#if ENABLE_BSC
+    if (D->isAsyncSpecified())
+      Out << "async ";
+#endif
     if (D->isVirtualAsWritten()) Out << "virtual ";
     if (D->isModulePrivate())    Out << "__module_private__ ";
-    if (D->isConstexprSpecified() && !D->isExplicitlyDefaulted())
-      Out << "constexpr ";
+    if (D->isConstexprSpecified() && !D->isExplicitlyDefaulted()) {
+#if ENABLE_BSC
+      if (!Policy.RewriteBSC)
+#endif
+        Out << "constexpr ";
+    }
     if (D->isConsteval())        Out << "consteval ";
     else if (D->isImmediateFunction())
       Out << "immediate ";
@@ -808,6 +834,23 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
     if (ExplicitSpec.isSpecified())
       printExplicitSpecifier(ExplicitSpec, Out, Policy, Indentation, Context);
   }
+
+#if ENABLE_BSC
+  // Since template instantiation happend per file, we have to add static
+  // keyword to tempalte instantiated functions while rewriting. Otherwise, it
+  // may have multi-definition problems.
+  if (Policy.RewriteBSC) {
+    bool OwnedStructFlag = false;
+    if (const RecordDecl *RD = dyn_cast<RecordDecl>(D->getDeclContext())) {
+        if (RD->getTypeForDecl() && RD->getTypeForDecl()->isOwnedStructureType() && !D->isOutOfLine()) {
+          OwnedStructFlag = true;
+        }
+    }
+    if ((D->isTemplateInstantiation() || OwnedStructFlag) && D->getStorageClass() != SC_Static) {
+      Out << "static ";
+    }
+  }
+#endif
 
   PrintingPolicy SubPolicy(Policy);
   SubPolicy.SuppressSpecifiers = false;
@@ -848,8 +891,12 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
     if (TArgAsWritten && !Policy.PrintAsCanonical)
       TArgPrinter.printTemplateArguments(TArgAsWritten->arguments(), nullptr);
     else if (const TemplateArgumentList *TArgs =
-                 D->getTemplateSpecializationArgs())
-      TArgPrinter.printTemplateArguments(TArgs->asArray(), nullptr);
+                 D->getTemplateSpecializationArgs()) {
+#if ENABLE_BSC
+      if (!(Context.getLangOpts().BSC && D->isTemplateInstantiation()))
+#endif
+        TArgPrinter.printTemplateArguments(TArgs->asArray(), nullptr);
+    }
   }
 
   QualType Ty = D->getType();
@@ -965,7 +1012,10 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
     Ty.print(Out, Policy, Proto);
   }
 
-  prettyPrintAttributes(D, AttrPosAsWritten::Right);
+#if ENABLE_BSC
+  if (!Policy.RewriteBSC)
+#endif
+    prettyPrintAttributes(D, AttrPosAsWritten::Right);
 
   if (D->isPureVirtual())
     Out << " = 0";
@@ -1040,6 +1090,10 @@ void DeclPrinter::VisitFriendDecl(FriendDecl *D) {
 
 void DeclPrinter::VisitFieldDecl(FieldDecl *D) {
   prettyPrintPragmas(D);
+#if ENABLE_BSC
+  if (Policy.RewriteBSC)
+    prettyPrintAttributes(D, AttrPosAsWritten::Left);
+#endif
   // FIXME: add printing of pragma attributes if required.
   if (!Policy.SuppressSpecifiers && D->isMutable())
     Out << "mutable ";
@@ -1109,7 +1163,10 @@ void DeclPrinter::VisitVarDecl(VarDecl *D) {
       Out << "__module_private__ ";
 
     if (D->isConstexpr()) {
-      Out << "constexpr ";
+#if ENABLE_BSC
+      if (!Policy.RewriteBSC)
+#endif
+        Out << "constexpr ";
       T.removeLocalConst();
     }
   }
@@ -1118,12 +1175,30 @@ void DeclPrinter::VisitVarDecl(VarDecl *D) {
       !Policy.SuppressUnwrittenScope)
     MaybePrintTagKeywordIfSupressingScopes(Policy, T, Out);
 
-  printDeclType(T, (isa<ParmVarDecl>(D) && Policy.CleanUglifiedParameters &&
-                    D->getIdentifier())
-                       ? D->getIdentifier()->deuglifiedName()
-                       : D->getName());
+#if ENABLE_BSC
+  auto *RD = dyn_cast<RecordDecl>(D->getDeclContext());
+  if (RD && RD->isOwnedDecl()) {
+    std::string VarTypeName = MangleBSCContext::getBSCTypeName(
+        RD->getTypeForDecl()->getCanonicalTypeInternal(), Policy);
+    std::string VarName = VarTypeName + "_" + D->getNameAsString();
+    printDeclType(T, (isa<ParmVarDecl>(D) && Policy.CleanUglifiedParameters &&
+                      D->getIdentifier())
+                         ? D->getIdentifier()->deuglifiedName()
+                         : StringRef(VarName.c_str()));
+  } else {
+#endif
+    printDeclType(T, (isa<ParmVarDecl>(D) && Policy.CleanUglifiedParameters &&
+                      D->getIdentifier())
+                         ? D->getIdentifier()->deuglifiedName()
+                         : D->getName());
+#if ENABLE_BSC
+  }
+#endif
 
-  prettyPrintAttributes(D, AttrPosAsWritten::Right);
+#if ENABLE_BSC
+  if (!Policy.RewriteBSC)
+#endif
+    prettyPrintAttributes(D, AttrPosAsWritten::Right);
 
   Expr *Init = D->getInit();
   if (!Policy.SuppressInitializers && Init) {
@@ -1177,7 +1252,12 @@ void DeclPrinter::VisitImportDecl(ImportDecl *D) {
 }
 
 void DeclPrinter::VisitStaticAssertDecl(StaticAssertDecl *D) {
-  Out << "static_assert(";
+#if ENABLE_BSC
+  if (Policy.RewriteBSC)
+    Out << "_Static_assert(";
+  else
+#endif
+    Out << "static_assert(";
   D->getAssertExpr()->printPretty(Out, nullptr, Policy, Indentation, "\n",
                                   &Context);
   if (Expr *E = D->getMessage()) {
@@ -1236,17 +1316,31 @@ void DeclPrinter::VisitCXXRecordDecl(CXXRecordDecl *D) {
   if (D->getIdentifier()) {
     if (auto *NNS = D->getQualifier())
       NNS->print(Out, Policy);
-    Out << *D;
+#if ENABLE_BSC
+    if (!Context.getLangOpts().BSC)
+#endif
+      Out << *D;
 
     if (auto *S = dyn_cast<ClassTemplateSpecializationDecl>(D)) {
       const TemplateParameterList *TParams =
           S->getSpecializedTemplate()->getTemplateParameters();
       const ASTTemplateArgumentListInfo *TArgAsWritten =
           S->getTemplateArgsAsWritten();
-      if (TArgAsWritten && !Policy.PrintAsCanonical)
-        printTemplateArguments(TArgAsWritten->arguments(), TParams);
-      else
-        printTemplateArguments(S->getTemplateArgs().asArray(), TParams);
+#if ENABLE_BSC
+      if (Policy.RewriteBSC) {
+        std::string BSCRecordNameStr = S->getNameAsString();
+        BSCRecordNameStr += MangleBSCContext::getBSCTemplateArgsName(
+            S->getTemplateArgs().asArray(), Policy);
+        Out << ' ' << BSCRecordNameStr;
+      } else {
+#endif
+        if (TArgAsWritten && !Policy.PrintAsCanonical)
+          printTemplateArguments(TArgAsWritten->arguments(), TParams);
+        else
+          printTemplateArguments(S->getTemplateArgs().asArray(), TParams);
+#if ENABLE_BSC
+      }
+#endif
     }
   }
 

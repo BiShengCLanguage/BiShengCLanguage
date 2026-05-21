@@ -23,6 +23,11 @@
 #include "clang/AST/DeclBase.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclTemplate.h"
+#if ENABLE_BSC
+#include "clang/AST/BSC/DeclBSC.h"
+#include "clang/AST/BSC/ExprBSC.h"
+#include "clang/AST/BSC/StmtBSC.h"
+#endif
 #include "clang/AST/DeclarationName.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
@@ -203,6 +208,9 @@ class CompoundScopeInfo;
 class DelayedDiagnostic;
 class DelayedDiagnosticPool;
 class FunctionScopeInfo;
+#if ENABLE_BSC
+class InsCompoundSafeZoneInfo;
+#endif
 class LambdaScopeInfo;
 class SemaPPCallbacks;
 class TemplateDeductionInfo;
@@ -766,6 +774,21 @@ enum class AssignConvertType {
   /// object with __weak qualifier.
   IncompatibleObjCWeakRef,
 
+    #if ENABLE_BSC
+    /// IncompatibleOwnedPointer - The assignment is between a owned qualified pointer
+    /// type with a unOwned qualified pointer type or two owned qualified pointer type
+    /// with different base types
+    IncompatibleOwnedPointer,
+
+    /// IncompatibleBorrowPointer - The assignment is between a borrow qualified pointer
+    /// type with a unBorrow qualified pointer type or two borrow qualified pointer type
+    /// with different base types
+    IncompatibleBorrowPointer,
+
+    /// IncompatibleBSCSafeZone - unsafe convert in the bsc safe zone.
+    IncompatibleBSCSafeZone,
+    #endif
+
   /// Incompatible - We reject this conversion outright, it is invalid to
   /// represent it in the AST.
   Incompatible
@@ -1269,6 +1292,21 @@ public:
   DiagnosticsEngine &Diags;
   SourceManager &SourceMgr;
   api_notes::APINotesManager APINotes;
+
+#if ENABLE_BSC
+  /// A RAII object to enter safe or unsafe zone of a compound statement.
+  class InsSafeZoneRAII {
+  public:
+    InsSafeZoneRAII(Sema &S, SafeZoneSpecifier SafeZoneSpec) : S(S) {
+      S.PushInsSafeZone(SafeZoneSpec);
+    }
+
+    ~InsSafeZoneRAII() { S.PopInsSafeZone(); }
+
+  private:
+    Sema &S;
+  };
+#endif
 
   /// A RAII object to enter scope of a compound statement.
   class CompoundScopeRAII {
@@ -3376,7 +3414,7 @@ public:
   /// \returns true if an error occurred, false otherwise.
   bool ActOnCXXNestedNameSpecifier(
       Scope *S, CXXScopeSpec &SS, SourceLocation TemplateKWLoc,
-      TemplateTy TemplateName, SourceLocation TemplateNameLoc,
+      TemplateTy &TemplateName, SourceLocation TemplateNameLoc,
       SourceLocation LAngleLoc, ASTTemplateArgsPtr TemplateArgs,
       SourceLocation RAngleLoc, SourceLocation CCLoc, bool EnteringContext);
 
@@ -3594,7 +3632,13 @@ public:
                          bool IsClassTemplateDeductionContext = true,
                          ImplicitTypenameContext AllowImplicitTypename =
                              ImplicitTypenameContext::No,
-                         IdentifierInfo **CorrectedII = nullptr);
+                         IdentifierInfo **CorrectedII = nullptr
+#if ENABLE_BSC
+                         ,
+                         QualType ExtendedTy = QualType(),
+                         bool HasOwnedQualifiers = false
+#endif
+  );
 
   /// isTagName() - This method is called *for error recovery purposes only*
   /// to determine if the specified name is a valid tag name ("struct foo").  If
@@ -3832,6 +3876,11 @@ public:
   void warnOnCTypeHiddenInCPlusPlus(const NamedDecl *D);
 
   Decl *ActOnDeclarator(Scope *S, Declarator &D);
+  #if ENABLE_BSC
+  ImplTraitDecl *BuildImplTraitDecl(Scope *S, Declarator &TypeDeclarator,
+                                    Declarator &TraitDeclarator, TraitDecl *TD);
+  TraitDecl *ActOnTraitId(IdentifierInfo *II);
+  #endif
 
   NamedDecl *HandleDeclarator(Scope *S, Declarator &D,
                               MultiTemplateParamsArg TemplateParameterLists);
@@ -4016,6 +4065,12 @@ public:
                                       QualType NewT, QualType OldT);
   void CheckMain(FunctionDecl *FD, const DeclSpec &D);
   void CheckMSVCRTEntryPoint(FunctionDecl *FD);
+#if ENABLE_BSC
+  QualType ConvertBSCScopeSpecToType(Declarator &D, SourceLocation Loc,
+                                     bool AddToContextMap, BSCScopeSpec &BSS,
+                                     DeclSpec &DS);
+  void AddToBSCDeclContextMap(const Type *BasedType);
+#endif
 
   /// Returns an implicit CodeSegAttr if a __declspec(code_seg) is found on a
   /// containing class. Otherwise it will return implicit SectionAttr if the
@@ -4035,7 +4090,15 @@ public:
 
   /// ActOnParamDeclarator - Called from Parser::ParseFunctionDeclarator()
   /// to introduce parameters into function prototype scope.
-  Decl *ActOnParamDeclarator(Scope *S, Declarator &D,
+  // FIXME: Not good enough to add two extra args.
+  Decl *ActOnParamDeclarator(Scope *S, Declarator &D
+#if ENABLE_BSC
+                             ,
+                             int ParamSize = 0,
+                             QualType ExtendedType = QualType(),
+                             bool isDestructor = false
+#endif
+                             ,
                              SourceLocation ExplicitThisLoc = {});
 
   /// Synthesizes a variable for a parameter arising from a
@@ -4289,7 +4352,11 @@ public:
                    Declarator &D, Expr *BitfieldWidth);
 
   /// HandleField - Analyze a field of a C struct or a C++ data member.
-  FieldDecl *HandleField(Scope *S, RecordDecl *TagD, SourceLocation DeclStart,
+  #if ENABLE_BSC
+  FieldDecl *HandleField(Scope *S, TagDecl *Tag, SourceLocation DeclStart,
+  #else
+  FieldDecl *HandleField(Scope *S, RecordDecl *Record, SourceLocation DeclStart,
+  #endif
                          Declarator &D, Expr *BitfieldWidth,
                          InClassInitStyle InitStyle, AccessSpecifier AS);
 
@@ -4304,7 +4371,12 @@ public:
   ///
   /// \todo The Declarator argument is a hack. It will be removed once
   FieldDecl *CheckFieldDecl(DeclarationName Name, QualType T,
-                            TypeSourceInfo *TInfo, RecordDecl *Record,
+                            TypeSourceInfo *TInfo
+                            #if ENABLE_BSC
+                            , TagDecl *Record,
+                            #else
+                            , RecordDecl *Record,
+                            #endif
                             SourceLocation Loc, bool Mutable,
                             Expr *BitfieldWidth, InClassInitStyle InitStyle,
                             SourceLocation TSSL, AccessSpecifier AS,
@@ -4602,7 +4674,13 @@ public:
   DeclarationNameInfo GetNameForDeclarator(Declarator &D);
 
   /// Retrieves the declaration name from a parsed unqualified-id.
-  DeclarationNameInfo GetNameFromUnqualifiedId(const UnqualifiedId &Name);
+  DeclarationNameInfo
+  GetNameFromUnqualifiedId(const UnqualifiedId &Name
+#if ENABLE_BSC
+                           ,
+                           OverloadedOperatorKind Op = OO_None
+#endif
+  );
 
   /// ParsingInitForAutoVars - a set of declarations with auto types for which
   /// we are currently parsing the initializer.
@@ -5891,6 +5969,35 @@ public:
   void ActOnFinishCXXMemberDecls();
   void ActOnFinishCXXNonNestedClass();
 
+#if ENABLE_BSC
+  NamedDecl *ActOnTraitMemberDeclarator(Scope *S, Declarator &D);
+  void ActOnFinishTraitMemberSpecification(Decl *TagDecl);
+  RecordDecl *ActOnDesugarVtableRecord(TraitDecl *TD);
+  RecordDecl *ActOnDesugarTraitRecord(TraitDecl *TD, RecordDecl *TraitVtableRD,
+                                      bool addOwned = false, bool addBorrow = false);
+  /// Return false if any of \c TraitDecl's synthesized desugar record names is
+  /// already taken; emits err_redefinition on the trait.
+  bool CheckTraitDesugarTagNamesAvailable(TraitDecl *TD);
+  bool IsTraitExpr(Expr *Expr);
+  ExprResult ActOnTraitReassignNull(Scope *S, SourceLocation TokLoc,
+                                    BinaryOperatorKind Opc, Expr *LHSExpr,
+                                    Expr *RHSExpr);
+
+  ExprResult ActOnTraitReassign(Scope *S, SourceLocation TokLoc,
+                                BinaryOperatorKind Opc, Expr *LHSExpr,
+                                Expr *RHSExpr);
+
+  ExprResult ActOnTraitCompare(Scope *S, SourceLocation TokLoc,
+                               BinaryOperatorKind Opc, Expr *LHSExpr,
+                               Expr *RHSExpr);
+
+  ExprResult ActOnTraitPointerCast(Expr *RHSExpr);
+
+  void checkBSCFunctionContainsTrait(Decl* D);
+  void CheckBSCConstexprFunction(FunctionDecl* FD);
+  void CheckBSCConstexprVarType(VarDecl* VD);
+#endif
+
   /// This is used to implement the constant expression evaluation part of the
   /// attribute enable_if extension. There is nothing in standard C++ which
   /// would require reentering parameters.
@@ -7121,7 +7228,11 @@ public:
                                bool HasTrailingLParen, bool IsAddressOfOperand,
                                CorrectionCandidateCallback *CCC = nullptr,
                                bool IsInlineAsmIdentifier = false,
-                               Token *KeywordReplacement = nullptr);
+                               Token *KeywordReplacement = nullptr
+                               #if ENABLE_BSC
+                               , QualType T = QualType()
+                               #endif
+                               );
 
   /// Decomposes the given name into a DeclarationNameInfo, its location, and
   /// possibly a list of template arguments.
@@ -7155,7 +7266,11 @@ public:
                       CorrectionCandidateCallback &CCC,
                       TemplateArgumentListInfo *ExplicitTemplateArgs = nullptr,
                       ArrayRef<Expr *> Args = {},
-                      DeclContext *LookupCtx = nullptr);
+                      DeclContext *LookupCtx = nullptr
+                      #if ENABLE_BSC
+                      , QualType ET = QualType()
+                      #endif
+                      );
 
   /// If \p D cannot be odr-used in the current expression evaluation context,
   /// return a reason explaining why. Otherwise, return NOUR_None.
@@ -8041,6 +8156,114 @@ public:
   AssignConvertType CheckTransparentUnionArgumentConstraints(QualType ArgType,
                                                              ExprResult &RHS);
 
+  // BiShengC safety feature related APIs
+#if ENABLE_BSC
+  bool CheckOwnedQualTypeCStyleCast(QualType LHSType, QualType RHSType);
+  bool CheckOwnedQualTypeCStyleCast(QualType LHSType, QualType RHSType, SourceLocation RLoc);
+  bool CheckOwnedQualTypeAssignment(QualType LHSType, Expr* RHSExpr);
+  bool CheckOwnedQualTypeAssignment(QualType LHSType, QualType RHSType, SourceLocation RLoc);
+  bool CheckOwnedFunctionPointerType(QualType LHSType, Expr* RHSExpr);
+  AssignConvertType CheckBSCQualTypeAssignment(QualType LHSType, ExprResult &RHS);
+  AssignConvertType CheckBSCFunctionPointerType(QualType LHSType, Expr *RHSExpr);
+  bool isBorrowArrayDecayTypeMatch(QualType SrcArrayType,
+                                   QualType DestPtrType) const;
+  ExprResult MaybeDecayArrayToBorrowArrayElemPointer(Expr *E, QualType ToType);
+  void CheckOwnedOrIndirectOwnedType(SourceLocation ErrLoc, QualType T, StringRef Env);
+  void CheckOwnedQualifierOnNonPointerType(const DeclSpec &DS, QualType T);
+  void CheckArrayElemQualifierOnType(const DeclSpec &DS, QualType T,
+                                     SourceLocation DiagLoc);
+  /// Check that owned qualifiers on an instantiated type are valid.
+  /// Called after template instantiation to validate concrete types.
+  /// Returns true if type is valid, false if an error was reported.
+  bool CheckInstantiatedTypeOwnedQualifiers(QualType T, SourceLocation Loc);
+  bool CheckInstantiatedTypeBorrowQualifiers(QualType T, SourceLocation Loc);
+  bool CheckInstantiatedTypeArrayElemQualifiers(QualType T, SourceLocation Loc);
+  bool CheckTemporaryVarMemoryLeak(Expr* E);
+  void BSCDataflowAnalysis(const Decl *D);
+  void BSCBorrowChecker(FunctionDecl *FD);
+  bool IsInSafeZone();
+  bool IsSafeBuiltinTypeConversion(const ASTContext &Ctx, QualType SrcType,
+                                   QualType DestType);
+  bool IsSafeConversion(QualType DestType, Expr *E, bool IsExplicitCast = false);
+  bool IsSafeZoneIncDecVoidExpr(Expr *E);
+  bool IsSafeConstantValueConversion(QualType DestType, Expr *E);
+  /// Returns true if the value range of expression E (from range analysis)
+  /// fits in DestType. Used by BSC safe zone for implicit conversion checks.
+  /// Only applicable for integral types.
+  bool DoesExprValueRangeFitInType(Expr *E, QualType DestType);
+  bool IsSafeFunctionPointerTypeCast(QualType DestType, Expr *SrcExpr);
+  FunctionDecl *SelectFunctionDeclForPointerAssignment(
+      Expr *SrcExpr, const FunctionProtoType *DestFuncType);
+  FunctionDecl *SelectDeclForHeterogeneousRedecl(
+      FunctionDecl *CurrentDecl, bool IsInSafeContext,
+      llvm::function_ref<bool(FunctionDecl *)> CheckConstraints);
+  bool IsSafeFunctionPointerType(QualType Type);
+  bool IsUnsafeType(QualType Type);
+  bool CanBeUninitializedInSafeZone(QualType Type);
+
+  /// Check if two pointer types satisfy assignment constraints.
+  /// This is used for both function calls and function pointer assignments.
+  /// Returns true if Source can be assigned to Dest considering owned/borrow/const qualifiers.
+  bool DoPointerTypesSatisfyAssignmentConstraints(QualType Dest, QualType Src);
+  /// Strict variant for function pointer assignment: pointee types must match
+  /// exactly (const on pointee is NOT stripped). Used by borrow function pointer
+  /// type checking where parameter types must be identical modulo safe-zone specifier.
+  bool DoPointerTypesSatisfyAssignmentConstraintsStrict(QualType Dest, QualType Src);
+  void DiagnoseInvalidMemberAccessExprInSafeZone(SourceLocation OpLoc,
+                                                 tok::TokenKind Kind,
+                                                 QualType Type);
+  void DiagnoseInvalidUnaryExprInSafeZone(SourceLocation OpLoc,
+                                          UnaryOperatorKind Opc, QualType Type,
+                                          Expr *InputExpr = nullptr);
+  void PushInsSafeZone(SafeZoneSpecifier SafeZoneSpec);
+  void PopInsSafeZone();
+  sema::InsCompoundSafeZoneInfo &getCurInsCompoundSafeZone() const;
+  SafeZoneSpecifier getInstantiationSafeZoneSpecifier();
+  void setInstantiationSafeZoneSpecifier(SafeZoneSpecifier SZ);
+  bool HasDiffBorrowOrOwnedParamsTypeAtBothFunction(QualType LHS,
+                                                    QualType RHS);
+  bool HasDiffNullabilityParamsTypeAtBothFunction(QualType LHS,
+                                                   QualType RHS);
+  bool CheckNullabilityQualTypeAssignment(QualType LHSType, QualType RHSType);
+  bool CheckNullabilityQualTypeAssignment(QualType LHSType, Expr* RHSExpr);
+  ExprResult CheckBSCConstexprCondition(SourceLocation Loc, Expr *CondExpr, bool IsConstexpr);
+  // borrow
+  bool IsAddrBorrowDerefOp(ExprResult &Operand);
+  bool CheckBorrowQualTypeCStyleCast(QualType LHSType, QualType RHSType);
+  bool CheckBorrowQualTypeCStyleCast(QualType LHSType, QualType RHSType, SourceLocation RLoc);
+  bool CheckBorrowQualTypeAssignment(QualType LHSType, ExprResult &RHS);
+  bool CheckBorrowQualTypeAssignment(QualType LHSType, QualType RHSType, SourceLocation RLoc);
+  bool CheckBorrowFunctionType(QualType ReturnTy, ArrayRef<QualType> ParamTys,
+                               SourceLocation SL);
+  bool CheckBorrowFunctionPointerType(QualType LHSType, Expr* RHSExpr);
+  bool CheckEnsureInitFunctionPointerType(QualType LHSType, Expr* RHSExpr);
+  void CheckMoveVarMemoryLeak(Expr* E, SourceLocation SL);
+  bool CheckBorrowQualTypeCompare(QualType LHSType, QualType RHSType);
+  void CheckBorrowOrIndirectBorrowType(SourceLocation ErrLoc, QualType T,
+                                       StringRef Env);
+  /// Check if T contains multi-levels of borrow qualifiers,
+  /// no matter of directly or indirectly via members, report error if so.
+  void CheckNestedBorrowType(SourceLocation ErrLoc, QualType T);
+  QualType GetBorrowAddressOperandQualType(QualType resultType,
+                                           ExprResult &Input,
+                                           const Expr *InputExpr,
+                                           UnaryOperatorKind &Opc,
+                                           SourceLocation OpLoc);
+  OverloadedOperatorKind getOperatorKindByDeclarator(Declarator &D);
+  bool CheckComparisonKindOperatorFunReturnType(FunctionDecl *FnDecl);
+  bool CheckBSCOverloadedOperatorDeclaration(FunctionDecl *FnDecl);
+  bool CheckIsUnsafeOverloadCall(Expr *Fn);
+  bool FindSafeFeatures(const FunctionDecl* FnDecl);
+  bool HasSafeZoneInStmt(const Stmt *CompStmt);
+  bool HasSafeZoneInFunction(const FunctionDecl* FnDecl);
+  void CheckMemberThisCallAccess(Expr *ActualArgExpr, QualType formalType);
+  bool CheckNeedCastQualifiedType(QualType actualType, QualType formalType);
+  bool CheckNeedReborrowPointerType(QualType actualType, QualType formalType);
+  bool IsStringLiteralExpr(Expr *E);
+  bool isSafeZoneStringType(Expr *E);
+  Expr *InsertConstBorrowForStringLiteral(Expr *StringLiteralExpr, SourceLocation Loc);
+#endif
+
   /// the following "Check" methods will return a valid/converted QualType
   /// or a null QualType (indicating an error diagnostic was issued).
 
@@ -8242,7 +8465,12 @@ public:
 
   /// Check an argument list for placeholders that we won't try to
   /// handle later.
-  bool CheckArgsForPlaceholders(MultiExprArg args);
+  bool CheckArgsForPlaceholders(MultiExprArg args
+                                #if ENABLE_BSC
+                                , bool IsBSCInstanceFunc = false,
+                                CallExpr *Call = nullptr
+                                #endif
+                                );
 
   /// The C++ "std::source_location::__impl" struct, defined in
   /// \<source_location>.
@@ -9319,6 +9547,10 @@ public:
     LookupOMPMapperName,
     /// Look up any declaration with any name.
     LookupAnyName
+#if ENABLE_BSC
+    ,
+    LookupBSCOwnedStructName
+#endif
   };
 
   /// The possible outcomes of name lookup for a literal operator.
@@ -9419,7 +9651,12 @@ public:
   ///
   /// \returns true if lookup succeeded, false if it failed.
   bool LookupQualifiedName(LookupResult &R, DeclContext *LookupCtx,
-                           bool InUnqualifiedLookup = false);
+                           bool InUnqualifiedLookup = false
+#if ENABLE_BSC
+                           ,
+                           bool allowIncompleteCtx = false
+#endif
+  );
 
   /// Performs qualified name lookup or special type of lookup for
   /// "__super::" scope specifier.
@@ -9460,7 +9697,11 @@ public:
   /// @returns True if any decls were found (but possibly ambiguous)
   bool LookupParsedName(LookupResult &R, Scope *S, CXXScopeSpec *SS,
                         QualType ObjectType, bool AllowBuiltinCreation = false,
-                        bool EnteringContext = false);
+                        bool EnteringContext = false
+                        #if ENABLE_BSC
+                        , QualType T = QualType()
+                        #endif
+                        );
 
   /// Perform qualified name lookup into all base classes of the given
   /// class.
@@ -9699,7 +9940,12 @@ public:
                              DeclContext *MemberContext = nullptr,
                              bool EnteringContext = false,
                              const ObjCObjectPointerType *OPT = nullptr,
-                             bool RecordFailure = true);
+                             bool RecordFailure = true
+                             #if ENABLE_BSC
+                             ,
+                             QualType ET = QualType()
+                             #endif
+                             );
 
   /// Kinds of missing import. Note, the values of these enumerators correspond
   /// to %select values in diagnostics.
@@ -9748,7 +9994,11 @@ private:
       const DeclarationNameInfo &Typo, Sema::LookupNameKind LookupKind,
       Scope *S, CXXScopeSpec *SS, CorrectionCandidateCallback &CCC,
       DeclContext *MemberContext, bool EnteringContext,
-      const ObjCObjectPointerType *OPT, bool ErrorRecovery);
+      const ObjCObjectPointerType *OPT, bool ErrorRecovery
+      #if ENABLE_BSC
+      , QualType ET = QualType()
+      #endif
+      );
 
   /// Cache for module units which is usable for current module.
   llvm::DenseSet<const Module *> UsableModuleUnitsCache;
@@ -9899,10 +10149,61 @@ public:
   Decl *ActOnFinishExportDecl(Scope *S, Decl *ExportDecl,
                               SourceLocation RBraceLoc);
 
+  #if ENABLE_BSC
+  /// The parser has processed a await declaration.
+  /// \param AwaitLoc The location of the await token in the declaration.
+  /// \param E await expression
+  ExprResult BuildAwaitExpr(SourceLocation AwaitLoc, Expr *E);
+  ExprResult ActOnAwaitExpr(SourceLocation AwaitLoc, Expr *E);
+
+  /// Entry functions for desugaring async functions.
+  SmallVector<Decl *, 8> ActOnAsyncFunctionDeclaration(FunctionDecl *FD);
+  SmallVector<Decl *, 8> ActOnAsyncFunctionDefinition(FunctionDecl *FD);
+
+  bool IsBSCCompatibleFutureType(QualType Ty);
+
+  // BSC Destructor related.
+  BSCMethodDecl *getOrInsertBSCDestructor(RecordDecl *RD);
+  void HandleBSCDestructorBody(RecordDecl *RD, BSCMethodDecl *Destructor,
+                               std::stack<FieldDecl *> InstanceFields);
+  void DesugarDestructor(RecordDecl *RD);
+  void DesugarDestructorCall(FunctionDecl *FD);
+  void CollectDestructMap(StmtResult Res, Scope *BeginScope, Scope *EndScope);
+  void CollDestructMapInFuncInstantiation(FunctionDecl *FD);
+  void CheckBSCDestructorDeclarator(FunctionDecl *NewFD);
+  void CheckBSCDestructorBody(FunctionDecl *NewFD);
+  // BSC Owned Struct related
+  bool IsOwnedStruct(std::string StructName, Scope *Scope);
+  void CheckCompletedBSCClass(Scope *S, RecordDecl *Record);
+  NamedDecl *
+  ActOnBSCMemberDeclarator(Scope *S, AccessSpecifier AS, Declarator &D,
+                           MultiTemplateParamsArg TemplateParameterLists,
+                           Expr *BitfieldWidth);
+  void ActOnFinishBSCMemberSpecification(Scope *S, SourceLocation RLoc,
+                                         Decl *TagDecl, SourceLocation LBrac,
+                                         SourceLocation RBrac,
+                                         const ParsedAttributesView &AttrList);
+  /// ActOnStartBSCMemberDeclarations - Invoked when we have parsed a
+  /// record definition's base-specifiers clause and are starting its
+  /// member declarations.
+  void ActOnStartBSCMemberDeclarations(Scope *S, Decl *TagDecl,
+                                       SourceLocation LBraceLoc);
+  void CheckReturnStmtMemoryLeak(Expr *E);
+  bool IsDesugarNeededOperatorKind(OverloadedOperatorKind Op);
+  Expr *DesugarOperatorFirstArg(FunctionDecl *FD, ArrayRef<Expr *> Args);
+  Expr *DesugarOperatorCallExpr(FunctionDecl *FD, Expr *TheCall);
+  #endif
+
 private:
   /// The parser has begun a translation unit to be compiled as a C++20
   /// Header Unit, helper for ActOnStartOfTranslationUnit() only.
   void HandleStartOfHeaderUnit();
+
+#if ENABLE_BSC
+  // global nullability check
+  NullabilityKind GetExprNK(Expr *E);
+  void CheckGlobalInit(VarDecl *VD, QualType QT, Expr *Init, std::string Path);
+#endif
 
   struct ModuleScope {
     SourceLocation BeginLoc;
@@ -10917,6 +11218,12 @@ public:
                               Scope *CurScope);
   StmtResult ActOnLabelStmt(SourceLocation IdentLoc, LabelDecl *TheDecl,
                             SourceLocation ColonLoc, Stmt *SubStmt);
+#if ENABLE_BSC
+  StmtResult ActOnSafeStmt(SourceLocation SafeZoneLoc,
+                           SafeZoneSpecifier safeZoneSpec, Stmt *SubStmt);
+  ExprResult ActOnSafeExpr(SourceLocation SafeZoneLoc,
+                           SafeZoneSpecifier safeZoneSpec, Expr *SubExpr);
+#endif
 
   StmtResult BuildAttributedStmt(SourceLocation AttrsLoc,
                                  ArrayRef<const Attr *> Attrs, Stmt *SubStmt);
@@ -10951,6 +11258,9 @@ public:
   /// integer not in the range of enum values.
   void DiagnoseAssignmentEnum(QualType DstType, QualType SrcType,
                               Expr *SrcExpr);
+#if ENABLE_BSC
+  void DiagnoseAssignmentOwnedStruct(QualType DstType, Expr *SrcExpr);
+#endif
 
   StmtResult ActOnWhileStmt(SourceLocation WhileLoc, SourceLocation LParenLoc,
                             ConditionResult Cond, SourceLocation RParenLoc,
@@ -11347,7 +11657,12 @@ public:
                      QualType ObjectType, bool EnteringContext,
                      RequiredTemplateKind RequiredTemplate = SourceLocation(),
                      AssumedTemplateKind *ATK = nullptr,
-                     bool AllowTypoCorrection = true);
+                     bool AllowTypoCorrection = true
+#if ENABLE_BSC
+                     ,
+                     QualType T = QualType()
+#endif
+  );
 
   TemplateNameKind isTemplateName(Scope *S, CXXScopeSpec &SS,
                                   bool hasTemplateKeyword,
@@ -11579,7 +11894,12 @@ public:
       const CXXScopeSpec &SS, TemplateIdAnnotation *TemplateId,
       ArrayRef<TemplateParameterList *> ParamLists, bool IsFriend,
       bool &IsMemberSpecialization, bool &Invalid,
-      bool SuppressDiagnostic = false);
+      bool SuppressDiagnostic = false
+#if ENABLE_BSC
+      ,
+      QualType ExtendedTy = QualType()
+#endif
+  );
 
   /// Returns the template parameter list with all default template argument
   /// information.
@@ -12251,6 +12571,33 @@ public:
                             SourceLocation TemplateKWLoc,
                             const DeclarationNameInfo &NameInfo,
                             const TemplateArgumentListInfo *TemplateArgs);
+  #if ENABLE_BSC
+  QualType CompleteTraitType(QualType QT);
+  QualType CompleteRecordType(RecordDecl *RD, TypeSourceInfo *TInfo);
+  QualType CompleteRecordType(RecordDecl *RD, SourceLocation BL,
+                              SourceLocation EL, QualType QT);
+  VarDecl *DesugarImplTrait(ImplTraitDecl *ITD, Declarator &TypeDeclarator,
+                            Declarator &TraitDeclarator,
+                            SourceLocation TypeLoc);
+  VarDecl *DesugarImplTrait(TraitDecl *TD, SourceLocation TraitLoc,
+                            SourceLocation TraitLocBegin,
+                            SourceLocation TraitLocEnd,
+                            SourceRange TraitImplRange, QualType ImplQT,
+                            QualType OriginTraitTy, SourceLocation TypeLoc,
+                            bool Initialize);
+  QualType DesugarTraitToStructTrait(TraitDecl *TD, QualType T,
+                                     SourceLocation Loc);
+  TraitDecl *TryDesugarTrait(QualType T);
+  bool IsDesugaredFromTraitType(QualType T);
+  ExprResult AddAfterStructTrait(ExprResult ULE, SourceLocation DSLoc,
+                                 std::string ID);
+  VarDecl *ActOnDesugarTraitInstance(Decl *VarDec);
+  Expr *ConvertParmTraitToStructTrait(Expr *Arg, QualType ProtoArgType,
+                                      SourceLocation DSLoc);
+  void ActOnDesugarTraitExprInStruct(InitListExpr *IList, Expr *UO,
+                                     QualType ElemType, unsigned &Index,
+                                     DesignatedInitExpr **DIE);
+  #endif
 
   // Calculates whether the expression Constraint depends on an enclosing
   // template, for the purposes of [temp.friend] p9.
@@ -13665,7 +14012,11 @@ public:
   ///
   /// \returns true if an error occurred, false otherwise.
   bool InstantiateClass(SourceLocation PointOfInstantiation,
+                        #if ENABLE_BSC
+                        RecordDecl *Instantiation, RecordDecl *Pattern,
+                        #else
                         CXXRecordDecl *Instantiation, CXXRecordDecl *Pattern,
+                        #endif
                         const MultiLevelTemplateArgumentList &TemplateArgs,
                         TemplateSpecializationKind TSK, bool Complain = true);
 
@@ -13721,7 +14072,11 @@ public:
   /// or a member class of a template.
   void
   InstantiateClassMembers(SourceLocation PointOfInstantiation,
+                          #if ENABLE_BSC
+                          RecordDecl *Instantiation,
+                          #else
                           CXXRecordDecl *Instantiation,
+                          #endif
                           const MultiLevelTemplateArgumentList &TemplateArgs,
                           TemplateSpecializationKind TSK);
 
