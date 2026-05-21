@@ -2467,7 +2467,10 @@ bool Sema::LookupQualifiedName(LookupResult &R, DeclContext *LookupCtx,
   assert((!isa<TagDecl>(LookupCtx) ||
           LookupCtx->isDependentContext() ||
           cast<TagDecl>(LookupCtx)->isCompleteDefinition() ||
-          allowIncompleteCtx || cast<TagDecl>(LookupCtx)->isBeingDefined()) &&
+#ifdef ENABLE_BSC
+          allowIncompleteCtx ||
+#endif
+          cast<TagDecl>(LookupCtx)->isBeingDefined()) &&
          "Declaration context must already be complete!");
 
   struct QualifiedLookupInScope {

@@ -1101,7 +1101,11 @@ void Parser::ParseNullabilityTypeSpecifiers(ParsedAttributes &attrs) {
     case tok::kw__Null_unspecified: {
       IdentifierInfo *AttrName = Tok.getIdentifierInfo();
       SourceLocation AttrNameLoc = ConsumeToken();
-      if (!getLangOpts().ObjC && !getLangOpts().BSC)
+      if (!getLangOpts().ObjC
+#if ENABLE_BSC
+          && !getLangOpts().BSC
+#endif
+          )
         Diag(AttrNameLoc, diag::ext_nullability)
           << AttrName;
       attrs.addNew(AttrName, AttrNameLoc, AttributeScopeInfo(), nullptr, 0,
@@ -4055,7 +4059,8 @@ void Parser::ParseDeclarationSpecifiers(
       ParsedType TypeRep = Actions.getTypeName(
           *Tok.getIdentifierInfo(), Tok.getLocation(), getCurScope(), nullptr,
           false, false, nullptr, false, false,
-          isClassTemplateDeductionContext(DSContext), nullptr
+          isClassTemplateDeductionContext(DSContext),
+          ImplicitTypenameContext::No
 #if ENABLE_BSC
           ,
           QualType(), HasOwnedQualifiers

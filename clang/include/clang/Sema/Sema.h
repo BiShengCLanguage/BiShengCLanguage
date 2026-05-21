@@ -3414,7 +3414,7 @@ public:
   /// \returns true if an error occurred, false otherwise.
   bool ActOnCXXNestedNameSpecifier(
       Scope *S, CXXScopeSpec &SS, SourceLocation TemplateKWLoc,
-      TemplateTy &TemplateName, SourceLocation TemplateNameLoc,
+      TemplateTy TemplateName, SourceLocation TemplateNameLoc,
       SourceLocation LAngleLoc, ASTTemplateArgsPtr TemplateArgs,
       SourceLocation RAngleLoc, SourceLocation CCLoc, bool EnteringContext);
 

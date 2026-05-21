@@ -7513,9 +7513,9 @@ void CodeGenModule::EmitTopLevelDecl(Decl *D) {
           EmitTopLevelDecl(I);
       }
     }
+#endif
     break;
   }
-#endif
   case Decl::Enum:
     if (CGDebugInfo *DI = getModuleDebugInfo())
       if (cast<EnumDecl>(D)->getDefinition())

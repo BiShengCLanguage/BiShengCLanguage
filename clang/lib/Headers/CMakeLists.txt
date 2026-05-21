@@ -558,8 +558,10 @@ add_dependencies("clang-resource-headers"
                  "openmp-resource-headers"
                  "llvm-libc-resource-headers"
                  "windows-resource-headers"
-                 "utility-resource-headers"
-                 "bsc-resource-headers")
+                 "utility-resource-headers")
+if (ENABLE_BSC)
+  add_dependencies("clang-resource-headers" "bsc-resource-headers")
+endif()
 
 # Core/common headers
 add_header_target("core-resource-headers" ${core_files})

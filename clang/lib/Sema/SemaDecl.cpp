@@ -706,8 +706,10 @@ DeclSpec::TST Sema::isTagName(IdentifierInfo &II, Scope *S) {
         return DeclSpec::TST_interface;
       case TagTypeKind::Union:
         return DeclSpec::TST_union;
+#if ENABLE_BSC
       case TagTypeKind::Trait:
         return DeclSpec::TST_trait;
+#endif
       case TagTypeKind::Class:
         return DeclSpec::TST_class;
       case TagTypeKind::Enum:
@@ -15347,16 +15349,12 @@ void Sema::CheckCompleteVariableDeclaration(VarDecl *var) {
         << var;
 
   // Check whether the initializer is sufficiently constant.
-  if (
-      #if ENABLE_BSC
-      (
-      #endif
-          getLangOpts().CPlusPlus
-      #if ENABLE_BSC
-          || getLangOpts().BSC)
-      #endif
-      || (getLangOpts().C23 && var->isConstexpr())
-      ) && !type->isDependentType() && Init && !Init->isValueDependent() &&
+  if ((getLangOpts().CPlusPlus
+#if ENABLE_BSC
+      || getLangOpts().BSC
+#endif
+      || (getLangOpts().C23 && var->isConstexpr()))
+      && !type->isDependentType() && Init && !Init->isValueDependent() &&
       (GlobalStorage || var->isConstexpr() ||
        var->mightBeUsableInConstantExpressions(Context))) {
     // If this variable might have a constant initializer or might be usable in

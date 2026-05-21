@@ -1989,10 +1989,12 @@ void Parser::ParseClassSpecifier(tok::TokenKind TagTokKind,
              (Tok.is(tok::semi) ||
               (Tok.isAtStartOfLine() && !isValidAfterTypeSpecifier(false)))) {
     TUK = DS.isFriendSpecified() ? TagUseKind::Friend : TagUseKind::Declaration;
+#if ENABLE_BSC
     /* Distinguish `struct S;` with `impl trait T for struct S;` */
     if (Tok.is(tok::semi) && DS.getImplTrait()) {
       TUK = Sema::TUK_Reference;
     }
+#endif
     if (Tok.isNot(tok::semi)) {
       const PrintingPolicy &PPol = Actions.getASTContext().getPrintingPolicy();
       // A semicolon was missing after this declaration. Diagnose and recover.
