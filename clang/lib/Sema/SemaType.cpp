@@ -15,6 +15,9 @@
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/ASTMutationListener.h"
 #include "clang/AST/ASTStructuralEquivalence.h"
+#if ENABLE_BSC
+#include "clang/AST/BSC/DeclBSC.h"
+#endif
 #include "clang/AST/CXXInheritance.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclObjC.h"
@@ -114,6 +117,37 @@ static void diagnoseBadTypeAttribute(Sema &S, const ParsedAttr &attr,
                   : diag::warn_type_attribute_wrong_type)
       << name << WhichType << type;
 }
+
+#if ENABLE_BSC
+static void checkNoBSCQualifiersInKNRFunction(
+    Sema &S, Declarator &D, QualType ReturnType,
+    const DeclaratorChunk::FunctionTypeInfo &FTI) {
+  if (!S.getLangOpts().BSC || !FTI.isKNRPrototype())
+    return;
+
+  SourceLocation DiagLoc = D.getIdentifierLoc();
+
+  bool HasOwnedQualifier = ReturnType.hasOwned();
+  bool HasBorrowQualifier = ReturnType.hasBorrow();
+  for (unsigned I = 0, E = FTI.NumParams; I != E; ++I) {
+    if (FTI.Params[I].Param == nullptr)
+      continue;
+    ParmVarDecl *Param = cast<ParmVarDecl>(FTI.Params[I].Param);
+    QualType ParamTy = Param->getType();
+    HasOwnedQualifier |= ParamTy.hasOwned();
+    HasBorrowQualifier |= ParamTy.hasBorrow();
+  }
+
+  if (HasOwnedQualifier) {
+    S.Diag(DiagLoc, diag::err_bsc_qualifier_in_knr_function) << "_Owned";
+    D.setInvalidType(true);
+  }
+  if (HasBorrowQualifier) {
+    S.Diag(DiagLoc, diag::err_bsc_qualifier_in_knr_function) << "_Borrow";
+    D.setInvalidType(true);
+  }
+}
+#endif
 
 // objc_gc applies to Objective-C pointers or, otherwise, to the
 // smallest available pointer type (i.e. 'void*' in 'void**').
@@ -1265,6 +1299,16 @@ static QualType ConvertDeclSpecToType(TypeProcessingState &state
                     ? TypeOfKind::Unqualified
                     : TypeOfKind::Qualified);
     break;
+#if ENABLE_BSC
+  case DeclSpec::TST_conditionalType: {
+    std::optional<bool> CondResult = DS.getConditionalCondResult();
+    Expr *CondExpr = DS.getConditionalCondExpr();
+    QualType CondType1 = S.GetTypeFromParser(DS.getConditionalType1());
+    QualType CondType2 = S.GetTypeFromParser(DS.getConditionalType2());
+    Result = Context.getConditionalType(CondResult, CondExpr, CondType1, CondType2);
+    break;
+  }
+#endif
   case DeclSpec::TST_typeof_unqualExpr:
   case DeclSpec::TST_typeofExpr: {
     Expr *E = DS.getRepAsExpr();
@@ -3407,6 +3451,9 @@ static QualType GetDeclSpecTypeForDeclarator(TypeProcessingState &state,
         switch (cast<TagDecl>(SemaRef.CurContext)->getTagKind()) {
         case TagTypeKind::Enum:
           llvm_unreachable("unhandled tag kind");
+#if ENABLE_BSC
+        case TagTypeKind::Trait:
+#endif
         case TagTypeKind::Struct:
           Error = Cxx ? 1 : 2; /* Struct member */
           break;
@@ -5223,6 +5270,10 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
           // function definition.  Apparently ok on declarations and
           // in C++ though (!)
           S.Diag(DeclType.Loc, diag::err_func_returning_qualified_void) << T;
+#if ENABLE_BSC
+        } else if (S.getLangOpts().BSC && T.isOwnedQualified()) {
+          // owned type is allowed to return
+#endif
         } else
           diagnoseRedundantReturnTypeQualifiers(S, T, D, chunkIndex);
       }
@@ -5292,11 +5343,65 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
       FunctionType::ExtInfo EI(
           getCCForDeclaratorChunk(S, D, DeclType.getAttrs(), FTI, chunkIndex));
 
+#if ENABLE_BSC
+      checkNoBSCQualifiersInKNRFunction(S, D, T, FTI);
+
+      // empty param or variadic param is forbidden in the safe zone
+      if (S.getLangOpts().BSC &&
+          D.getDeclSpec().getSafeZoneSpecifier() == SZ_Safe) {
+        if (!FTI.NumParams) {
+          S.Diag(DeclType.Loc, diag::err_safe_function)
+              << "need void parameter declaration, empty parameter";
+        }
+        if (FTI.isVariadic) {
+          // Allow variadic functions with format attribute in safe zones
+          // We need to check all three attribute locations because format attribute
+          // can appear in different syntactic positions:
+          // 1. D.getDeclarationAttributes(): After function declarator
+          //    e.g., void func(...) __attribute__((format(printf, 1, 2)));
+          // 2. D.getAttributes(): General attributes on the declarator
+          //    e.g., void __attribute__((format(printf, 1, 2))) func(...);
+          // 3. D.getDeclSpec().getAttributes(): Before the return type
+          //    e.g., __attribute__((format(printf, 1, 2))) void func(...);
+          bool hasFormatAttr =
+              D.getDeclarationAttributes().hasAttribute(ParsedAttr::AT_Format) ||
+              D.getAttributes().hasAttribute(ParsedAttr::AT_Format) ||
+              D.getDeclSpec().getAttributes().hasAttribute(ParsedAttr::AT_Format);
+
+          // For function definitions, we defer the check to CheckFunctionDeclaration
+          // where we can check if the previous declaration has the format attribute.
+          // This allows the pattern: declaration with format attr, definition without.
+          if (!hasFormatAttr &&
+              D.getFunctionDefinitionKind() == FunctionDefinitionKind::Declaration) {
+            S.Diag(FTI.getEllipsisLoc(), diag::err_safe_function)
+                << "variadic parameter";
+          }
+        }
+        if (S.IsUnsafeType(T)) {
+          S.Diag(DeclType.Loc, diag::err_safe_function) << "unsafe return type";
+        }
+        for (unsigned i = 0, e = FTI.NumParams; i != e; ++i) {
+          if (FTI.Params[i].Param != nullptr) {
+            ParmVarDecl *Param = cast<ParmVarDecl>(FTI.Params[i].Param);
+            QualType ParamTy = Param->getType();
+            if (S.IsUnsafeType(ParamTy)) {
+              S.Diag(FTI.Params[i].IdentLoc, diag::err_safe_function)
+                  << "unsafe parameter type";
+            }
+          }
+        }
+      }
+#endif
+
       // OpenCL disallows functions without a prototype, but it doesn't enforce
       // strict prototypes as in C23 because it allows a function definition to
       // have an identifier list. See OpenCL 3.0 6.11/g for more details.
       if (!FTI.NumParams && !FTI.isVariadic &&
-          !LangOpts.requiresStrictPrototypes() && !LangOpts.OpenCL) {
+          !LangOpts.requiresStrictPrototypes() && !LangOpts.OpenCL
+#if ENABLE_BSC
+          && !LangOpts.BSC
+#endif
+      ) {
         // Simple void foo(), where the incoming T is the result type.
         T = Context.getFunctionNoProtoType(T, EI);
       } else {
@@ -6156,6 +6261,23 @@ namespace {
       Sema::GetTypeFromParser(DS.getRepAsType(), &TInfo);
       TL.setUnmodifiedTInfo(TInfo);
     }
+#if ENABLE_BSC
+    void VisitConditionalTypeLoc(ConditionalTypeLoc TL) {
+      assert(DS.getTypeSpecType() == DeclSpec::TST_conditionalType);
+      TL.setConditionalLoc(DS.getTypeSpecTypeLoc());
+      TL.setRParenLoc(DS.getTypeofParensRange().getEnd());
+
+      TypeSourceInfo *ConditionalTInfo1 = nullptr;
+      TypeSourceInfo *ConditionalTInfo2 = nullptr;
+      Sema::GetTypeFromParser(DS.getConditionalType1(), &ConditionalTInfo1);
+      Sema::GetTypeFromParser(DS.getConditionalType2(), &ConditionalTInfo2);
+
+      TL.setConditionalTInfo1(ConditionalTInfo1);
+      TL.setConditionalTInfo2(ConditionalTInfo2);
+      TL.setUnderlyingTInfo(DS.getConditionalCondResult() ? ConditionalTInfo1
+                                                          : ConditionalTInfo2);
+    }
+#endif
     void VisitDecltypeTypeLoc(DecltypeTypeLoc TL) {
       assert(DS.getTypeSpecType() == DeclSpec::TST_decltype);
       TL.setDecltypeLoc(DS.getTypeSpecTypeLoc());

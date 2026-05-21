@@ -15,6 +15,9 @@
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/ASTLambda.h"
 #include "clang/AST/ASTMutationListener.h"
+#if ENABLE_BSC
+#include "clang/AST/DeclContextInternals.h"
+#endif
 #include "clang/AST/DeclBase.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/DynamicRecursiveASTVisitor.h"
@@ -3593,18 +3596,40 @@ namespace clang {
   }
 }
 
-bool
-Sema::InstantiateClass(SourceLocation PointOfInstantiation,
-                       CXXRecordDecl *Instantiation, CXXRecordDecl *Pattern,
-                       const MultiLevelTemplateArgumentList &TemplateArgs,
-                       TemplateSpecializationKind TSK,
-                       bool Complain) {
+bool Sema::InstantiateClass(SourceLocation PointOfInstantiation,
+#if ENABLE_BSC
+                            RecordDecl *Instantiation, RecordDecl *Pattern,
+#else
+                            CXXRecordDecl *Instantiation,
+                            CXXRecordDecl *Pattern,
+#endif
+                            const MultiLevelTemplateArgumentList &TemplateArgs,
+                            TemplateSpecializationKind TSK, bool Complain) {
+#if ENABLE_BSC
+  RecordDecl *PatternDef = cast_or_null<RecordDecl>(Pattern->getDefinition());
+  if (getLangOpts().BSC) {
+    if (DiagnoseUninstantiableTemplate(
+            PointOfInstantiation, Instantiation,
+            Instantiation->getInstantiatedFromMemberClass(),
+            Pattern, PatternDef, TSK, Complain))
+      return true;
+  }
+  if (getLangOpts().CPlusPlus) {
+    if (DiagnoseUninstantiableTemplate(
+            PointOfInstantiation, Instantiation,
+            (static_cast<CXXRecordDecl *>(Instantiation))
+                ->getInstantiatedFromMemberClass(),
+            Pattern, PatternDef, TSK, Complain))
+      return true;
+  }
+#else
   CXXRecordDecl *PatternDef
     = cast_or_null<CXXRecordDecl>(Pattern->getDefinition());
   if (DiagnoseUninstantiableTemplate(PointOfInstantiation, Instantiation,
                                 Instantiation->getInstantiatedFromMemberClass(),
                                      Pattern, PatternDef, TSK, Complain))
     return true;
+#endif
 
   llvm::TimeTraceScope TimeScope("InstantiateClass", [&]() {
     llvm::TimeTraceMetadata M;
@@ -3707,8 +3732,17 @@ Sema::InstantiateClass(SourceLocation PointOfInstantiation,
   Instantiation->setTagKind(Pattern->getTagKind());
 
   // Do substitution on the base class specifiers.
+#if ENABLE_BSC
+  if (getLangOpts().CPlusPlus) {
+    if (SubstBaseSpecifiers(static_cast<CXXRecordDecl *>(Instantiation),
+                            static_cast<CXXRecordDecl *>(Pattern),
+                            TemplateArgs))
+      Instantiation->setInvalidDecl();
+  }
+#else
   if (SubstBaseSpecifiers(Instantiation, Pattern, TemplateArgs))
     Instantiation->setInvalidDecl();
+#endif
 
   TemplateDeclInstantiator Instantiator(*this, Instantiation, TemplateArgs);
   Instantiator.setEvaluateConstraints(false);
@@ -3826,15 +3860,15 @@ Sema::InstantiateClass(SourceLocation PointOfInstantiation,
   // Finish checking fields.
   ActOnFields(nullptr, Instantiation->getLocation(), Instantiation, Fields,
               SourceLocation(), SourceLocation(), ParsedAttributesView());
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (getLangOpts().CPlusPlus) {
     CheckCompletedCXXClass(
         nullptr, (static_cast<CXXRecordDecl *>(
                      Instantiation))); // FIXME: make it work for BSC RecordDecl
   }
-  #else
+#else
   CheckCompletedCXXClass(nullptr, Instantiation);
-  #endif
+#endif
 
   // Default arguments are parsed, if not instantiated. We can go instantiate
   // default arg exprs for default constructors if necessary now. Unless we're
@@ -4107,7 +4141,11 @@ bool Sema::usesPartialOrExplicitSpecialization(
 /// Get the instantiation pattern to use to instantiate the definition of a
 /// given ClassTemplateSpecializationDecl (either the pattern of the primary
 /// template or of a partial specialization).
+#if ENABLE_BSC
+static ActionResult<RecordDecl *> getPatternForClassTemplateSpecialization(
+#else
 static ActionResult<CXXRecordDecl *> getPatternForClassTemplateSpecialization(
+#endif
     Sema &S, SourceLocation PointOfInstantiation,
     ClassTemplateSpecializationDecl *ClassTemplateSpec,
     TemplateSpecializationKind TSK, bool PrimaryStrictPackMatch) {
@@ -4294,10 +4332,14 @@ bool Sema::InstantiateClassTemplateSpecialization(
       ShouldDiagnoseAvailabilityOfDecl(ClassTemplateSpec, nullptr, nullptr)
           .first != AR_Available;
 
+#if ENABLE_BSC
+  ActionResult<RecordDecl *> Pattern = getPatternForClassTemplateSpecialization(
+#else
   ActionResult<CXXRecordDecl *> Pattern =
-      getPatternForClassTemplateSpecialization(*this, PointOfInstantiation,
-                                               ClassTemplateSpec, TSK,
-                                               PrimaryStrictPackMatch);
+      getPatternForClassTemplateSpecialization(
+#endif
+      *this, PointOfInstantiation, ClassTemplateSpec, TSK,
+      PrimaryStrictPackMatch);
 
   if (!Pattern.isUsable())
     return Pattern.isInvalid();
@@ -4318,11 +4360,15 @@ bool Sema::InstantiateClassTemplateSpecialization(
   return Err;
 }
 
-void
-Sema::InstantiateClassMembers(SourceLocation PointOfInstantiation,
-                              CXXRecordDecl *Instantiation,
-                        const MultiLevelTemplateArgumentList &TemplateArgs,
-                              TemplateSpecializationKind TSK) {
+void Sema::InstantiateClassMembers(
+    SourceLocation PointOfInstantiation,
+#if ENABLE_BSC
+    RecordDecl *Instantiation,
+#else
+    CXXRecordDecl *Instantiation,
+#endif
+    const MultiLevelTemplateArgumentList &TemplateArgs,
+    TemplateSpecializationKind TSK) {
   // FIXME: We need to notify the ASTMutationListener that we did all of these
   // things, in case we have an explicit instantiation definition in a PCM, a
   // module, or preamble, and the declaration is in an imported AST.
@@ -4532,10 +4578,15 @@ Sema::InstantiateClassMembers(SourceLocation PointOfInstantiation,
       // instantiation.
       if (Field->hasInClassInitializer() && TSK == TSK_ImplicitInstantiation) {
         // Handle local classes which could have substituted template params.
+#if ENABLE_BSC
+        RecordDecl *ClassPattern =
+            Instantiation->getTemplateInstantiationPattern();
+#else
         CXXRecordDecl *ClassPattern =
             Instantiation->isLocalClass()
                 ? Instantiation->getInstantiatedFromMemberClass()
                 : Instantiation->getTemplateInstantiationPattern();
+#endif
 
         DeclContext::lookup_result Lookup =
             ClassPattern->lookup(Field->getDeclName());
@@ -4703,7 +4754,6 @@ static const Decl *getCanonicalParmVarDecl(const Decl *D) {
   }
   return D;
 }
-
 llvm::PointerUnion<Decl *, LocalInstantiationScope::DeclArgumentPack *> *
 LocalInstantiationScope::getInstantiationOfIfExists(const Decl *D) {
   D = getCanonicalParmVarDecl(D);

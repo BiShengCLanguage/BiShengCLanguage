@@ -1700,6 +1700,10 @@ protected:
     /// Indicates whether this struct has had its field layout randomized.
     LLVM_PREFERRED_TYPE(bool)
     uint64_t IsRandomized : 1;
+#if ENABLE_BSC
+    LLVM_PREFERRED_TYPE(bool)
+    uint64_t IsOwned : 1;
+#endif
 
     /// True if a valid hash is stored in ODRHash. This should shave off some
     /// extra storage and prevent CXXRecordDecl to store unused bits.
@@ -1707,7 +1711,11 @@ protected:
   };
 
   /// Number of inherited and non-inherited bits in RecordDeclBitfields.
+#if ENABLE_BSC
+  enum { NumRecordDeclBits = NumTagDeclBits + 42 };
+#else
   enum { NumRecordDeclBits = NumTagDeclBits + 41 };
+#endif
 
   /// Stores the bits used by OMPDeclareReductionDecl.
   /// If modified NumOMPDeclareReductionDeclBits and the accessor
@@ -1746,6 +1754,10 @@ protected:
     uint64_t IsInline : 1;
     LLVM_PREFERRED_TYPE(bool)
     uint64_t IsInlineSpecified : 1;
+#if ENABLE_BSC
+    LLVM_PREFERRED_TYPE(bool)
+    uint64_t IsAsyncSpecified : 1;
+#endif
 
     LLVM_PREFERRED_TYPE(bool)
     uint64_t IsVirtualAsWritten : 1;
@@ -1810,6 +1822,11 @@ protected:
     LLVM_PREFERRED_TYPE(bool)
     uint64_t WillHaveBody : 1;
 
+#if ENABLE_BSC
+    LLVM_PREFERRED_TYPE(SafeZoneSpecifier)
+    uint64_t SafeZoneSpecifier : 2;
+#endif
+
     /// Indicates that this function is a multiversioned
     /// function using attribute 'target'.
     LLVM_PREFERRED_TYPE(bool)
@@ -1836,7 +1853,11 @@ protected:
   };
 
   /// Number of inherited and non-inherited bits in FunctionDeclBitfields.
+#if ENABLE_BSC
+  enum { NumFunctionDeclBits = NumDeclContextBits + 35 };
+#else
   enum { NumFunctionDeclBits = NumDeclContextBits + 32 };
+#endif
 
   /// Stores the bits used by CXXConstructorDecl. If modified
   /// NumCXXConstructorDeclBits and the accessor
@@ -1852,7 +1873,11 @@ protected:
     /// exactly 64 bits and thus the width of NumCtorInitializers
     /// will need to be shrunk if some bit is added to NumDeclContextBitfields,
     /// NumFunctionDeclBitfields or CXXConstructorDeclBitfields.
+#if ENABLE_BSC
+    uint64_t NumCtorInitializers : 13;
+#else
     uint64_t NumCtorInitializers : 16;
+#endif
     LLVM_PREFERRED_TYPE(bool)
     uint64_t IsInheritingConstructor : 1;
 
@@ -2198,6 +2223,10 @@ public:
   bool isRequiresExprBody() const {
     return getDeclKind() == Decl::RequiresExprBody;
   }
+
+#if ENABLE_BSC
+  bool isTrait() const { return getDeclKind() == Decl::Trait; }
+#endif
 
   bool isNamespace() const { return getDeclKind() == Decl::Namespace; }
 

@@ -1264,7 +1264,11 @@ getExplicitVisibilityAux(const NamedDecl *ND,
   if (const auto *spec = dyn_cast<ClassTemplateSpecializationDecl>(ND)) {
     // Walk all the template decl till this point to see if there are
     // explicit visibility attributes.
+#if ENABLE_BSC
+    const auto *TD = spec->getSpecializedTemplate()->getBSCTemplatedDecl();
+#else
     const auto *TD = spec->getSpecializedTemplate()->getTemplatedDecl();
+#endif
     while (TD != nullptr) {
       auto Vis = getVisibilityOf(TD, kind);
       if (Vis != std::nullopt)
@@ -2512,7 +2516,11 @@ bool VarDecl::mightBeUsableInConstantExpressions(const ASTContext &C) const {
 
   // OpenCL permits const integral variables to be used in constant
   // expressions, like in C++98.
-  if (!Lang.CPlusPlus && !Lang.OpenCL && !Lang.C23)
+  if (!Lang.CPlusPlus && !Lang.OpenCL
+#if ENABLE_BSC
+      && !Lang.BSC
+#endif
+      && !Lang.C23)
     return false;
 
   // Function parameters are never usable in constant expressions.
@@ -2694,7 +2702,11 @@ bool VarDecl::checkForConstantInitialization(
   assert(!Eval->WasEvaluated &&
          "already evaluated var value before checking for constant init");
   assert((getASTContext().getLangOpts().CPlusPlus ||
-          getASTContext().getLangOpts().C23) &&
+          getASTContext().getLangOpts().C23
+#if ENABLE_BSC
+          || getASTContext().getLangOpts().BSC
+#endif
+         ) &&
          "only meaningful in C++/C23");
 
   assert(!getInit()->isValueDependent());
@@ -3095,7 +3107,12 @@ FunctionDecl::FunctionDecl(Kind DK, ASTContext &C, DeclContext *DC,
                            TypeSourceInfo *TInfo, StorageClass S,
                            bool UsesFPIntrin, bool isInlineSpecified,
                            ConstexprSpecKind ConstexprKind,
-                           const AssociatedConstraint &TrailingRequiresClause)
+                           const AssociatedConstraint &TrailingRequiresClause
+#if ENABLE_BSC
+                           ,
+                           bool isAsyncSpecified
+#endif
+                           )
     : DeclaratorDecl(DK, DC, NameInfo.getLoc(), NameInfo.getName(), T, TInfo,
                      StartLoc),
       DeclContext(DK), redeclarable_base(C), Body(), ODRHash(0),
@@ -3104,6 +3121,9 @@ FunctionDecl::FunctionDecl(Kind DK, ASTContext &C, DeclContext *DC,
   FunctionDeclBits.SClass = S;
   FunctionDeclBits.IsInline = isInlineSpecified;
   FunctionDeclBits.IsInlineSpecified = isInlineSpecified;
+#if ENABLE_BSC
+  FunctionDeclBits.IsAsyncSpecified = isAsyncSpecified;
+#endif
   FunctionDeclBits.IsVirtualAsWritten = false;
   FunctionDeclBits.IsPureVirtual = false;
   FunctionDeclBits.HasInheritedPrototype = false;
@@ -3125,6 +3145,9 @@ FunctionDecl::FunctionDecl(Kind DK, ASTContext &C, DeclContext *DC,
   FunctionDeclBits.UsesFPIntrin = UsesFPIntrin;
   FunctionDeclBits.HasSkippedBody = false;
   FunctionDeclBits.WillHaveBody = false;
+#if ENABLE_BSC
+  FunctionDeclBits.SafeZoneSpecifier = SZ_None;
+#endif
   FunctionDeclBits.IsMultiVersion = false;
   FunctionDeclBits.DeductionCandidateKind =
       static_cast<unsigned char>(DeductionCandidate::Normal);
@@ -5164,16 +5187,27 @@ RecordDecl::RecordDecl(Kind DK, TagKind TK, const ASTContext &C,
   setArgPassingRestrictions(RecordArgPassingKind::CanPassInRegs);
   setIsRandomized(false);
   setODRHash(0);
+#if ENABLE_BSC
+  setOwnedDecl(false);
+#endif
 }
 
 RecordDecl *RecordDecl::Create(const ASTContext &C, TagKind TK, DeclContext *DC,
                                SourceLocation StartLoc, SourceLocation IdLoc,
-                               IdentifierInfo *Id, RecordDecl* PrevDecl) {
+                               IdentifierInfo *Id, RecordDecl *PrevDecl
+#if ENABLE_BSC
+                               ,
+                               bool DelayTypeCreation
+#endif
+                               ) {
   RecordDecl *R = new (C, DC) RecordDecl(Record, TK, C, DC,
                                          StartLoc, IdLoc, Id, PrevDecl);
   R->setMayHaveOutOfDateDef(C.getLangOpts().Modules);
 
-  C.getTypeDeclType(R, PrevDecl);
+#if ENABLE_BSC
+  if (!DelayTypeCreation)
+#endif
+    C.getTypeDeclType(R, PrevDecl);
   return R;
 }
 
@@ -5185,6 +5219,104 @@ RecordDecl *RecordDecl::CreateDeserialized(const ASTContext &C,
   R->setMayHaveOutOfDateDef(C.getLangOpts().Modules);
   return R;
 }
+
+#if ENABLE_BSC
+RecordDecl *RecordDecl::getInstantiatedFromMemberClass() const {
+  if (MemberSpecializationInfo *MSInfo = getMemberSpecializationInfo())
+    return cast<RecordDecl>(MSInfo->getInstantiatedFrom());
+
+  return nullptr;
+}
+
+MemberSpecializationInfo *RecordDecl::getMemberSpecializationInfo() const {
+  return TemplateOrInstantiation.dyn_cast<MemberSpecializationInfo *>();
+}
+
+ClassTemplateDecl *RecordDecl::getDescribedClassTemplate() const {
+  return TemplateOrInstantiation.dyn_cast<ClassTemplateDecl *>();
+}
+
+void RecordDecl::setDescribedClassTemplate(ClassTemplateDecl *Template) {
+  TemplateOrInstantiation = Template;
+}
+
+TemplateSpecializationKind RecordDecl::getTemplateSpecializationKind() const {
+  if (const auto *Spec = dyn_cast<ClassTemplateSpecializationDecl>(this))
+    return Spec->getSpecializationKind();
+
+  if (MemberSpecializationInfo *MSInfo = getMemberSpecializationInfo())
+    return MSInfo->getTemplateSpecializationKind();
+
+  return TSK_Undeclared;
+}
+
+void RecordDecl::setTemplateSpecializationKind(TemplateSpecializationKind TSK) {
+  if (auto *Spec = dyn_cast<ClassTemplateSpecializationDecl>(this)) {
+    Spec->setSpecializationKind(TSK);
+    return;
+  }
+
+  if (MemberSpecializationInfo *MSInfo = getMemberSpecializationInfo()) {
+    MSInfo->setTemplateSpecializationKind(TSK);
+    return;
+  }
+
+  llvm_unreachable("Not a class template or member class specialization");
+}
+
+const RecordDecl *RecordDecl::getTemplateInstantiationPattern() const {
+  auto GetDefinitionOrSelf = [](const RecordDecl *D) -> const RecordDecl * {
+    if (auto *Def = D->getDefinition())
+      return Def;
+    return D;
+  };
+
+  // If it's a class template specialization, find the template or partial
+  // specialization from which it was instantiated.
+  if (auto *TD = dyn_cast<ClassTemplateSpecializationDecl>(this)) {
+    auto From = TD->getInstantiatedFrom();
+    if (auto *CTD = From.dyn_cast<ClassTemplateDecl *>()) {
+      while (auto *NewCTD = CTD->getInstantiatedFromMemberTemplate()) {
+        if (NewCTD->isMemberSpecialization())
+          break;
+        CTD = NewCTD;
+      }
+      return GetDefinitionOrSelf(CTD->getTemplatedDecl());
+    }
+    if (auto *CTPSD =
+            From.dyn_cast<ClassTemplatePartialSpecializationDecl *>()) {
+      while (auto *NewCTPSD = CTPSD->getInstantiatedFromMember()) {
+        if (NewCTPSD->isMemberSpecialization())
+          break;
+        CTPSD = NewCTPSD;
+      }
+      return GetDefinitionOrSelf(CTPSD);
+    }
+  }
+
+  if (MemberSpecializationInfo *MSInfo = getMemberSpecializationInfo()) {
+    if (isTemplateInstantiation(MSInfo->getTemplateSpecializationKind())) {
+      const RecordDecl *RD = this;
+      while (auto *NewRD = RD->getInstantiatedFromMemberClass())
+        RD = NewRD;
+      return GetDefinitionOrSelf(RD);
+    }
+  }
+
+  assert(!isTemplateInstantiation(this->getTemplateSpecializationKind()) &&
+         "couldn't find pattern for class template instantiation");
+  return nullptr;
+}
+
+void RecordDecl::setInstantiationOfMemberClass(RecordDecl *RD,
+                                               TemplateSpecializationKind TSK) {
+  assert(TemplateOrInstantiation.isNull() &&
+         "Previous template or instantiation?");
+  assert(!isa<ClassTemplatePartialSpecializationDecl>(this));
+  TemplateOrInstantiation =
+      new (getASTContext()) MemberSpecializationInfo(RD, TSK);
+}
+#endif
 
 bool RecordDecl::isLambda() const {
   if (auto RD = dyn_cast<CXXRecordDecl>(this))
@@ -5555,10 +5687,20 @@ FunctionDecl::Create(ASTContext &C, DeclContext *DC, SourceLocation StartLoc,
                      TypeSourceInfo *TInfo, StorageClass SC, bool UsesFPIntrin,
                      bool isInlineSpecified, bool hasWrittenPrototype,
                      ConstexprSpecKind ConstexprKind,
-                     const AssociatedConstraint &TrailingRequiresClause) {
+                     const AssociatedConstraint &TrailingRequiresClause
+#if ENABLE_BSC
+                     ,
+                     bool isAsyncSpecified
+#endif
+                     ) {
   FunctionDecl *New = new (C, DC) FunctionDecl(
       Function, C, DC, StartLoc, NameInfo, T, TInfo, SC, UsesFPIntrin,
-      isInlineSpecified, ConstexprKind, TrailingRequiresClause);
+      isInlineSpecified, ConstexprKind, TrailingRequiresClause
+#if ENABLE_BSC
+      ,
+      isAsyncSpecified
+#endif
+      );
   New->setHasWrittenPrototype(hasWrittenPrototype);
   return New;
 }

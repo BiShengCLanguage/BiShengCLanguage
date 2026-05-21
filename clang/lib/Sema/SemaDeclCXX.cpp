@@ -2063,6 +2063,9 @@ static bool CheckConstexprDeclStmt(Sema &SemaRef, const FunctionDecl *Dcl,
       if (VD->isThisDeclarationADefinition()) {
         if (VD->isStaticLocal()) {
           if (Kind == Sema::CheckConstexprKind::Diagnose) {
+#if ENABLE_BSC
+            if (!SemaRef.getLangOpts().BSC)
+#endif
             SemaRef.DiagCompat(VD->getLocation(),
                                diag_compat::constexpr_static_var)
                 << isa<CXXConstructorDecl>(Dcl)
@@ -2084,6 +2087,9 @@ static bool CheckConstexprDeclStmt(Sema &SemaRef, const FunctionDecl *Dcl,
         if (!VD->getType()->isDependentType() &&
             !VD->hasInit() && !VD->isCXXForRangeDecl()) {
           if (Kind == Sema::CheckConstexprKind::Diagnose) {
+#if ENABLE_BSC
+            if (!SemaRef.getLangOpts().BSC)
+#endif
             SemaRef.DiagCompat(VD->getLocation(),
                                diag_compat::constexpr_local_var_no_init)
                 << isa<CXXConstructorDecl>(Dcl);
@@ -2094,6 +2100,9 @@ static bool CheckConstexprDeclStmt(Sema &SemaRef, const FunctionDecl *Dcl,
         }
       }
       if (Kind == Sema::CheckConstexprKind::Diagnose) {
+#if ENABLE_BSC
+        if (!SemaRef.getLangOpts().BSC)
+#endif
         SemaRef.DiagCompat(VD->getLocation(), diag_compat::constexpr_local_var)
             << isa<CXXConstructorDecl>(Dcl);
       } else if (!SemaRef.getLangOpts().CPlusPlus14) {
@@ -2410,6 +2419,9 @@ static bool CheckConstexprFunctionBody(Sema &SemaRef, const FunctionDecl *Dcl,
     SemaRef.DiagCompat(Cxx2aLoc, diag_compat::cxx20_constexpr_body_invalid_stmt)
         << isa<CXXConstructorDecl>(Dcl);
   } else if (Cxx1yLoc.isValid()) {
+#if ENABLE_BSC
+    if (!SemaRef.getLangOpts().BSC)
+#endif
     SemaRef.DiagCompat(Cxx1yLoc, diag_compat::cxx14_constexpr_body_invalid_stmt)
         << isa<CXXConstructorDecl>(Dcl);
   }
@@ -2491,14 +2503,17 @@ static bool CheckConstexprFunctionBody(Sema &SemaRef, const FunctionDecl *Dcl,
     } else if (ReturnStmts.size() > 1) {
       switch (Kind) {
       case Sema::CheckConstexprKind::Diagnose:
+#if ENABLE_BSC
+        if (!SemaRef.getLangOpts().BSC) {
+#endif
         SemaRef.DiagCompat(ReturnStmts.back(),
                            diag_compat::constexpr_body_multiple_return);
         for (unsigned I = 0; I < ReturnStmts.size() - 1; ++I)
           SemaRef.Diag(ReturnStmts[I],
                        diag::note_constexpr_body_previous_return);
-        #if ENABLE_BSC
+#if ENABLE_BSC
         }
-        #endif
+#endif
         break;
 
       case Sema::CheckConstexprKind::CheckValid:

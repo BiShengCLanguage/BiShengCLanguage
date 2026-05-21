@@ -96,6 +96,16 @@ struct PropertyData {
       : GetterId(getterId), SetterId(setterId) {}
 };
 
+#if ENABLE_BSC
+struct OperatorType {
+  OverloadedOperatorKind Kind;
+  SourceLocation Loc;
+
+  OperatorType(OverloadedOperatorKind kind, SourceLocation loc)
+      : Kind(kind), Loc(loc) {}
+};
+#endif
+
 } // namespace detail
 
 /// A union of the various pointer types that can be passed to an
@@ -135,6 +145,11 @@ class ParsedAttr final
   size_t numTrailingObjects(OverloadToken<ParsedType>) const {
     return HasParsedType;
   }
+#if ENABLE_BSC
+  size_t numTrailingObjects(OverloadToken<detail::OperatorType>) const {
+    return HasOperatorType;
+  }
+#endif
 
 private:
   IdentifierInfo *MacroII = nullptr;
@@ -182,6 +197,11 @@ private:
   /// True if the attribute is specified using '#pragma clang attribute'.
   LLVM_PREFERRED_TYPE(bool)
   mutable unsigned IsPragmaClangAttribute : 1;
+
+#if ENABLE_BSC
+  /// True if this has a operator type
+  bool HasOperatorType = 0;
+#endif
 
   /// The location of the 'unavailable' keyword in an
   /// availability attribute.
@@ -299,6 +319,22 @@ private:
         Info(ParsedAttrInfo::get(*this)) {
     new (&getPropertyDataBuffer()) detail::PropertyData(getterId, setterId);
   }
+
+#if ENABLE_BSC
+  /// Constructor for bsc operator attributes.
+  ParsedAttr(IdentifierInfo *attrName, SourceRange attrRange,
+             IdentifierInfo *scopeName, SourceLocation scopeLoc,
+             OverloadedOperatorKind kind, Syntax syntaxUsed)
+      : AttributeCommonInfo(attrName, scopeName, attrRange, scopeLoc,
+                            syntaxUsed),
+        NumArgs(1), Invalid(false), UsedAsTypeAttr(false),
+        IsAvailability(false), IsTypeTagForDatatype(false), IsProperty(false),
+        HasParsedType(false), HasProcessingCache(false),
+        IsPragmaClangAttribute(false), HasOperatorType(true),
+        Info(ParsedAttrInfo::get(*this)) {
+    new (&getOperatorTypeBuffer()) detail::OperatorType(kind, scopeLoc);
+  }
+#endif
 
   /// Type tag information is stored immediately following the arguments, if
   /// any, at the end of the object.  They are mutually exclusive with
@@ -789,8 +825,17 @@ public:
     void *memory = allocate(
         ParsedAttr::totalSizeToAlloc<ArgsUnion, detail::AvailabilityData,
                                      detail::TypeTagForDatatypeData, ParsedType,
-                                     detail::PropertyData>(numArgs, 0, 0, 0,
-                                                           0));
+                                     detail::PropertyData
+#if ENABLE_BSC
+                                     ,
+                                     detail::OperatorType
+#endif
+                                     >(numArgs, 0, 0, 0, 0
+#if ENABLE_BSC
+                                       ,
+                                       0
+#endif
+                                       ));
     return add(new (memory) ParsedAttr(attrName, attrRange, scope, args,
                                        numArgs, form, ellipsisLoc));
   }
@@ -818,10 +863,30 @@ public:
     void *memory = allocate(
         ParsedAttr::totalSizeToAlloc<ArgsUnion, detail::AvailabilityData,
                                      detail::TypeTagForDatatypeData, ParsedType,
-                                     detail::PropertyData>(3, 0, 0, 0, 0));
+                                     detail::PropertyData
+#if ENABLE_BSC
+                                     ,
+                                     detail::OperatorType
+#endif
+                                     >(3, 0, 0, 0, 0
+#if ENABLE_BSC
+                                       ,
+                                       0
+#endif
+                                       ));
     return add(new (memory) ParsedAttr(attrName, attrRange, scope, Param1,
                                        Param2, Param3, form));
   }
+
+#if ENABLE_BSC
+  ParsedAttr *create(IdentifierInfo *attrName, SourceRange attrRange,
+                     IdentifierInfo *scopeName, SourceLocation scopeLoc,
+                     OverloadedOperatorKind kind, ParsedAttr::Syntax syntax) {
+    void *memory = allocate(AttributeFactory::OperatorAllocSize);
+    return add(new (memory) ParsedAttr(attrName, attrRange, scopeName, scopeLoc,
+                                       kind, syntax));
+  }
+#endif
 
   ParsedAttr *createTypeTagForDatatype(
       IdentifierInfo *attrName, SourceRange attrRange, AttributeScopeInfo scope,
@@ -841,7 +906,17 @@ public:
     void *memory = allocate(
         ParsedAttr::totalSizeToAlloc<ArgsUnion, detail::AvailabilityData,
                                      detail::TypeTagForDatatypeData, ParsedType,
-                                     detail::PropertyData>(0, 0, 0, 1, 0));
+                                     detail::PropertyData
+#if ENABLE_BSC
+                                     ,
+                                     detail::OperatorType
+#endif
+                                     >(0, 0, 0, 1, 0
+#if ENABLE_BSC
+                                       ,
+                                       0
+#endif
+                                       ));
     return add(new (memory) ParsedAttr(attrName, attrRange, scope, typeArg,
                                        formUsed, ellipsisLoc));
   }
@@ -1063,6 +1138,17 @@ public:
     addAtEnd(attr);
     return attr;
   }
+
+#if ENABLE_BSC
+  ParsedAttr *addNew(IdentifierInfo *attrName, SourceRange attrRange,
+                     IdentifierInfo *scopeName, SourceLocation scopeLoc,
+                     OverloadedOperatorKind kind, ParsedAttr::Syntax syntax) {
+    ParsedAttr *attr =
+        pool.create(attrName, attrRange, scopeName, scopeLoc, kind, syntax);
+    addAtEnd(attr);
+    return attr;
+  }
+#endif
 
   /// Add type_tag_for_datatype attribute.
   ParsedAttr *addNewTypeTagForDatatype(

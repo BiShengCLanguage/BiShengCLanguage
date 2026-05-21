@@ -2452,7 +2452,12 @@ static bool LookupQualifiedNameInUsingDirectives(Sema &S, LookupResult &R,
 }
 
 bool Sema::LookupQualifiedName(LookupResult &R, DeclContext *LookupCtx,
-                               bool InUnqualifiedLookup) {
+                               bool InUnqualifiedLookup
+#if ENABLE_BSC
+                               ,
+                               bool allowIncompleteCtx
+#endif
+) {
   assert(LookupCtx && "Sema::LookupQualifiedName requires a lookup context");
 
   if (!R.getLookupName())
@@ -2737,10 +2742,29 @@ bool Sema::LookupQualifiedName(LookupResult &R, DeclContext *LookupCtx,
 
 bool Sema::LookupParsedName(LookupResult &R, Scope *S, CXXScopeSpec *SS,
                             QualType ObjectType, bool AllowBuiltinCreation,
-                            bool EnteringContext) {
+                            bool EnteringContext
+#if ENABLE_BSC
+                            ,
+                            QualType BSCType
+#endif
+) {
   // When the scope specifier is invalid, don't even look for anything.
   if (SS && SS->isInvalid())
     return false;
+
+#if ENABLE_BSC
+  if (!BSCType.isNull() && getLangOpts().BSC) {
+    DeclContext *DC = nullptr;
+    if(getASTContext().BSCDeclContextMap.find(BSCType.getCanonicalType().getTypePtr()) !=
+       getASTContext().BSCDeclContextMap.end()){
+      DC = getASTContext().BSCDeclContextMap[BSCType.getCanonicalType().getTypePtr()];
+    }
+    if (DC)
+      return LookupQualifiedName(R, DC);
+    else
+      return false;
+  }
+#endif
 
   // Determine where to perform name lookup
   DeclContext *DC = nullptr;
@@ -4818,17 +4842,28 @@ bool TypoCorrectionConsumer::resolveCorrection(TypoCorrection &Candidate) {
   IdentifierInfo *Name = Candidate.getCorrectionAsIdentifierInfo();
   DeclContext *TempMemberContext = MemberContext;
   CXXScopeSpec *TempSS = SS.get();
+#if ENABLE_BSC
+  QualType ET = ExtendedType;
+#endif
 retry_lookup:
   LookupPotentialTypoResult(SemaRef, Result, Name, S, TempSS, TempMemberContext,
                             EnteringContext,
                             CorrectionValidator->IsObjCIvarLookup,
-                            Name == Typo && !Candidate.WillReplaceSpecifier());
+                            Name == Typo && !Candidate.WillReplaceSpecifier()
+#if ENABLE_BSC
+                            ,
+                            ET
+#endif
+);
   switch (Result.getResultKind()) {
   case LookupResultKind::NotFound:
   case LookupResultKind::NotFoundInCurrentInstantiation:
   case LookupResultKind::FoundUnresolvedValue:
     if (TempSS) {
       // Immediately retry the lookup without the given CXXScopeSpec
+#if ENABLE_BSC
+      ET = QualType();
+#endif
       TempSS = nullptr;
       Candidate.WillReplaceSpecifier(true);
       goto retry_lookup;
@@ -5093,7 +5128,12 @@ static void LookupPotentialTypoResult(
 
   SemaRef.LookupParsedName(Res, S, SS,
                            /*ObjectType=*/QualType(),
-                           /*AllowBuiltinCreation=*/false, EnteringContext);
+                           /*AllowBuiltinCreation=*/false, EnteringContext
+#if ENABLE_BSC
+                           ,
+                           ET
+#endif
+);
 
   // Fake ivar lookup; this should really be part of
   // LookupParsedName.

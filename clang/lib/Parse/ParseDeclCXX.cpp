@@ -1805,10 +1805,30 @@ void Parser::ParseClassSpecifier(tok::TokenKind TagTokKind,
   IdentifierInfo *Name = nullptr;
   SourceLocation NameLoc;
   TemplateIdAnnotation *TemplateId = nullptr;
+#if ENABLE_BSC
+  bool isParsingBSCTemplateStruct =
+      getLangOpts().BSC && Tok.is(tok::identifier) && NextToken().is(tok::less);
+#endif
   if (Tok.is(tok::identifier)) {
     Name = Tok.getIdentifierInfo();
     NameLoc = ConsumeToken();
     DS.SetRangeEnd(NameLoc);
+
+#if ENABLE_BSC
+    // BSC Struct Template Declaration may have "<T>" syntax.
+    //      This param list must been parsed, skip it.
+    if (isParsingBSCTemplateStruct) {
+      while (Tok.getKind() != tok::greater && Tok.isNot(tok::eof) &&
+             !isTokenSpecial()) {
+        ConsumeToken();
+      }
+      if (Tok.is(tok::greater)) {
+        ConsumeToken();
+      } else {
+        Diag(Tok.getLocation(), diag::err_expected_comma_greater);
+      }
+    }
+#endif
 
     if (Tok.is(tok::less) && getLangOpts().CPlusPlus) {
       // The name was supposed to refer to a template, but didn't.
@@ -1969,6 +1989,10 @@ void Parser::ParseClassSpecifier(tok::TokenKind TagTokKind,
              (Tok.is(tok::semi) ||
               (Tok.isAtStartOfLine() && !isValidAfterTypeSpecifier(false)))) {
     TUK = DS.isFriendSpecified() ? TagUseKind::Friend : TagUseKind::Declaration;
+    /* Distinguish `struct S;` with `impl trait T for struct S;` */
+    if (Tok.is(tok::semi) && DS.getImplTrait()) {
+      TUK = Sema::TUK_Reference;
+    }
     if (Tok.isNot(tok::semi)) {
       const PrintingPolicy &PPol = Actions.getASTContext().getPrintingPolicy();
       // A semicolon was missing after this declaration. Diagnose and recover.
@@ -2032,6 +2056,7 @@ void Parser::ParseClassSpecifier(tok::TokenKind TagTokKind,
   bool Owned = false;
   SkipBodyInfo SkipBody;
   if (TemplateId) {
+    // specialization for BSC generic: `struct S<int>`
     // Explicit specialization, class template partial specialization,
     // or explicit instantiation.
     ASTTemplateArgsPtr TemplateArgsPtr(TemplateId->getTemplateArgs(),
@@ -2229,6 +2254,47 @@ void Parser::ParseClassSpecifier(tok::TokenKind TagTokKind,
     else if (getLangOpts().CPlusPlus)
       ParseCXXMemberSpecification(StartLoc, AttrFixitLoc, attrs, TagType,
                                   TagOrTempResult.get());
+#if ENABLE_BSC
+    else if (getLangOpts().BSC) {
+      Decl *D = nullptr;
+      if (isParsingBSCTemplateStruct) {
+        if (!TagOrTempResult.get()) {
+          DS.SetTypeSpecError();
+          return;
+        }
+        // TODO: add more check
+        D = static_cast<ClassTemplateDecl *>(TagOrTempResult.get())
+                ->getTemplatedDecl();
+      } else {
+        D = SkipBody.CheckSameAsPrevious ? SkipBody.New : TagOrTempResult.get();
+      }
+      if ((DS.getTypeQualifiers() & DeclSpec::TQ_owned) &&
+          (TagType == DeclSpec::TST_struct || TagType == DeclSpec::TST_class)) {
+        if (getCurScope()->getFnParent()) {
+          Diag(DS.getOwnedSpecLoc(),
+               diag::err_owned_struct_in_function_scope);
+        }
+        if (RecordDecl *RD = dyn_cast<RecordDecl>(D)) {
+          RD->setOwnedDecl(true);
+        }
+      }
+      if (cast<RecordDecl>(D)->isOwnedDecl()) {
+        ParseBSCMemberSpecification(StartLoc, AttrFixitLoc, attrs, TagType,
+                                    cast<RecordDecl>(D));
+        Actions.getOrInsertBSCDestructor(dyn_cast<RecordDecl>(D));
+      } else {
+        // Parse the definition body.
+        ParseStructUnionBody(StartLoc, TagType, cast<RecordDecl>(D));
+
+        if (SkipBody.CheckSameAsPrevious &&
+            !Actions.ActOnDuplicateDefinition(getCurScope(),
+                                              TagOrTempResult.get(), SkipBody)) {
+          DS.SetTypeSpecError();
+          return;
+        }
+      }
+    }
+#endif
     else {
       Decl *D =
           SkipBody.CheckSameAsPrevious ? SkipBody.New : TagOrTempResult.get();
@@ -3577,6 +3643,10 @@ Parser::DeclGroupPtrTy Parser::ParseCXXClassMemberDeclarationWithPragmas(
       return ParseCXXClassMemberDeclaration(AS, AccessAttrs, TemplateInfo);
     }
     [[fallthrough]];
+#if ENABLE_BSC
+  case tok::kw__Private:
+  case tok::kw__Public:
+#endif
   case tok::kw_public:
   case tok::kw_protected: {
     if (getLangOpts().HLSL)

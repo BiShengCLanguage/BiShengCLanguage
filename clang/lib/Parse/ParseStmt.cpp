@@ -157,6 +157,45 @@ Retry:
         getCurScope(), SemaCodeCompletion::PCC_Statement);
     return StmtError();
 
+#if ENABLE_BSC
+  // Here we should try parse BSC generic struct or union to avoid ambiguity.
+  // For example, `struct S<int> s;` and `struct S<int>::foo();` have same prefix `struct S<int>`.
+  // Try parse to distinguish whether it is a generic VarDecl or a static member function call:
+  // if it is a static member function call, it should enter `ParseExprStatement`,
+  // otherwise it should enter `ParseDeclaration`.
+  // We will annotate `S<int>` as a `tok::annot_template_id`,
+  // if the next token is `tok::coloncolon` ,it is a static member function call,
+  // otherwise it is a generic VarDecl.
+  // For non-generic struct or union,
+  // we can distinguish `struct S s;` and `struct S::foo();` easily,
+  // so `goto Default` is enough.
+  case tok::kw_union:
+  case tok::kw_struct: {
+    if (getLangOpts().BSC && PP.LookAhead(0).is(tok::identifier) && PP.LookAhead(1).is(tok::less)) {
+      TryParseBSCGenericClassSpecifier(GNUAttrs);
+      if (Tok.is(tok::annot_template_id)) {
+        if (NextToken().is(tok::coloncolon))
+          return ParseExprStatement(StmtCtx);
+        else {
+          SourceLocation DeclStart = Tok.getLocation(), DeclEnd;
+          DeclGroupPtrTy Decl;
+          if (GNUAttributeLoc.isValid()) {
+            DeclStart = GNUAttributeLoc;
+            Decl = ParseDeclaration(DeclaratorContext::Block, DeclEnd, CXX11Attrs,
+                                    GNUAttrs, &GNUAttributeLoc);
+          } else {
+            Decl = ParseDeclaration(DeclaratorContext::Block, DeclEnd, CXX11Attrs,
+                                    GNUAttrs);
+          }
+          if (GNUAttrs.Range.getBegin().isValid())
+            DeclStart = GNUAttrs.Range.getBegin();
+          return Actions.ActOnDeclStmt(Decl, DeclStart, DeclEnd);
+        }
+      }
+    }
+    goto Default;
+  }
+#endif
   case tok::identifier:
   ParseIdentifier: {
     Token Next = NextToken();
@@ -190,10 +229,17 @@ Retry:
         goto Retry;
     }
 
+#if ENABLE_BSC
+    goto Default;
+#else
     // Fall through
     [[fallthrough]];
+#endif
   }
 
+#if ENABLE_BSC
+Default:
+#endif
   default: {
     if (getLangOpts().CPlusPlus && MaybeParseCXX11Attributes(CXX11Attrs, true))
       goto Retry;
@@ -211,7 +257,11 @@ Retry:
          (StmtCtx & ParsedStmtContext::AllowDeclarationsInC) !=
              ParsedStmtContext()) &&
         ((GNUAttributeLoc.isValid() && !(HaveAttrs && AllAttrsAreStmtAttrs)) ||
-         isDeclarationStatement())) {
+         (isDeclarationStatement()
+#if ENABLE_BSC
+         && !(getLangOpts().BSC && FindUntil(tok::coloncolon))
+#endif
+         ))) {
       SourceLocation DeclStart = Tok.getLocation(), DeclEnd;
       DeclGroupPtrTy Decl;
       if (GNUAttributeLoc.isValid()) {
@@ -252,6 +302,23 @@ Retry:
       return ParseExprStatement(StmtCtx);
     }
   }
+
+#if ENABLE_BSC
+  case tok::kw__Safe:
+  case tok::kw__Unsafe: {
+    Token Next = NextToken();
+    if (Next.is(tok::l_brace))
+      return ParseCompoundStatement();
+    if (Next.is(tok::l_paren))
+      return ParseExprStatement(StmtCtx);
+    if (Next.is(tok::kw__Safe) || Next.is(tok::kw__Unsafe)) {
+      Diag(Next.getLocation(), diag::err_duplicate_declspec) << Tok.getKind();
+      ConsumeToken();
+      return StmtError();
+    }
+    return ParseSafeStatement(StmtCtx);
+  }
+#endif
 
   case tok::kw___attribute: {
     GNUAttributeLoc = Tok.getLocation();
@@ -968,6 +1035,16 @@ StmtResult Parser::ParseDefaultStatement(ParsedStmtContext StmtCtx) {
   if (SubStmt.isInvalid())
     SubStmt = Actions.ActOnNullStmt(ColonLoc);
 
+#if ENABLE_BSC
+  // In the bsc safe zone.
+  // 'default' can only appear in the top-level switch block.
+  if (Actions.IsInSafeZone() && getCurScope()->getParent() &&
+      !(getCurScope()->getParent()->getFlags() & Scope::SwitchScope)) {
+    Diag(ColonLoc, diag::err_unsafe_action)
+        << "default statement not in top-level switch block";
+  }
+#endif
+
   DiagnoseLabelFollowedByDecl(*this, SubStmt.get());
   return Actions.ActOnDefaultStmt(DefaultLoc, ColonLoc,
                                   SubStmt.get(), getCurScope());
@@ -980,17 +1057,46 @@ StmtResult Parser::ParseCompoundStatement(bool isStmtExpr) {
 
 StmtResult Parser::ParseCompoundStatement(bool isStmtExpr,
                                           unsigned ScopeFlags) {
-  assert(Tok.is(tok::l_brace) && "Not a compound stmt!");
+#if ENABLE_BSC
+  // Add security scope identification processing.
+  SafeZoneSpecifier SafeZoneSpec = SZ_None;
+  SourceLocation SafeZoneLoc;
+  if (Tok.is(tok::kw__Safe)) {
+    SafeZoneSpec = SZ_Safe;
+    SafeZoneLoc = ConsumeToken();
+  } else if (Tok.is(tok::kw__Unsafe)) {
+    SafeZoneSpec = SZ_Unsafe;
+    SafeZoneLoc = ConsumeToken();
+  }
+#endif
+
+  assert(Tok.is(tok::l_brace) && "Not a compount stmt!");
+#if ENABLE_BSC
+  SourceLocation LBraceLoc = Tok.getLocation();
+#endif
 
   // Enter a scope to hold everything within the compound stmt.  Compound
   // statements can always hold declarations.
   ParseScope CompoundScope(this, ScopeFlags);
 
+#if ENABLE_BSC
+  if (getCurScope()) {
+    getCurScope()->setScopeBraceLoc(LBraceLoc);
+    if (SafeZoneSpec != SZ_None) {
+      getCurScope()->setScopeSafeZoneSpecifier(SafeZoneSpec);
+      getCurScope()->setScopeSafeZoneSource(SZS_Compound);
+      getCurScope()->setScopeSafeZoneLoc(SafeZoneLoc);
+    }
+  }
+#endif
   // Parse the statements in the body.
   StmtResult R;
   StackHandler.runWithSufficientStackSpace(Tok.getLocation(), [&, this]() {
     R = ParseCompoundStatementBody(isStmtExpr);
   });
+#if ENABLE_BSC
+  Actions.CollectDestructMap(R, getCurScope(), getCurScope());
+#endif
   return R;
 }
 
@@ -1231,6 +1337,38 @@ StmtResult Parser::ParseCompoundStatementBody(bool isStmtExpr) {
       }
     }
 
+#if ENABLE_BSC
+    if (getLangOpts().BSC && R.isUsable()) {
+      // desugar for trait F *f = &a;
+      if (auto *DS = dyn_cast<DeclStmt>(R.get())) {
+        if (DS->isSingleDecl()) {
+          VarDecl *VD = Actions.ActOnDesugarTraitInstance(DS->getSingleDecl());
+          if (VD) {
+            DeclGroupRef DG(VD);
+            DeclStmt *DataDS = new (Actions.Context)
+                DeclStmt(DG, VD->getBeginLoc(), VD->getEndLoc());
+            R.set(DataDS);
+          }
+        } else { // desugar for trait F *f = &a, *g = &a;
+          SmallVector<Decl *, 8> Decls;
+          for (auto *D : DS->getDeclGroup()) {
+            VarDecl *VD = Actions.ActOnDesugarTraitInstance(D);
+            if (VD)
+              Decls.push_back(VD);
+            else
+              Decls.push_back(D);
+          }
+          if (Decls.size()) {
+            DeclGroupPtrTy DataPT = Actions.BuildDeclaratorGroup(Decls);
+            StmtResult SR = Actions.ActOnDeclStmt(DataPT, DS->getBeginLoc(),
+                                                  DS->getEndLoc());
+            R = SR;
+          }
+        }
+      }
+    }
+#endif
+
     if (R.isUsable())
       Stmts.push_back(R.get());
     LastIsError = R.isInvalid();
@@ -1439,6 +1577,9 @@ StmtResult Parser::ParseIfStatement(SourceLocation *TrailingElseLoc) {
   if (Tok.is(tok::kw_constexpr)) {
     // C23 supports constexpr keyword, but only for object definitions.
     if (getLangOpts().CPlusPlus) {
+#if ENABLE_BSC
+      if (!getLangOpts().BSC)
+#endif
       Diag(Tok, getLangOpts().CPlusPlus17 ? diag::warn_cxx14_compat_constexpr_if
                                           : diag::ext_constexpr_if);
       IsConstexpr = true;
@@ -2429,6 +2570,9 @@ Decl *Parser::ParseFunctionStatementBody(Decl *Decl, ParseScope &BodyScope) {
     FnBody = Actions.ActOnCompoundStmt(LBraceLoc, LBraceLoc, {}, false);
   }
 
+#if ENABLE_BSC
+  Actions.CollectDestructMap(FnBody, getCurScope(), getCurScope());
+#endif
   BodyScope.Exit();
   return Actions.ActOnFinishFunctionBody(Decl, FnBody.get());
 }

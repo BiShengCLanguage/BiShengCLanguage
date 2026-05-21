@@ -580,11 +580,21 @@ Parser::ParseRHSOfBinaryExpression(ExprResult LHS, prec::Level MinPrec) {
 ExprResult
 Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
                             TypoCorrectionTypeBehavior CorrectionBehavior,
-                            bool isVectorLiteral, bool *NotPrimaryExpression) {
+                            bool isVectorLiteral, bool *NotPrimaryExpression
+#if ENABLE_BSC
+                            ,
+                            QualType T
+#endif
+) {
   bool NotCastExpr;
   ExprResult Res = ParseCastExpression(ParseKind, isAddressOfOperand,
                                        NotCastExpr, CorrectionBehavior,
-                                       isVectorLiteral, NotPrimaryExpression);
+                                       isVectorLiteral, NotPrimaryExpression
+#if ENABLE_BSC
+                                       ,
+                                       T
+#endif
+  );
   if (NotCastExpr)
     Diag(Tok, diag::err_expected_expression);
   return Res;
@@ -627,6 +637,11 @@ public:
   std::unique_ptr<CorrectionCandidateCallback> clone() override {
     return std::make_unique<CastExpressionIdValidator>(*this);
   }
+
+#if ENABLE_BSC
+  void setExtendType(const Type *ExtType) { ExtTypes.push_back(ExtType); }
+  SmallVector<const Type *, 4> ExtTypes;
+#endif
 
  private:
   Token NextToken;
@@ -739,7 +754,13 @@ ExprResult
 Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
                             bool &NotCastExpr,
                             TypoCorrectionTypeBehavior CorrectionBehavior,
-                            bool isVectorLiteral, bool *NotPrimaryExpression) {
+                            bool isVectorLiteral, bool *NotPrimaryExpression
+#if ENABLE_BSC
+                            ,
+                            QualType T, bool HasBSCScopeSpec,
+                            SourceLocation BL, CXXScopeSpec SS
+#endif
+) {
   ExprResult Res;
   tok::TokenKind SavedKind = Tok.getKind();
   auto SavedType = PreferredType;
@@ -878,13 +899,47 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
                                CorrectionBehavior, isVectorLiteral,
                                NotPrimaryExpression);
 
+#if ENABLE_BSC
+  case tok::kw__Safe:
+  case tok::kw__Unsafe:
+    return ParseSafeExpression();
+  case tok::kw_union:
+  case tok::kw_enum:
+  case tok::kw_struct:
+    // For case like:
+    // @code
+    //    struct S::f(...)
+    if (getLangOpts().BSC && IsBSCStaticMemberFunctionCall()) {
+      return ParseOptionalBSCScopeSpecifier(
+          ParseKind, isAddressOfOperand, NotCastExpr, CorrectionBehavior,
+          isVectorLiteral, NotPrimaryExpression, HasBSCScopeSpec);
+    } else {
+      NotCastExpr = true;
+      return ExprError();
+    }
+#endif
+
   case tok::identifier:
   ParseIdentifier: {    // primary-expression: identifier
                         // unqualified-id: identifier
                         // constant: enumeration-constant
+#if ENABLE_BSC
+    // For case like:
+    // @code
+    //    S::f(...)
+    if (getLangOpts().BSC && IsBSCStaticMemberFunctionCall()) {
+      return ParseOptionalBSCScopeSpecifier(
+          ParseKind, isAddressOfOperand, NotCastExpr, CorrectionBehavior,
+          isVectorLiteral, NotPrimaryExpression, HasBSCScopeSpec);
+    }
+#endif
     // Turn a potentially qualified name into a annot_typename or
     // annot_cxxscope if it would be valid.  This handles things like x::y, etc.
-    if (getLangOpts().CPlusPlus) {
+    if (getLangOpts().CPlusPlus
+#if ENABLE_BSC
+        || getLangOpts().BSC
+#endif
+    ) {
       // Avoid the unnecessary parse-time lookup in the common case
       // where the syntax forbids a type.
       Token Next = NextToken();
@@ -920,12 +975,21 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
                Next.isOneOf(tok::coloncolon, tok::less, tok::l_paren,
                             tok::l_brace)) {
         // If TryAnnotateTypeOrScopeToken annotates the token, tail recurse.
-        if (TryAnnotateTypeOrScopeToken())
+        if (TryAnnotateTypeOrScopeToken(
+#if ENABLE_BSC
+                ImplicitTypenameContext::No, T
+#endif
+                ))
           return ExprError();
         if (!Tok.is(tok::identifier))
           return ParseCastExpression(ParseKind, isAddressOfOperand, NotCastExpr,
                                      CorrectionBehavior, isVectorLiteral,
-                                     NotPrimaryExpression);
+                                     NotPrimaryExpression
+#if ENABLE_BSC
+                                     ,
+                                     T
+#endif
+          );
       }
     }
 
@@ -1029,12 +1093,24 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
     } else {
       Validator.WantRemainingKeywords = Tok.isNot(tok::r_paren);
     }
+#if ENABLE_BSC
+    if (getLangOpts().BSC) {
+      ScopeSpec = SS;
+    }
+    if (!T.isNull())
+      Validator.setExtendType(T.getTypePtr());
+#endif
     Name.setIdentifier(&II, ILoc);
     Res = Actions.ActOnIdExpression(
         getCurScope(), ScopeSpec, TemplateKWLoc, Name, Tok.is(tok::l_paren),
         isAddressOfOperand, &Validator,
         /*IsInlineAsmIdentifier=*/false,
-        Tok.is(tok::r_paren) ? nullptr : &Replacement);
+        Tok.is(tok::r_paren) ? nullptr : &Replacement
+#if ENABLE_BSC
+        ,
+        T
+#endif
+    );
     if (!Res.isInvalid() && Res.isUnset()) {
       UnconsumeToken(Replacement);
       return ParseCastExpression(
@@ -1143,12 +1219,32 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
     }
     return Res;
   }
+#if ENABLE_BSC
+  case tok::ampmut:
+  case tok::ampconst:
+#endif
   case tok::amp: {         // unary-expression: '&' cast-expression
     if (NotPrimaryExpression)
       *NotPrimaryExpression = true;
     // Special treatment because of member pointers
     SourceLocation SavedLoc = ConsumeToken();
+#if ENABLE_BSC
+    if (getLangOpts().BSC && SavedKind == tok::amp) {
+      if (Tok.getKind() == tok::identifier &&
+          Tok.getIdentifierInfo()->getName() == "_Const") {
+        ConsumeToken();
+        SavedKind = tok::ampconst;
+      }
+      if (Tok.getKind() == tok::identifier &&
+          Tok.getIdentifierInfo()->getName() == "_Mut") {
+        ConsumeToken();
+        SavedKind = tok::ampmut;
+      }
+    }
+    PreferredType.enterUnary(Actions, Tok.getLocation(), SavedKind, SavedLoc);
+#else
     PreferredType.enterUnary(Actions, Tok.getLocation(), tok::amp, SavedLoc);
+#endif
 
     Res = ParseCastExpression(CastParseKind::AnyCastExpr,
                               /*isAddressOfOperand=*/true);
@@ -1352,6 +1448,13 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
 #define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId) case tok::kw_##Name:
 #include "clang/Basic/HLSLIntangibleTypes.def"
   {
+#if ENABLE_BSC
+    if (getLangOpts().BSC && FindUntil(tok::coloncolon)) {
+      return ParseOptionalBSCScopeSpecifier(
+          ParseKind, isAddressOfOperand, NotCastExpr, CorrectionBehavior,
+          isVectorLiteral, NotPrimaryExpression, HasBSCScopeSpec);
+    }
+#endif
     if (!getLangOpts().CPlusPlus) {
       Diag(Tok, diag::err_expected_expression);
       return ExprError();
@@ -1894,6 +1997,10 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
       }
 
       ExprVector ArgExprs;
+#if ENABLE_BSC
+      if (TraitParam)
+        ArgExprs.push_back(TraitParam);
+#endif
       auto RunSignatureHelp = [&]() -> QualType {
         QualType PreferredType =
             Actions.CodeCompletion().ProduceCallSignatureHelp(

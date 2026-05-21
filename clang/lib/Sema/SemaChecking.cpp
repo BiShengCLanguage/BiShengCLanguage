@@ -38,6 +38,9 @@
 #include "clang/AST/Type.h"
 #include "clang/AST/TypeLoc.h"
 #include "clang/AST/UnresolvedSet.h"
+#if ENABLE_BSC
+#include "clang/Analysis/Analyses/BSC/BSCNullabilityCheck.h"
+#endif
 #include "clang/Basic/AddressSpaces.h"
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/IdentifierTable.h"
@@ -171,6 +174,126 @@ bool Sema::checkArgCount(CallExpr *Call, unsigned DesiredArgCount) {
          << 0 /*function call*/ << DesiredArgCount << ArgCount
          << /*is non object*/ 0 << Range;
 }
+
+#if ENABLE_BSC
+static NullabilityKind getBSCDefNullability(QualType QT, ASTContext &Ctx) {
+  std::optional<NullabilityKind> Explicit = QT->getNullability(Ctx);
+  if (Explicit && *Explicit == NullabilityKind::NullableResult)
+    return NullabilityKind::Nullable;
+  return getDefNullability(QT, Ctx);
+}
+
+static QualType applyNullabilityToType(QualType QT, NullabilityKind NK,
+                                       ASTContext &Ctx) {
+  if (NK != NullabilityKind::Nullable && NK != NullabilityKind::NonNull)
+    return QT;
+
+  std::optional<NullabilityKind> Current = QT->getNullability(Ctx);
+  if (Current &&
+      (*Current == NK ||
+       (*Current == NullabilityKind::NullableResult &&
+        NK == NullabilityKind::Nullable)))
+    return QT;
+
+  QualType BaseTy = QT;
+  while (BaseTy->getNullability(Ctx))
+    BaseTy = BaseTy.getSingleStepDesugaredType(Ctx);
+
+  auto AttrKind = AttributedType::getNullabilityAttrKind(NK);
+  return Ctx.getAttributedType(AttrKind, BaseTy, BaseTy);
+}
+
+/// common checks for __move[_array]_to_raw / __take[_array]_from_raw
+static bool checkBSCRawTransferBuiltinCommon(Sema &S, CallExpr *TheCall,
+                                             StringRef Name) {
+  // must not be in safe zone
+  if (S.getLangOpts().BSC && S.IsInSafeZone()) {
+    S.Diag(TheCall->getBeginLoc(), diag::err_unsafe_action) << Name;
+    return true;
+  }
+  // must only have one argument
+  if (S.checkArgCount(TheCall, 1))
+    return true;
+  return false;
+}
+
+/// Validate first argument for __move[_array]_to_raw
+/// \p RequireArrayElem true for __move_array_to_raw, false for __move_to_raw
+static bool checkMoveToRawArgumentShape(Sema &S, CallExpr *TheCall,
+                                        bool RequireArrayElem) {
+  QualType ArgTy = TheCall->getArg(0)->getType();
+  SourceLocation ArgLoc = TheCall->getArg(0)->getBeginLoc();
+  bool IsNotOwnedPtr = !ArgTy->isPointerType() || !ArgTy.isOwnedQualified();
+  if (!RequireArrayElem) {
+    if (IsNotOwnedPtr || ArgTy.isArrayElemQualified()) {
+      S.Diag(ArgLoc, diag::err_bsc_move_to_raw_not_owned) << ArgTy;
+      if (!IsNotOwnedPtr && ArgTy.isArrayElemQualified())
+        S.Diag(ArgLoc, diag::note_bsc_move_to_raw_use_move_array_to_raw);
+      return true;
+    }
+  } else {
+    if (IsNotOwnedPtr || !ArgTy.isArrayElemQualified()) {
+      S.Diag(ArgLoc, diag::err_bsc_move_array_to_raw_not_owned_array) << ArgTy;
+      if (!IsNotOwnedPtr && !ArgTy.isArrayElemQualified())
+        S.Diag(ArgLoc, diag::note_bsc_move_array_to_raw_use_move_to_raw);
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Validate first argument for __take[_array]_from_raw
+static bool checkTakeFromRawArgumentShape(Sema &S, CallExpr *TheCall,
+                                          bool ForArray) {
+  QualType ArgTy = TheCall->getArg(0)->getType();
+  SourceLocation ArgLoc = TheCall->getArg(0)->getBeginLoc();
+  if (!ArgTy->isPointerType() || ArgTy.isOwnedQualified() ||
+      ArgTy.isBorrowQualified() || ArgTy.isArrayElemQualified()) {
+    if (ForArray)
+      S.Diag(ArgLoc, diag::err_bsc_take_array_from_raw_not_raw) << ArgTy;
+    else
+      S.Diag(ArgLoc, diag::err_bsc_take_from_raw_not_raw) << ArgTy;
+    return true;
+  }
+  if (ArgTy->isFunctionPointerType()) {
+    if (ForArray)
+      S.Diag(ArgLoc, diag::err_bsc_take_array_from_raw_function_pointer) << ArgTy;
+    else
+      S.Diag(ArgLoc, diag::err_bsc_take_from_raw_function_pointer) << ArgTy;
+    return true;
+  }
+  return false;
+}
+
+/// Common handling for __move[_array]_to_raw / __take[_array]_from_raw
+static void handleBSCRawTransferBuiltin(Sema &S, CallExpr *TheCall,
+                                       unsigned BuiltinID) {
+  QualType ArgTy = TheCall->getArg(0)->getType();
+  QualType ResultTy = ArgTy.getUnqualifiedType();
+  ResultTy.removeLocalOwned();
+  ResultTy.removeLocalBorrow();
+  ResultTy.removeLocalArrayElem(S.Context);
+  Qualifiers Qs = ResultTy.getQualifiers();
+  Qs.removeArrayElem();
+  switch (BuiltinID) {
+    default: break;
+    case Builtin::BI__take_from_raw:
+      Qs.addOwned();
+      break;
+    case Builtin::BI__take_array_from_raw: {
+      Qs.addOwned();
+      Qs.addArrayElem();
+      break;
+    }
+  }
+  ResultTy = S.Context.getQualifiedType(ResultTy.getTypePtr(), Qs);
+  NullabilityKind SrcNullability = getBSCDefNullability(ArgTy, S.Context);
+  NullabilityKind DstNullability = getBSCDefNullability(ResultTy, S.Context);
+  if (SrcNullability != DstNullability)
+    ResultTy = applyNullabilityToType(ResultTy, SrcNullability, S.Context);
+  TheCall->setType(ResultTy);
+}
+#endif
 
 static bool checkBuiltinVerboseTrap(CallExpr *Call, Sema &S) {
   bool HasError = false;
@@ -2414,10 +2537,24 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
   case Builtin::BI__builtin_stdarg_start:
   case Builtin::BI__builtin_va_start:
   case Builtin::BI__builtin_c23_va_start:
+#if ENABLE_BSC
+    // va_start is forbidden in safe zones
+    if (getLangOpts().BSC && IsInSafeZone()) {
+      return ExprError(Diag(TheCall->getBeginLoc(), diag::err_unsafe_action)
+                       << "va_start");
+    }
+#endif
     if (BuiltinVAStart(BuiltinID, TheCall))
       return ExprError();
     break;
   case Builtin::BI__va_start: {
+#if ENABLE_BSC
+    // va_start is forbidden in safe zones
+    if (getLangOpts().BSC && IsInSafeZone()) {
+      return ExprError(Diag(TheCall->getBeginLoc(), diag::err_unsafe_action)
+                       << "va_start");
+    }
+#endif
     switch (Context.getTargetInfo().getTriple().getArch()) {
     case llvm::Triple::aarch64:
     case llvm::Triple::arm:
@@ -2575,6 +2712,44 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
     if (BuiltinArithmeticFence(TheCall))
       return ExprError();
     break;
+#if ENABLE_BSC
+  case Builtin::BI__assume_initialized: {
+    if (TheCall->getNumArgs() != 1) {
+      Diag(TheCall->getBeginLoc(), diag::err_assume_init_bad_arg);
+      return ExprError();
+    }
+    Expr *Arg = TheCall->getArg(0)->IgnoreParenImpCasts();
+    auto *UO = dyn_cast<UnaryOperator>(Arg);
+    if (!UO || UO->getOpcode() != UO_AddrOf) {
+      Diag(Arg->getBeginLoc(), diag::err_assume_init_bad_arg);
+      return ExprError();
+    }
+    // The init analysis tracks state at (local, [FieldIndex...]) granularity;
+    // it cannot represent "element i of some array". Reject any path
+    // containing an array subscript so users rewrite to the enclosing
+    // array (e.g. '&x.arr' instead of '&x.arr[i]').
+    const Expr *E = UO->getSubExpr()->IgnoreParenCasts();
+    while (E) {
+      if (isa<ArraySubscriptExpr>(E)) {
+        Diag(E->getBeginLoc(), diag::err_assume_init_array_subscript);
+        Diag(E->getBeginLoc(), diag::note_assume_init_array_subscript_hint);
+        return ExprError();
+      }
+      if (const auto *ME = dyn_cast<MemberExpr>(E)) {
+        E = ME->getBase()->IgnoreParenCasts();
+        continue;
+      }
+      if (const auto *Inner = dyn_cast<UnaryOperator>(E)) {
+        if (Inner->getOpcode() == UO_Deref) {
+          E = Inner->getSubExpr()->IgnoreParenCasts();
+          continue;
+        }
+      }
+      break;
+    }
+    break;
+  }
+#endif
   case Builtin::BI__assume:
   case Builtin::BI__builtin_assume:
     if (BuiltinAssume(TheCall))
@@ -10351,7 +10526,13 @@ Sema::CheckReturnValExpr(Expr *RetValExp, QualType lhsType,
                          const AttrVec *Attrs,
                          const FunctionDecl *FD) {
   // Check if the return value is null but should not be.
+#if ENABLE_BSC
+  // Suppress Clang's warning;
+  // BSC's CFG-based check produces errors when applicable.
+  if (!getLangOpts().BSC && ((Attrs && hasSpecificAttr<ReturnsNonNullAttr>(*Attrs)) ||
+#else
   if (((Attrs && hasSpecificAttr<ReturnsNonNullAttr>(*Attrs)) ||
+#endif
        (!isObjCMethod && isNonNullType(lhsType))) &&
       CheckNonNullExpr(*this, RetValExp))
     Diag(ReturnLoc, diag::warn_null_ret)
@@ -10999,6 +11180,36 @@ static std::optional<IntRange> TryGetExprRange(ASTContext &C, const Expr *E,
 
   return IntRange::forValueOfType(C, GetExprType(E));
 }
+
+#if ENABLE_BSC
+bool Sema::DoesExprValueRangeFitInType(Expr *E, QualType DestType) {
+  if (!E->getType()->isIntegerType() || !DestType->isIntegerType())
+    return false;
+
+  std::optional<IntRange> SourceRange =
+      TryGetExprRange(Context, E, isConstantEvaluatedContext(),
+                      /*Approximate=*/false);
+  if (!SourceRange)
+    return false;
+  IntRange TargetRange = IntRange::forTargetOfCanonicalType(
+      Context, DestType->getCanonicalTypeInternal().getTypePtr());
+
+  // Source range too wide for target.
+  if (SourceRange->Width > TargetRange.Width)
+    return false;
+
+  // Unsigned target cannot hold negative values.
+  if (TargetRange.NonNegative && !SourceRange->NonNegative)
+    return false;
+
+  // Signed target with non-negative source: value 2^(w-1) would become negative
+  // when stored, so require strict inequality.
+  if (!TargetRange.NonNegative && SourceRange->NonNegative)
+    return SourceRange->Width < TargetRange.Width;
+
+  return SourceRange->Width <= TargetRange.Width;
+}
+#endif
 
 static std::optional<IntRange> TryGetExprRange(ASTContext &C, const Expr *E,
                                                bool InConstantContext,
@@ -12638,6 +12849,13 @@ void Sema::CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
         if (SourceMgr.isInSystemMacro(CC))
           return;
 
+#if ENABLE_BSC
+        // In BSC safe zone, implicit enum-to-enum is an error (not just a warning).
+        if (getLangOpts().BSC && IsInSafeZone()) {
+          Diag(CC, diag::err_unsafe_implicit_cast) << SourceType << T;
+          return;
+        }
+#endif
         return DiagnoseImpCast(*this, E, SourceType, T, CC,
                                diag::warn_impcast_different_enum_types);
       }

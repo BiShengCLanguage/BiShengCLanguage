@@ -452,6 +452,12 @@ static bool CheckUnaryTypeTraitTypeCompleteness(Sema &S, TypeTrait UTT,
   case UTT_IsScalar:
   case UTT_IsCompound:
   case UTT_IsMemberPointer:
+#if ENABLE_BSC
+  case UTT_IsStruct:
+  case UTT_IsOwnedPointer:
+  case UTT_IsBorrow:
+  case UTT_IsOwnedStruct:
+#endif
   case UTT_IsTypedResourceElementCompatible:
     // Fall-through
 
@@ -548,6 +554,10 @@ static bool CheckUnaryTypeTraitTypeCompleteness(Sema &S, TypeTrait UTT,
   case UTT_IsDestructible:
   case UTT_IsNothrowDestructible:
   case UTT_IsTriviallyDestructible:
+#if ENABLE_BSC
+  case UTT_IsMoveSemantic:
+  case UTT_IsTrivialData:
+#endif
   case UTT_IsIntangibleType:
     if (ArgTy->isIncompleteArrayType() || ArgTy->isVoidType())
       return true;
@@ -756,6 +766,20 @@ static bool EvaluateUnaryTypeTrait(Sema &Self, TypeTrait UTT,
     return T->isScopedEnumeralType();
   case UTT_IsUnion:
     return T->isUnionType();
+#if ENABLE_BSC
+  case UTT_IsStruct:
+    return T->isStructureType();
+  case UTT_IsMoveSemantic:
+    return T->isMoveSemanticType();
+  case UTT_IsOwnedPointer:
+    return T->isPointerType() && T.getCanonicalType().isOwnedQualified();
+  case UTT_IsBorrow:
+    return T->isPointerType() && T.getCanonicalType().isBorrowQualified();
+  case UTT_IsOwnedStruct:
+    return T->isOwnedStructureType();
+  case UTT_IsTrivialData:
+    return T->isTrivialDataType();
+#endif
   case UTT_IsClass:
     return T->isClassType() || T->isStructureType() || T->isInterfaceType();
   case UTT_IsFunction:
@@ -1550,7 +1574,11 @@ ExprResult Sema::BuildTypeTrait(TypeTrait Kind, SourceLocation KWLoc,
   case TypeTraitReturnType::Bool: {
     bool Result = EvaluateBooleanTypeTrait(*this, Kind, KWLoc, Args, RParenLoc,
                                            Dependent);
-    return TypeTraitExpr::Create(Context, Context.getLogicalOperationType(),
+    return TypeTraitExpr::Create(Context,
+#if ENABLE_BSC
+                                 Context.getLangOpts().BSC ? Context.BoolTy :
+#endif
+                                 Context.getLogicalOperationType(),
                                  KWLoc, Kind, Args, RParenLoc, Result);
   }
   case TypeTraitReturnType::SizeT: {
@@ -1687,6 +1715,26 @@ static bool EvaluateBinaryTypeTrait(Sema &Self, TypeTrait BTT,
   case BTT_IsNothrowConvertible: {
     if (RhsT->isVoidType())
       return LhsT->isVoidType();
+#if ENABLE_BSC
+    if (Self.getLangOpts().BSC) {
+      // For BSC, use a simplified implicit conversion check.
+      // Compute the result of add_rvalue_reference.
+      QualType FromType = LhsT;
+      if (LhsT->isObjectType() || LhsT->isFunctionType())
+        FromType = Self.Context.getRValueReferenceType(LhsT);
+      llvm::BumpPtrAllocator OpaqueExprAllocator;
+      Expr *From = new (OpaqueExprAllocator.Allocate<OpaqueValueExpr>())
+          OpaqueValueExpr(KeyLoc, FromType.getNonLValueExprType(Self.Context),
+                          Expr::getValueKindForType(LhsT));
+      ImplicitConversionSequence ICS = Self.TryImplicitConversion(
+          From, RhsT,
+          /*SuppressUserConversions*/ true, Sema::AllowedExplicit::None,
+          /*InOverloadResolution*/ false,
+          /*CStyle=*/false,
+          /*allowObjCWritebackConversion=*/false);
+      return ICS.isStandard();
+    }
+#endif
     llvm::BumpPtrAllocator OpaqueExprAllocator;
     ExprResult Result = CheckConvertibilityForTypeTraits(Self, Lhs, Rhs, KeyLoc,
                                                          OpaqueExprAllocator);

@@ -2803,9 +2803,9 @@ static const auto &getFrontendActionTable() {
       {frontend::EmitLLVMOnly, OPT_emit_llvm_only},
       {frontend::EmitCodeGenOnly, OPT_emit_codegen_only},
       {frontend::EmitObj, OPT_emit_obj},
-      #if ENABLE_BSC
+#if ENABLE_BSC
       {frontend::RewriteBSC, OPT_rewrite_bsc},
-      #endif
+#endif
       {frontend::ExtractAPI, OPT_extract_api},
 
       {frontend::FixIt, OPT_fixit_EQ},
@@ -2943,6 +2943,12 @@ static void GenerateFrontendArgs(const FrontendOptions &Opts,
   for (const auto &ModuleFile : Opts.ModuleFiles)
     GenerateArg(Consumer, OPT_fmodule_file, ModuleFile);
 
+#if ENABLE_BSC
+  if (Opts.InsertLineDirectives) {
+    GenerateArg(Consumer, OPT_rewrite_bsc_line);
+  }
+#endif
+
   if (Opts.AuxTargetCPU)
     GenerateArg(Consumer, OPT_aux_target_cpu, *Opts.AuxTargetCPU);
 
@@ -2984,11 +2990,11 @@ static void GenerateFrontendArgs(const FrontendOptions &Opts,
     case Language::CUDA:
       Lang = "cuda";
       break;
-    #if ENABLE_BSC
+#if ENABLE_BSC
     case Language::BSC:
       Lang = "bsc";
       break;
-    #endif
+#endif
     case Language::HIP:
       Lang = "hip";
       break;
@@ -3224,9 +3230,9 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
                 .Case("clcpp", Language::OpenCLCXX)
                 .Case("cuda", Language::CUDA)
                 .Case("hip", Language::HIP)
-                #if ENABLE_BSC
+#if ENABLE_BSC
                 .Case("bsc", Language::BSC)
-                #endif
+#endif
                 .Case("c++", Language::CXX)
                 .Case("objective-c", Language::ObjC)
                 .Case("objective-c++", Language::ObjCXX)
@@ -3668,6 +3674,9 @@ static bool IsInputCompatibleWithStandard(InputKind IK,
 
   case Language::C:
   case Language::ObjC:
+#if ENABLE_BSC
+  case Language::BSC:
+#endif
     return S.getLanguage() == Language::C;
 
   case Language::OpenCL:
@@ -3721,6 +3730,10 @@ static StringRef GetInputKindName(InputKind IK) {
     return "CUDA";
   case Language::HIP:
     return "HIP";
+#if ENABLE_BSC
+  case Language::BSC:
+    return "BSC";
+#endif
 
   case Language::Asm:
     return "Asm";
@@ -4795,6 +4808,9 @@ static bool isStrictlyPreprocessorAction(frontend::ActionKind Action) {
   case frontend::PluginAction:
   case frontend::RewriteObjC:
   case frontend::RewriteTest:
+#if ENABLE_BSC
+  case frontend::RewriteBSC:
+#endif
   case frontend::RunAnalysis:
   case frontend::TemplightDump:
     return false;
@@ -5125,6 +5141,10 @@ bool CompilerInvocation::CreateFromArgsImpl(
   InputArgList Args = Opts.ParseArgs(CommandLineArgs, MissingArgIndex,
                                      MissingArgCount, VisibilityMask);
   LangOptions &LangOpts = Res.getLangOpts();
+
+#if ENABLE_BSC
+  Res.getFrontendOpts().InsertLineDirectives = Args.hasArg(OPT_rewrite_bsc_line);
+#endif
 
   // Check for missing argument error.
   if (MissingArgCount)

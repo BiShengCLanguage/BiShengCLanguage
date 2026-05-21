@@ -2483,6 +2483,9 @@ bool CXXNameMangler::mangleUnresolvedTypeOrSimpleId(QualType Ty,
   case Type::MacroQualified:
   case Type::BitInt:
   case Type::DependentBitInt:
+#if ENABLE_BSC
+  case Type::Trait:
+#endif
   case Type::CountAttributed:
     llvm_unreachable("type is illegal as a nested name specifier");
 
@@ -2500,6 +2503,9 @@ bool CXXNameMangler::mangleUnresolvedTypeOrSimpleId(QualType Ty,
   // (this last is not official yet)
   case Type::TypeOfExpr:
   case Type::TypeOf:
+#if ENABLE_BSC
+  case Type::Conditional:
+#endif
   case Type::Decltype:
   case Type::PackIndexing:
   case Type::TemplateTypeParm:
@@ -2602,11 +2608,11 @@ bool CXXNameMangler::mangleUnresolvedTypeOrSimpleId(QualType Ty,
         cast<InjectedClassNameType>(Ty)->getDecl());
     break;
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Type::InjectedTraitName:
     mangleSourceNameWithAbiTags(cast<InjectedTraitNameType>(Ty)->getDecl());
     break;
-  #endif
+#endif
 
   case Type::DependentName:
     mangleSourceName(cast<DependentNameType>(Ty)->getIdentifier());
@@ -3436,9 +3442,9 @@ void CXXNameMangler::mangleType(const BuiltinType *T) {
   case BuiltinType::Id:
 #include "clang/AST/BuiltinTypes.def"
   case BuiltinType::Dependent:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case BuiltinType::This:
-  #endif
+#endif
     if (!NullOut)
       llvm_unreachable("mangling a placeholder type");
     break;
@@ -4504,6 +4510,15 @@ void CXXNameMangler::mangleType(const InjectedClassNameType *T) {
   mangleType(T->getInjectedSpecializationType());
 }
 
+#if ENABLE_BSC
+void CXXNameMangler::mangleType(const InjectedTraitNameType *T) {
+  // Mangle injected class name types as if the user had written the
+  // specialization out fully.  It may not actually be possible to see
+  // this mangling, though.
+  mangleType(T->getInjectedSpecializationType());
+}
+#endif
+
 void CXXNameMangler::mangleType(const TemplateSpecializationType *T) {
   if (TemplateDecl *TD = T->getTemplateName().getAsTemplateDecl()) {
     mangleTemplateName(TD, T->template_arguments());
@@ -4535,6 +4550,9 @@ void CXXNameMangler::mangleType(const DependentNameType *T) {
   switch (T->getKeyword()) {
   case ElaboratedTypeKeyword::None:
   case ElaboratedTypeKeyword::Typename:
+#if ENABLE_BSC
+  case ElaboratedTypeKeyword::Trait:
+#endif
     break;
   case ElaboratedTypeKeyword::Struct:
   case ElaboratedTypeKeyword::Class:
@@ -5027,6 +5045,9 @@ recurse:
   case Expr::CXXInheritedCtorInitExprClass:
   case Expr::CXXParenListInitExprClass:
   case Expr::PackIndexingExprClass:
+#if ENABLE_BSC
+  case Expr::AwaitExprClass:
+#endif
     llvm_unreachable("unexpected statement kind");
 
   case Expr::ConstantExprClass:
@@ -5694,6 +5715,12 @@ recurse:
   case Expr::ParenExprClass:
     E = cast<ParenExpr>(E)->getSubExpr();
     goto recurse;
+
+#if ENABLE_BSC
+  case Expr::SafeExprClass:
+    E = cast<SafeExpr>(E)->getSubExpr();
+    goto recurse;
+#endif
 
   case Expr::ConceptSpecializationExprClass: {
     auto *CSE = cast<ConceptSpecializationExpr>(E);

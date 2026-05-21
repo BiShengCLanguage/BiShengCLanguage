@@ -347,6 +347,14 @@ ExprResult Sema::BuildPossibleImplicitMemberExpr(
         TemplateArgs, R.begin(), R.end(), /*KnownDependent=*/true,
         /*KnownInstantiationDependent=*/true);
 
+#if ENABLE_BSC
+  case IMA_Error_Owned_Struct: {
+    Diag(R.getNameLoc(), diag::err_invalid_member_use_in_class_method)
+        << R.getLookupNameInfo().getName();
+    return ExprError();
+  }
+#endif
+
   case IMA_Error_StaticOrExplicitContext:
   case IMA_Error_Unrelated:
     diagnoseInstanceReference(*this, SS, R.getRepresentativeDecl(),
@@ -745,6 +753,46 @@ ExprResult Sema::BuildMemberReferenceExpr(
 }
 
 #if ENABLE_BSC
+// Callback to only accept typo corrections that are either a ValueDecl or a
+// and are declared in the current enum or, for a C++ classes, one of its
+// base classes.
+class EnumMemberExprValidatorCCC final : public CorrectionCandidateCallback {
+public:
+  explicit EnumMemberExprValidatorCCC(const EnumType *ETy)
+      : Enum(ETy->getDecl()) {
+    // Don't add bare keywords to the consumer since they will always fail
+    // validation by virtue of not being associated with any decls.
+    WantTypeSpecifiers = false;
+    WantExpressionKeywords = false;
+    WantCXXNamedCasts = false;
+    WantFunctionLikeCasts = false;
+    WantRemainingKeywords = false;
+  }
+
+  bool ValidateCandidate(const TypoCorrection &candidate) override {
+    NamedDecl *ND = candidate.getCorrectionDecl();
+    // Don't accept candidates that cannot be member functions, constants,
+    // variables.
+    if (!ND || !(isa<ValueDecl>(ND)))
+      return false;
+
+    // Accept candidates that occur in the current enum.
+    if (Enum->containsDecl(ND))
+      return true;
+
+    return false;
+  }
+
+  std::unique_ptr<CorrectionCandidateCallback> clone() override {
+    return std::make_unique<EnumMemberExprValidatorCCC>(*this);
+  }
+
+private:
+  const EnumDecl *const Enum;
+};
+#endif
+
+#if ENABLE_BSC
 static bool LookupMemberExprInEnum(Sema &SemaRef, LookupResult &R,
                                    Expr *BaseExpr, const EnumType *ETy,
                                    SourceLocation OpLoc, bool IsArrow,
@@ -1014,19 +1062,55 @@ Sema::BuildMemberReferenceExpr(Expr *BaseExpr, QualType BaseExprType,
     }
 
     // Rederive where we looked up.
+#if ENABLE_BSC
+    DeclContext *DC = nullptr;
+    std::string BuiltinName = "";
+    if (const BuiltinType *BTy = BaseType->getAs<BuiltinType>()) {
+      BuiltinName = BTy->getNameAsCString(getPrintingPolicy());
+    } else if (const EnumType *ETy = BaseType->getAs<EnumType>()) {
+      if (getASTContext().BSCDeclContextMap.find(ETy) !=
+          getASTContext().BSCDeclContextMap.end()) {
+        DC = getASTContext().BSCDeclContextMap[ETy];
+      }
+    } else {
+      DC = (SS.isSet() ? computeDeclContext(SS, false)
+                       : BaseType->castAs<RecordType>()->getDecl());
+    }
+#else
     DeclContext *DC =
         (SS.isSet() ? computeDeclContext(SS) : computeDeclContext(BaseType));
+#endif
     assert(DC);
 
     if (RetryExpr.isUsable())
+#if ENABLE_BSC
+      if (DC)
+#endif
       Diag(OpLoc, diag::err_no_member_overloaded_arrow)
           << MemberName << DC << FixItHint::CreateReplacement(OpLoc, "->");
+#if ENABLE_BSC
     else
+      Diag(OpLoc, diag::err_no_member_overloaded_arrow)
+          << MemberName << "type '" + BuiltinName + "'"
+          << FixItHint::CreateReplacement(OpLoc, "->");
+#endif
+    else
+#if ENABLE_BSC
+      if (DC)
+#endif
       Diag(R.getNameLoc(), diag::err_no_member)
           << MemberName << DC
           << (SS.isSet()
                   ? SS.getRange()
                   : (BaseExpr ? BaseExpr->getSourceRange() : SourceRange()));
+#if ENABLE_BSC
+    else
+      Diag(R.getNameLoc(), diag::err_no_member)
+          << MemberName << "type '" + BuiltinName + "'"
+          << (SS.isSet()
+                  ? SS.getRange()
+                  : (BaseExpr ? BaseExpr->getSourceRange() : SourceRange()));
+#endif
     return RetryExpr;
   }
 
@@ -1119,8 +1203,46 @@ Sema::BuildMemberReferenceExpr(Expr *BaseExpr, QualType BaseExprType,
   };
 
   // Check the use of this member.
+#if ENABLE_BSC
+  // Check access if base is owned structure type and instance member is
+  // private.
+  if (getLangOpts().BSC &&
+      (BaseType->isOwnedStructureType() ||
+       BaseType->isOwnedTemplateSpecializationType()) &&
+      MemberDecl->getAccess() == AS_private) {
+    if (getCurFunctionDecl() && getCurFunctionDecl()->getParent() &&
+        isa<RecordDecl>(getCurFunctionDecl()->getParent())) {
+      RecordDecl *RD = cast<RecordDecl>(getCurFunctionDecl()->getParent());
+      if (RD->getTagKind() == TTK_Struct &&
+          getCurFunctionDecl()->getFirstDecl() &&
+          getCurFunctionDecl()->getFirstDecl()->getLexicalDeclContext() == RD) {
+        // member function(not extended)
+      } else { // declaring class is not inside member function
+        PartialDiagnostic PD =
+            PDiag(diag::err_access)
+            << 0 << MemberName
+            << Context.getTypeDeclType(BaseType->getAsRecordDecl())
+            << Context.getTypeDeclType(BaseType->getAsRecordDecl());
+        Diag(MemberLoc, PD);
+        return ExprError();
+      }
+    } else {
+      PartialDiagnostic PD =
+          PDiag(diag::err_access)
+          << 0 << MemberName
+          << Context.getTypeDeclType(BaseType->getAsRecordDecl())
+          << Context.getTypeDeclType(BaseType->getAsRecordDecl());
+      Diag(MemberLoc, PD);
+      return ExprError();
+    }
+  }
+#endif
   if (DiagnoseUseOfDecl(MemberDecl, MemberLoc))
     return ExprError();
+#if ENABLE_BSC
+  if (CheckTemporaryVarMemoryLeak(BaseExpr))
+    return ExprError();
+#endif
 
   if (FieldDecl *FD = dyn_cast<FieldDecl>(MemberDecl)) {
     if (ConvertBaseExprToGLValue())
@@ -1183,7 +1305,7 @@ Sema::BuildMemberReferenceExpr(Expr *BaseExpr, QualType BaseExprType,
                            MemberNameInfo, type, valueKind, OK_Ordinary);
   }
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (BSCMethodDecl *MemberFn = dyn_cast<BSCMethodDecl>(MemberDecl)) {
     ExprValueKind valueKind;
     QualType type;
@@ -1219,7 +1341,7 @@ Sema::BuildMemberReferenceExpr(Expr *BaseExpr, QualType BaseExprType,
                            MemberFn, FoundDecl, /*HadMultipleCandidates=*/false,
                            MemberNameInfo, type, valueKind, OK_Ordinary);
   }
-  #endif
+#endif
 
   assert(!isa<FunctionDecl>(MemberDecl) && "member function not C++ method?");
 
@@ -1375,7 +1497,11 @@ static ExprResult LookupMemberExpr(Sema &S, LookupResult &R,
       // overloaded operator->, but that should have been dealt with
       // by now--or a diagnostic message already issued if a problem
       // was encountered while looking for the overloaded operator->.
-      if (!S.getLangOpts().CPlusPlus) {
+      if (!S.getLangOpts().CPlusPlus
+#if ENABLE_BSC
+          && !S.getLangOpts().BSC
+#endif
+      ) {
         S.Diag(OpLoc, diag::err_typecheck_member_reference_suggestion)
             << BaseType << int(IsArrow) << BaseExpr.get()->getSourceRange()
             << FixItHint::CreateReplacement(OpLoc, ".");
@@ -1418,6 +1544,57 @@ static ExprResult LookupMemberExpr(Sema &S, LookupResult &R,
     R.setNotFoundInCurrentInstantiation();
     return ExprEmpty();
   }
+
+#if ENABLE_BSC
+  if (S.getLangOpts().BSC) {
+    if (const BuiltinType *BTy = BaseType->getAs<BuiltinType>()) {
+      TypoExpr *TE = nullptr;
+      if (S.getASTContext().BSCDeclContextMap.find(BTy) !=
+          S.getASTContext().BSCDeclContextMap.end()) {
+        auto DeclContext = S.getASTContext().BSCDeclContextMap[BTy];
+        // TODO: add assert
+        if(!DeclContext)
+          return ExprResult(TE);
+        RecordDecl *Rdecl = dyn_cast<RecordDecl>(DeclContext);
+        const RecordType *RTy = dyn_cast<RecordType>(Rdecl->getTypeForDecl());
+        if (LookupMemberExprInRecord(S, R, BaseExpr.get(), RTy, OpLoc, IsArrow,
+                                     SS, HasTemplateArgs, TemplateKWLoc))
+          return ExprError();
+      }
+      // Returning valid-but-null is how we indicate to the caller that
+      // the lookup result was filled in. If typo correction was attempted and
+      // failed, the lookup result will have been cleared--that combined with
+      // the valid-but-null ExprResult will trigger the appropriate
+      // diagnostics.
+      return ExprResult(TE);
+    }
+
+    if (const EnumType *ETy = BaseType->getAs<EnumType>()) {
+      TypoExpr *TE = nullptr;
+      if (S.getASTContext().BSCDeclContextMap.find(ETy) !=
+          S.getASTContext().BSCDeclContextMap.end()) {
+        // TODO: add assert
+        if (LookupMemberExprInEnum(S, R, BaseExpr.get(), ETy, OpLoc, IsArrow,
+                                   SS, TE))
+          return ExprError();
+
+        if (!R.empty() &&
+            dyn_cast<BSCMethodDecl>(R.getFoundDecl()) == nullptr) {
+          S.Diag(OpLoc, diag::err_typecheck_member_reference_struct_union)
+              << BaseType << BaseExpr.get()->getSourceRange() << MemberLoc;
+
+          return ExprError();
+        }
+      }
+      // Returning valid-but-null is how we indicate to the caller that
+      // the lookup result was filled in. If typo correction was attempted
+      // and failed, the lookup result will have been cleared--that combined
+      // with the valid-but-null ExprResult will trigger the appropriate
+      // diagnostics.
+      return ExprResult(TE);
+    }
+  }
+#endif
 
   // Handle ivar access to Objective-C objects.
   if (const ObjCObjectType *OTy = BaseType->getAs<ObjCObjectType>()) {
@@ -1818,6 +1995,9 @@ ExprResult Sema::ActOnMemberAccessExpr(Scope *S, Expr *Base,
 
   bool IsArrow = (OpKind == tok::arrow);
 
+#if ENABLE_BSC
+  DiagnoseInvalidMemberAccessExprInSafeZone(OpLoc, OpKind, Base->getType());
+#endif
   if (getLangOpts().HLSL && IsArrow)
     return ExprError(Diag(OpLoc, diag::err_hlsl_operator_unsupported) << 2);
 
@@ -1914,13 +2094,13 @@ Sema::BuildFieldReferenceExpr(Expr *BaseExpr, bool IsArrow,
 
     assert(!MemberQuals.hasAddressSpace());
 
-    #if ENABLE_BSC
+#if ENABLE_BSC
     // BSC ownership: unlike other quals, owned cannot inherit from base
     // struct A owned a; a.b has not owned if b is not owned qualified
     if (BaseQuals.hasOwned()) {
       BaseQuals.removeOwned();
     }
-    #endif
+#endif
     Qualifiers Combined = BaseQuals + MemberQuals;
     if (Combined != MemberQuals)
       MemberType = Context.getQualifiedType(MemberType, Combined);

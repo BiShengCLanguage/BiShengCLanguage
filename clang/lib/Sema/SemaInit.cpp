@@ -254,6 +254,17 @@ static void CheckStringInit(Expr *Str, QualType &DeclT, const ArrayType *AT,
              diag::err_initializer_string_for_char_array_too_long)
           << ArrayLen << StrLength << Str->getSourceRange();
   } else {
+#if ENABLE_BSC
+    if (S.getLangOpts().BSC && S.IsInSafeZone()) {
+      if (StrLength > ArrayLen) {
+        S.Diag(Str->getBeginLoc(), diag::err_safe_string_init_too_long)
+            << ArrayLen << StrLength
+            << Str->getSourceRange();
+        S.Diag(Str->getBeginLoc(), diag::note_safe_string_init_too_long_hint)
+            << Str->getSourceRange();
+      }
+    } else
+#endif
     // C99 6.7.8p14.
     if (StrLength - 1 > ArrayLen)
       S.Diag(Str->getBeginLoc(),
@@ -1371,7 +1382,11 @@ void InitListChecker::CheckExplicitInitList(const InitializedEntity &Entity,
   if ((Index < IList->getNumInits() || CurEmbed) && !T->isIncompleteType()) {
     // We have leftover initializers
     bool ExtraInitsIsError = SemaRef.getLangOpts().CPlusPlus ||
-          (SemaRef.getLangOpts().OpenCL && T->isVectorType());
+          (SemaRef.getLangOpts().OpenCL && T->isVectorType())
+#if ENABLE_BSC
+          || SemaRef.IsInSafeZone()
+#endif
+    ;
     hadError = ExtraInitsIsError;
     if (VerifyOnly) {
       return;
@@ -2073,6 +2088,11 @@ static bool checkDestructorReference(QualType ElementType, SourceLocation Loc,
   auto *CXXRD = ElementType->getAsCXXRecordDecl();
   if (!CXXRD)
     return false;
+
+#if ENABLE_BSC
+  if (SemaRef.getLangOpts().BSC)
+    return false;
+#endif
 
   CXXDestructorDecl *Destructor = SemaRef.LookupDestructor(CXXRD);
   if (!Destructor)
@@ -3948,6 +3968,9 @@ bool InitializationSequence::isAmbiguous() const {
   case FK_PlaceholderType:
   case FK_ExplicitConstructor:
   case FK_AddressOfUnaddressableFunction:
+#if ENABLE_BSC
+  case FK_NeedExplicitConstructor:
+#endif
   case FK_ParenthesizedListInitFailed:
   case FK_DesignatedInitForNonAggregate:
     return false;
@@ -8477,6 +8500,14 @@ ExprResult InitializationSequence::Perform(Sema &S,
                                         getAssignmentAction(Entity, true),
                                         Step->Type, InitialCurInit.get());
 
+#if ENABLE_BSC
+      if (S.getLangOpts().BSC && ConvTy == S.Incompatible &&
+          S.TryDesugarTrait(Step->Type)) {
+        if (!Step->Type->isTraitPointerType())
+          CurInit = S.ImpCastExprToType(Result.get(), Step->Type, CK_BitCast);
+        ConvTy = S.Compatible;
+      }
+#endif
       bool Complained;
       if (S.DiagnoseAssignmentResult(ConvTy, Kind.getLocation(),
                                      Step->Type, SourceType,
@@ -9572,6 +9603,11 @@ void InitializationSequence::dump(raw_ostream &OS) const {
     case FK_ExplicitConstructor:
       OS << "list copy initialization chose explicit constructor";
       break;
+#if ENABLE_BSC
+    case FK_NeedExplicitConstructor:
+      OS << "need explicit constructor";
+      break;
+#endif
 
     case FK_ParenthesizedListInitFailed:
       OS << "parenthesized list initialization failed";

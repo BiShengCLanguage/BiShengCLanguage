@@ -84,14 +84,35 @@ public:
 class DefaultTemplateArgsPolicyRAII {
   PrintingPolicy &Policy;
   bool Old;
+#if ENABLE_BSC
+  bool SuppressTagKeyword;
+#endif
 
 public:
   explicit DefaultTemplateArgsPolicyRAII(PrintingPolicy &Policy)
-      : Policy(Policy), Old(Policy.SuppressDefaultTemplateArgs) {
+      : Policy(Policy), Old(Policy.SuppressDefaultTemplateArgs)
+#if ENABLE_BSC
+        ,
+        SuppressTagKeyword(Policy.SuppressTagKeyword)
+#endif
+  {
     Policy.SuppressDefaultTemplateArgs = false;
+#if ENABLE_BSC
+    // FIXME: quite hack
+    if (Policy.RewriteBSC) {
+      Policy.SuppressTagKeyword = false;
+    }
+#endif
   }
 
-  ~DefaultTemplateArgsPolicyRAII() { Policy.SuppressDefaultTemplateArgs = Old; }
+  ~DefaultTemplateArgsPolicyRAII() {
+    Policy.SuppressDefaultTemplateArgs = Old;
+#if ENABLE_BSC
+    if (Policy.RewriteBSC) {
+      Policy.SuppressTagKeyword = SuppressTagKeyword;
+    }
+#endif
+  }
 };
 
 class ElaboratedTypePolicyRAII {
@@ -206,8 +227,43 @@ void TypePrinter::spaceBeforePlaceHolder(raw_ostream &OS) {
     OS << ' ';
 }
 
+#if ENABLE_BSC
+static bool isTypedefType(QualType QT) {
+  if (dyn_cast<TypedefType>(QT)) {
+    return true;
+  }
+  if (const auto *PT = dyn_cast<PointerType>(QT)) {
+    return isTypedefType(PT->getPointeeType());
+  }
+  if (const auto *AT = dyn_cast<ArrayType>(QT)) {
+    return isTypedefType(AT->getElementType());
+  }
+  return false;
+}
+
+static bool isFuncType(QualType QT) {
+  if (QT.getTypePtr()->isFunctionType()) {
+    return true;
+  }
+  if (const auto *PT = dyn_cast<PointerType>(QT)) {
+    return isFuncType(PT->getPointeeType());
+  }
+  if (const auto *AT = dyn_cast<ArrayType>(QT)) {
+    return isFuncType(AT->getElementType());
+  }
+  return false;
+}
+#endif
+
 static SplitQualType splitAccordingToPolicy(QualType QT,
                                             const PrintingPolicy &Policy) {
+#if ENABLE_BSC
+  // for original or pointee or array typedef type or function proto type in BSCMethodDecl,
+  // we just print the original TypedefType name
+  if (Policy.RewriteBSC && (isFuncType(QT) || isTypedefType(QT))) {
+    return QT.split();
+  }
+#endif
   if (Policy.PrintAsCanonical)
     QT = QT.getCanonicalType();
   return QT.split();
@@ -1018,6 +1074,10 @@ void TypePrinter::printFunctionProtoAfter(const FunctionProtoType *T,
       if (EPI.isConsumed()) OS << "__attribute__((ns_consumed)) ";
       if (EPI.isNoEscape())
         OS << "__attribute__((noescape)) ";
+#if ENABLE_BSC
+      if (EPI.isEnsureInit() && !Policy.RewriteBSC)
+        OS << "__attribute__((ensure_init)) ";
+#endif
       auto ABI = EPI.getABI();
       if (ABI == ParameterABI::HLSLInOut || ABI == ParameterABI::HLSLOut) {
         OS << getParameterABISpelling(ABI) << " ";
@@ -1327,6 +1387,23 @@ void TypePrinter::printTypeOfBefore(const TypeOfType *T, raw_ostream &OS) {
 
 void TypePrinter::printTypeOfAfter(const TypeOfType *T, raw_ostream &OS) {}
 
+#if ENABLE_BSC
+void TypePrinter::printConditionalBefore(const ConditionalType *T, raw_ostream &OS) {
+  OS << "__conditional(";
+  if (T->getCondExpr()) {
+    T->getCondExpr()->printPretty(OS, nullptr, Policy);
+    OS << ',';
+  }
+  print(T->getConditionalType1(), OS, StringRef());
+  OS << ',';
+  print(T->getConditionalType2(), OS, StringRef());
+  OS << ')';
+  spaceBeforePlaceHolder(OS);
+}
+
+void TypePrinter::printConditionalAfter(const ConditionalType *T, raw_ostream &OS) {}
+#endif
+
 void TypePrinter::printDecltypeBefore(const DecltypeType *T, raw_ostream &OS) {
   OS << "decltype(";
   if (const Expr *E = T->getUnderlyingExpr()) {
@@ -1608,6 +1685,14 @@ void TypePrinter::printTag(TagDecl *D, raw_ostream &OS) {
   // If this is a class template specialization, print the template
   // arguments.
   if (auto *S = dyn_cast<ClassTemplateSpecializationDecl>(D)) {
+#if ENABLE_BSC
+    if (Policy.RewriteBSC) {
+      std::string BSCRecordNameStr =
+          MangleBSCContext::getBSCTemplateArgsName(
+              S->getTemplateArgs().asArray(), Policy);
+      OS << BSCRecordNameStr;
+    } else {
+#endif
     const TemplateParameterList *TParams =
         S->getSpecializedTemplate()->getTemplateParameters();
     const ASTTemplateArgumentListInfo *TArgAsWritten =
@@ -1619,6 +1704,9 @@ void TypePrinter::printTag(TagDecl *D, raw_ostream &OS) {
     else
       printTemplateArgumentList(OS, S->getTemplateArgs().asArray(), Policy,
                                 TParams);
+#if ENABLE_BSC
+    }
+#endif
   }
 
   spaceBeforePlaceHolder(OS);
@@ -2634,6 +2722,28 @@ printTo(raw_ostream &OS, ArrayRef<TA> Args, const PrintingPolicy &Policy,
     if (FirstArg && ArgString.starts_with(":"))
       OS << ' ';
 
+#if ENABLE_BSC
+    if (Policy.RewriteBSC) {
+      std::string NewArgString(ArgString);
+      for (int i = static_cast<int>(NewArgString.length()) - 1; i >= 0; --i) {
+        if (NewArgString[i] == ' ') {
+          NewArgString.replace(i, 1, "_");
+        } else if (NewArgString[i] == '*') {
+          // Since '*' is not allowed to appear in identifier,
+          // we replace it with 'P'.
+          // FIXME: it may conflict with user defined type Char_P.
+          NewArgString.replace(i, 1, "P");
+        } else if (NewArgString[i] == '-') {
+          // if we define a var like `struct S<int, -5> s;`
+          // it will be rewritten to `struct S_int_-5 s;`;
+          // Since '-' is not allowed to appear in identifier,
+          // we replace it with 'n'.
+          NewArgString.replace(i, 1, "n");
+        }
+      }
+      OS << NewArgString;
+    } else
+#endif
     OS << ArgString;
 
     // If the last character of our string is '>', add another space to

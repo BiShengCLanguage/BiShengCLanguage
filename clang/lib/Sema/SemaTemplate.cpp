@@ -180,10 +180,10 @@ TemplateNameKind Sema::isTemplateName(Scope *S,
                                       TemplateTy &TemplateResult,
                                       bool &MemberOfUnknownSpecialization,
                                       bool Disambiguation) {
-  #if ENABLE_BSC
+#if ENABLE_BSC
   assert((getLangOpts().CPlusPlus || getLangOpts().BSC) &&
          "No template names in C!");
-  #else
+#else
   assert(getLangOpts().CPlusPlus && "No template names in C!");
   #endif
 
@@ -307,12 +307,12 @@ TemplateNameKind Sema::isTemplateName(Scope *S,
       // We'll do this lookup again later.
       R.suppressDiagnostics();
     } else {
-      #if ENABLE_BSC
+#if ENABLE_BSC
       assert(isa<ClassTemplateDecl>(TD) || isa<TraitTemplateDecl>(TD) ||
              isa<TemplateTemplateParmDecl>(TD) ||
              isa<TypeAliasTemplateDecl>(TD) || isa<VarTemplateDecl>(TD) ||
              isa<BuiltinTemplateDecl>(TD) || isa<ConceptDecl>(TD));
-      #else
+#else
       assert(isa<ClassTemplateDecl>(TD) || isa<TemplateTemplateParmDecl>(TD) ||
              isa<TypeAliasTemplateDecl>(TD) || isa<VarTemplateDecl>(TD) ||
              isa<BuiltinTemplateDecl>(TD) || isa<ConceptDecl>(TD));
@@ -389,7 +389,12 @@ bool Sema::LookupTemplateName(LookupResult &Found, Scope *S, CXXScopeSpec &SS,
                               QualType ObjectType, bool EnteringContext,
                               RequiredTemplateKind RequiredTemplate,
                               AssumedTemplateKind *ATK,
-                              bool AllowTypoCorrection) {
+                              bool AllowTypoCorrection
+#if ENABLE_BSC
+                              ,
+                              QualType T
+#endif
+) {
   if (ATK)
     *ATK = AssumedTemplateKind::None;
 
@@ -2128,11 +2133,30 @@ DeclResult Sema::CheckClassTemplate(
   bool ShouldAddRedecl =
       !(TUK == TagUseKind::Friend && CurContext->isDependentContext());
 
+#if ENABLE_BSC
+  RecordDecl *NewClass;
+  if (getLangOpts().CPlusPlus) {
+    NewClass = CXXRecordDecl::Create(Context, Kind, SemanticContext, KWLoc,
+                                     NameLoc, Name,
+                                     PrevClassTemplate && ShouldAddRedecl
+                                         ? PrevClassTemplate->getTemplatedDecl()
+                                         : nullptr,
+                                     /*DelayTypeCreation=*/true);
+  } else {
+    NewClass =
+        RecordDecl::Create(Context, Kind, SemanticContext, KWLoc, NameLoc, Name,
+                           PrevClassTemplate && ShouldAddRedecl
+                               ? PrevClassTemplate->getBSCTemplatedDecl()
+                               : nullptr,
+                           /*DelayTypeCreation=*/true);
+  }
+#else
   CXXRecordDecl *NewClass =
     CXXRecordDecl::Create(Context, Kind, SemanticContext, KWLoc, NameLoc, Name,
                           PrevClassTemplate && ShouldAddRedecl ?
                             PrevClassTemplate->getTemplatedDecl() : nullptr,
                           /*DelayTypeCreation=*/true);
+#endif
   SetNestedNameSpecifier(*this, NewClass, SS);
   if (NumOuterTemplateParamLists > 0)
     NewClass->setTemplateParameterListsInfo(
@@ -2148,7 +2172,7 @@ DeclResult Sema::CheckClassTemplate(
     AddMsStructLayoutForRecord(NewClass);
   }
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (Kind == TTK_Trait) {
     TraitDecl *NewTrait =
         TraitDecl::Create(Context, SemanticContext, KWLoc, NameLoc, Name,
@@ -2168,7 +2192,7 @@ DeclResult Sema::CheckClassTemplate(
     }
     return NewTemplate;
   }
-  #endif
+#endif
 
   ClassTemplateDecl *NewTemplate = ClassTemplateDecl::Create(
       Context, SemanticContext, NameLoc, DeclarationName(Name), TemplateParams,
@@ -2212,7 +2236,13 @@ DeclResult Sema::CheckClassTemplate(
     mergeDeclAttributes(NewClass, PrevClassTemplate->getTemplatedDecl());
 
   AddPushedVisibilityAttribute(NewClass);
+#if ENABLE_BSC
+  if (!getLangOpts().BSC) {
+    inferGslOwnerPointerAttribute(static_cast<CXXRecordDecl *>(NewClass));
+  }
+#else
   inferGslOwnerPointerAttribute(NewClass);
+#endif
   inferNullableClassAttribute(NewClass);
 
   if (TUK != TagUseKind::Friend) {
@@ -2722,6 +2752,12 @@ struct DependencyChecker : DynamicRecursiveASTVisitor {
   bool TraverseInjectedClassNameType(InjectedClassNameType *T) override {
     return TraverseType(T->getInjectedSpecializationType());
   }
+
+#if ENABLE_BSC
+  bool TraverseInjectedTraitNameType(const InjectedTraitNameType *T) {
+    return TraverseType(T->getInjectedSpecializationType());
+  }
+#endif
 };
 } // end anonymous namespace
 
@@ -2780,7 +2816,7 @@ TemplateParameterList *Sema::MatchTemplateParametersToScopeSpecifier(
       T = Context.getTypeDeclType(Record);
     else
       T = QualType(SS.getScopeRep()->getAsType(), 0);
-  #if ENABLE_BSC
+#if ENABLE_BSC
   } else if (!ExtendedTy.isNull()) {
     DeclContext *DC = nullptr;
     if(getASTContext().BSCDeclContextMap.find(ExtendedTy.getCanonicalType().getTypePtr()) != 
@@ -2793,7 +2829,7 @@ TemplateParameterList *Sema::MatchTemplateParametersToScopeSpecifier(
     } else {
       T = QualType(ExtendedTy.getTypePtr(), 0);
     }
-  #endif
+#endif
   }
 
   // If we found an explicit specialization that prevents us from needing
@@ -2805,11 +2841,11 @@ TemplateParameterList *Sema::MatchTemplateParametersToScopeSpecifier(
     NestedTypes.push_back(T);
 
     // Retrieve the parent of a record type.
-    #if ENABLE_BSC
+#if ENABLE_BSC
     if (RecordDecl *Record = T->getAsRecordDecl()) {
-    #else
+#else
     if (CXXRecordDecl *Record = T->getAsCXXRecordDecl()) {
-    #endif
+#endif
       // If this type is an explicit specialization, we're done.
       if (ClassTemplateSpecializationDecl *Spec
           = dyn_cast<ClassTemplateSpecializationDecl>(Record)) {
@@ -2942,9 +2978,9 @@ TemplateParameterList *Sema::MatchTemplateParametersToScopeSpecifier(
     //   class templates. In an explicit specialization for such a member, the
     //   member declaration shall be preceded by a template<> for each
     //   enclosing class template that is explicitly specialized.
-    #if ENABLE_BSC
+#if ENABLE_BSC
     if (RecordDecl *Record = T->getAsRecordDecl()) {
-    #else
+#else
     if (CXXRecordDecl *Record = T->getAsCXXRecordDecl()) {
     #endif
       if (ClassTemplatePartialSpecializationDecl *Partial
@@ -3825,6 +3861,13 @@ QualType Sema::CheckTemplateIdType(TemplateName Name,
       ClassTemplate->AddSpecialization(Decl, InsertPos);
       if (ClassTemplate->isOutOfLine())
         Decl->setLexicalDeclContext(ClassTemplate->getLexicalDeclContext());
+#if ENABLE_BSC
+      Decl->setOwnedDecl(ClassTemplate->getTemplatedDecl()->isOwnedDecl());
+
+      if (TraitDecl *TD =
+              ClassTemplate->getTemplatedDecl()->getDesugaredTraitDecl())
+        Decl->setDesugaredTraitDecl(TD);
+#endif
     }
 
     if (Decl->getSpecializationKind() == TSK_Undeclared &&
@@ -3845,6 +3888,47 @@ QualType Sema::CheckTemplateIdType(TemplateName Name,
     CanonType = Context.getTypeDeclType(Decl);
     assert(isa<RecordType>(CanonType) &&
            "type of non-dependent specialization is not a RecordType");
+#if ENABLE_BSC
+  } else if (TraitTemplateDecl *TraitTemplate =
+                 dyn_cast<TraitTemplateDecl>(Template)) {
+    // Find the class template specialization declaration that
+    // corresponds to these arguments.
+    void *InsertPos = nullptr;
+    TraitTemplateSpecializationDecl *Decl =
+        TraitTemplate->findSpecialization(CTAI.CanonicalConverted, InsertPos);
+    if (!Decl) {
+      // This is the first time we have referenced this class template
+      // specialization. Create the canonical declaration and add it to
+      // the set of specializations.
+      Decl = TraitTemplateSpecializationDecl::Create(
+          Context, TraitTemplate->getTemplatedDecl()->getTagKind(),
+          TraitTemplate->getDeclContext(),
+          TraitTemplate->getTemplatedDecl()->getBeginLoc(),
+          TraitTemplate->getLocation(), TraitTemplate,
+          CTAI.CanonicalConverted, nullptr);
+      TraitTemplate->AddSpecialization(Decl, InsertPos);
+      if (TraitTemplate->isOutOfLine())
+        Decl->setLexicalDeclContext(TraitTemplate->getLexicalDeclContext());
+    }
+
+    if (Decl->getSpecializationKind() == TSK_Undeclared &&
+        TraitTemplate->getTemplatedDecl()->hasAttrs()) {
+      InstantiatingTemplate Inst(*this, TemplateLoc, Decl);
+      if (!Inst.isInvalid()) {
+        MultiLevelTemplateArgumentList TemplateArgLists;
+        TemplateArgLists.addOuterTemplateArguments(CTAI.CanonicalConverted);
+        InstantiateAttrsForDecl(TemplateArgLists,
+                                TraitTemplate->getTemplatedDecl(), Decl);
+      }
+    }
+
+    // Diagnose uses of this specialization.
+    (void)DiagnoseUseOfDecl(Decl, TemplateLoc);
+
+    CanonType = Context.getTypeDeclType(Decl);
+    assert(isa<TraitType>(CanonType) &&
+           "type of non-dependent specialization is not a TraitType");
+#endif
   } else {
     llvm_unreachable("Unhandled template kind");
   }
@@ -4114,20 +4198,20 @@ TypeResult Sema::ActOnTagTemplateIdType(TagUseKind TUK,
 
   // Construct an elaborated type containing the nested-name-specifier (if any)
   // and tag keyword.
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (Context.getLangOpts().BSC) {
     Result = Context.getElaboratedType(Keyword, nullptr, Result);
     ElaboratedTypeLoc ElabTL = TLB.push<ElaboratedTypeLoc>(Result);
     ElabTL.setElaboratedKeywordLoc(TagLoc);
   } else {
-  #endif
+#endif
     Result = Context.getElaboratedType(Keyword, SS.getScopeRep(), Result);
     ElaboratedTypeLoc ElabTL = TLB.push<ElaboratedTypeLoc>(Result);
     ElabTL.setElaboratedKeywordLoc(TagLoc);
     ElabTL.setQualifierLoc(SS.getWithLocInContext(Context));
-  #if ENABLE_BSC
+#if ENABLE_BSC
   }
-  #endif
+#endif
   return CreateParsedType(Result, TLB.getTypeSourceInfo(Context, Result));
 }
 
@@ -6251,6 +6335,12 @@ bool UnnamedLocalNoLinkageFinder::VisitTypeOfExprType(const TypeOfExprType*) {
 bool UnnamedLocalNoLinkageFinder::VisitTypeOfType(const TypeOfType* T) {
   return Visit(T->getUnmodifiedType());
 }
+
+#if ENABLE_BSC
+bool UnnamedLocalNoLinkageFinder::VisitConditionalType(const ConditionalType* T) {
+  return Visit(T->getUnderlyingType());
+}
+#endif
 
 bool UnnamedLocalNoLinkageFinder::VisitDecltypeType(const DecltypeType*) {
   return false;
@@ -10361,13 +10451,13 @@ Sema::ActOnExplicitInstantiation(Scope *S, SourceLocation ExternLoc,
   if (Tag->isInvalidDecl())
     return true;
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   RecordDecl *Record = cast<RecordDecl>(Tag);
   RecordDecl *Pattern = Record->getInstantiatedFromMemberClass();
-  #else
+#else
   CXXRecordDecl *Record = cast<CXXRecordDecl>(Tag);
   CXXRecordDecl *Pattern = Record->getInstantiatedFromMemberClass();
-  #endif
+#endif
   if (!Pattern) {
     Diag(TemplateLoc, diag::err_explicit_instantiation_nontemplate_type)
       << Context.getTypeDeclType(Record);
@@ -10396,12 +10486,12 @@ Sema::ActOnExplicitInstantiation(Scope *S, SourceLocation ExternLoc,
   CheckExplicitInstantiation(*this, Record, NameLoc, true, TSK);
 
   // Verify that it is okay to explicitly instantiate here.
-  #if ENABLE_BSC
+#if ENABLE_BSC
   RecordDecl *PrevDecl = cast_or_null<RecordDecl>(Record->getPreviousDecl());
-  #else
+#else
   CXXRecordDecl *PrevDecl
     = cast_or_null<CXXRecordDecl>(Record->getPreviousDecl());
-  #endif
+#endif
   if (!PrevDecl && Record->getDefinition())
     PrevDecl = Record;
   if (PrevDecl) {
