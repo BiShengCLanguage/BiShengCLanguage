@@ -244,6 +244,9 @@ public:
   virtual bool TraverseTemplateInstantiations(                                 \
       MaybeConst<kind##TemplateDecl> *D);
   DEF_TRAVERSE_TMPL_INST(Class)
+#if ENABLE_BSC
+  DEF_TRAVERSE_TMPL_INST(Trait)
+#endif
   DEF_TRAVERSE_TMPL_INST(Var)
   DEF_TRAVERSE_TMPL_INST(Function)
 #undef DEF_TRAVERSE_TMPL_INST

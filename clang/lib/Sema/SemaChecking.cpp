@@ -177,7 +177,7 @@ bool Sema::checkArgCount(CallExpr *Call, unsigned DesiredArgCount) {
 
 #if ENABLE_BSC
 static NullabilityKind getBSCDefNullability(QualType QT, ASTContext &Ctx) {
-  std::optional<NullabilityKind> Explicit = QT->getNullability(Ctx);
+  std::optional<NullabilityKind> Explicit = QT->getNullability();
   if (Explicit && *Explicit == NullabilityKind::NullableResult)
     return NullabilityKind::Nullable;
   return getDefNullability(QT, Ctx);
@@ -188,7 +188,7 @@ static QualType applyNullabilityToType(QualType QT, NullabilityKind NK,
   if (NK != NullabilityKind::Nullable && NK != NullabilityKind::NonNull)
     return QT;
 
-  std::optional<NullabilityKind> Current = QT->getNullability(Ctx);
+  std::optional<NullabilityKind> Current = QT->getNullability();
   if (Current &&
       (*Current == NK ||
        (*Current == NullabilityKind::NullableResult &&
@@ -196,11 +196,10 @@ static QualType applyNullabilityToType(QualType QT, NullabilityKind NK,
     return QT;
 
   QualType BaseTy = QT;
-  while (BaseTy->getNullability(Ctx))
+  while (BaseTy->getNullability())
     BaseTy = BaseTy.getSingleStepDesugaredType(Ctx);
 
-  auto AttrKind = AttributedType::getNullabilityAttrKind(NK);
-  return Ctx.getAttributedType(AttrKind, BaseTy, BaseTy);
+  return Ctx.getAttributedType(NK, BaseTy, BaseTy);
 }
 
 /// common checks for __move[_array]_to_raw / __take[_array]_from_raw
@@ -11187,7 +11186,7 @@ bool Sema::DoesExprValueRangeFitInType(Expr *E, QualType DestType) {
     return false;
 
   std::optional<IntRange> SourceRange =
-      TryGetExprRange(Context, E, isConstantEvaluatedContext(),
+      TryGetExprRange(Context, E, /*MaxWidth=*/0, isConstantEvaluatedContext(),
                       /*Approximate=*/false);
   if (!SourceRange)
     return false;

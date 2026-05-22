@@ -1295,7 +1295,7 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
     if (NotPrimaryExpression)
       *NotPrimaryExpression = true;
     SourceLocation AwaitLoc = ConsumeToken();
-    Res = ParseCastExpression(AnyCastExpr);
+    Res = ParseCastExpression(CastParseKind::AnyCastExpr);
     if (!Res.isInvalid())
       Res = Actions.ActOnAwaitExpr(AwaitLoc, Res.get());
     return Res;
@@ -1531,7 +1531,7 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
 #if ENABLE_BSC
     if (getLangOpts().BSC && NextToken().is(tok::coloncolon)) {
       return ParseOptionalBSCScopeSpecifier(
-          ParseKind, isAddressOfOperand, NotCastExpr, isTypeCast,
+          ParseKind, isAddressOfOperand, NotCastExpr, CorrectionBehavior,
           isVectorLiteral, NotPrimaryExpression, HasBSCScopeSpec);
     }
 #endif
@@ -1767,7 +1767,7 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
 #if ENABLE_BSC
   if (getLangOpts().BSC && Res.get()) {
     if (HasBSCScopeSpec && BL.isValid()) {
-      Res.get()->HasBSCScopeSpec = HasBSCScopeSpec;
+      Res.get()->setHasBSCScopeSpec(HasBSCScopeSpec);
       Res.get()->setExtendedTypeBeginLoc(BL);
     }
     Res = TryDesugarBSCTraitAddressExpr(Res);

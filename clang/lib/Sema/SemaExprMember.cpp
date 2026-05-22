@@ -796,7 +796,7 @@ private:
 static bool LookupMemberExprInEnum(Sema &SemaRef, LookupResult &R,
                                    Expr *BaseExpr, const EnumType *ETy,
                                    SourceLocation OpLoc, bool IsArrow,
-                                   CXXScopeSpec &SS, TypoExpr *&TE) {
+                                   CXXScopeSpec &SS) {
   SourceRange BaseRange = BaseExpr ? BaseExpr->getSourceRange() : SourceRange();
   EnumDecl *EDecl = ETy->getDecl();
 
@@ -811,46 +811,41 @@ static bool LookupMemberExprInEnum(Sema &SemaRef, LookupResult &R,
   DeclarationName Typo = R.getLookupName();
   SourceLocation TypoLoc = R.getNameLoc();
 
-  struct QueryState {
-    Sema &SemaRef;
-    DeclarationNameInfo NameInfo;
-    Sema::LookupNameKind LookupKind;
-    Sema::RedeclarationKind Redecl;
-  };
-  QueryState Q = {R.getSema(), R.getLookupNameInfo(), R.getLookupKind(),
-                  R.redeclarationKind()};
   EnumMemberExprValidatorCCC CCC(ETy);
-  TE = SemaRef.CorrectTypoDelayed(
+  TypoCorrection TC = SemaRef.CorrectTypo(
       R.getLookupNameInfo(), R.getLookupKind(), nullptr, &SS, CCC,
-      [=, &SemaRef](const TypoCorrection &TC) {
-        if (TC) {
-          assert(!TC.isKeyword() &&
-                 "Got a keyword as a correction for a member!");
-          bool DroppedSpecifier =
-              TC.WillReplaceSpecifier() &&
-              Typo.getAsString() == TC.getAsString(SemaRef.getLangOpts());
-          SemaRef.diagnoseTypo(TC, SemaRef.PDiag(diag::err_no_member_suggest)
-                                       << Typo << DC << DroppedSpecifier
-                                       << SS.getRange());
-        } else {
-          SemaRef.Diag(TypoLoc, diag::err_no_member) << Typo << DC << BaseRange;
-        }
-      },
-      [=](Sema &SemaRef, TypoExpr *TE, TypoCorrection TC) mutable {
-        LookupResult R(Q.SemaRef, Q.NameInfo, Q.LookupKind, Q.Redecl);
-        R.clear(); // Ensure there's no decls lingering in the shared state.
-        R.suppressDiagnostics();
-        R.setLookupName(TC.getCorrection());
-        for (NamedDecl *ND : TC)
-          R.addDecl(ND);
-        R.resolveKind();
-        return SemaRef.BuildMemberReferenceExpr(
-            BaseExpr, BaseExpr->getType(), OpLoc, IsArrow, SS, SourceLocation(),
-            nullptr, R, nullptr, nullptr);
-      },
-      Sema::CTK_ErrorRecovery, DC);
+      CorrectTypoKind::ErrorRecovery, DC);
 
-  return false;
+  if (TC) {
+    assert(!TC.isKeyword() &&
+           "Got a keyword as a correction for a member!");
+    bool DroppedSpecifier =
+        TC.WillReplaceSpecifier() &&
+        Typo.getAsString() == TC.getAsString(SemaRef.getLangOpts());
+    SemaRef.diagnoseTypo(TC, SemaRef.PDiag(diag::err_no_member_suggest)
+                                 << Typo << DC << DroppedSpecifier
+                                 << SS.getRange());
+
+    // Perform the corrected lookup and build the member reference expression.
+    LookupResult CorrectedR(SemaRef, R.getLookupNameInfo(), R.getLookupKind(),
+                            R.redeclarationKind());
+    CorrectedR.clear();
+    CorrectedR.suppressDiagnostics();
+    CorrectedR.setLookupName(TC.getCorrection());
+    for (NamedDecl *ND : TC)
+      CorrectedR.addDecl(ND);
+    CorrectedR.resolveKind();
+
+    ExprResult ER = SemaRef.BuildMemberReferenceExpr(
+        BaseExpr, BaseExpr->getType(), OpLoc, IsArrow, SS,
+        SourceLocation(), nullptr, CorrectedR, nullptr, nullptr);
+    // Replace R with the corrected lookup result for the caller.
+    R = std::move(CorrectedR);
+    return ER.isInvalid();
+  } else {
+    SemaRef.Diag(TypoLoc, diag::err_no_member) << Typo << DC << BaseRange;
+    return true;
+  }
 }
 #endif
 
@@ -1213,7 +1208,7 @@ Sema::BuildMemberReferenceExpr(Expr *BaseExpr, QualType BaseExprType,
     if (getCurFunctionDecl() && getCurFunctionDecl()->getParent() &&
         isa<RecordDecl>(getCurFunctionDecl()->getParent())) {
       RecordDecl *RD = cast<RecordDecl>(getCurFunctionDecl()->getParent());
-      if (RD->getTagKind() == TTK_Struct &&
+      if (RD->getTagKind() == TagTypeKind::Struct &&
           getCurFunctionDecl()->getFirstDecl() &&
           getCurFunctionDecl()->getFirstDecl()->getLexicalDeclContext() == RD) {
         // member function(not extended)
@@ -1337,7 +1332,8 @@ Sema::BuildMemberReferenceExpr(Expr *BaseExpr, QualType BaseExprType,
       }
     }
 
-    return BuildMemberExpr(BaseExpr, IsArrow, OpLoc, &SS, TemplateKWLoc,
+    return BuildMemberExpr(BaseExpr, IsArrow, OpLoc,
+                           SS.getWithLocInContext(Context), TemplateKWLoc,
                            MemberFn, FoundDecl, /*HadMultipleCandidates=*/false,
                            MemberNameInfo, type, valueKind, OK_Ordinary);
   }
@@ -1548,16 +1544,16 @@ static ExprResult LookupMemberExpr(Sema &S, LookupResult &R,
 #if ENABLE_BSC
   if (S.getLangOpts().BSC) {
     if (const BuiltinType *BTy = BaseType->getAs<BuiltinType>()) {
-      TypoExpr *TE = nullptr;
       if (S.getASTContext().BSCDeclContextMap.find(BTy) !=
           S.getASTContext().BSCDeclContextMap.end()) {
         auto DeclContext = S.getASTContext().BSCDeclContextMap[BTy];
         // TODO: add assert
         if(!DeclContext)
-          return ExprResult(TE);
+          return ExprResult{};
         RecordDecl *Rdecl = dyn_cast<RecordDecl>(DeclContext);
         const RecordType *RTy = dyn_cast<RecordType>(Rdecl->getTypeForDecl());
-        if (LookupMemberExprInRecord(S, R, BaseExpr.get(), RTy, OpLoc, IsArrow,
+        QualType RTyQual(RTy, 0);
+        if (LookupMemberExprInRecord(S, R, BaseExpr.get(), RTyQual, OpLoc, IsArrow,
                                      SS, HasTemplateArgs, TemplateKWLoc))
           return ExprError();
       }
@@ -1566,16 +1562,15 @@ static ExprResult LookupMemberExpr(Sema &S, LookupResult &R,
       // failed, the lookup result will have been cleared--that combined with
       // the valid-but-null ExprResult will trigger the appropriate
       // diagnostics.
-      return ExprResult(TE);
+      return ExprResult{};
     }
 
     if (const EnumType *ETy = BaseType->getAs<EnumType>()) {
-      TypoExpr *TE = nullptr;
       if (S.getASTContext().BSCDeclContextMap.find(ETy) !=
           S.getASTContext().BSCDeclContextMap.end()) {
         // TODO: add assert
         if (LookupMemberExprInEnum(S, R, BaseExpr.get(), ETy, OpLoc, IsArrow,
-                                   SS, TE))
+                                   SS))
           return ExprError();
 
         if (!R.empty() &&
@@ -1591,7 +1586,7 @@ static ExprResult LookupMemberExpr(Sema &S, LookupResult &R,
       // and failed, the lookup result will have been cleared--that combined
       // with the valid-but-null ExprResult will trigger the appropriate
       // diagnostics.
-      return ExprResult(TE);
+      return ExprResult{};
     }
   }
 #endif

@@ -22,7 +22,6 @@
 #include "clang/Basic/SourceLocation.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
-#include "llvm/ADT/Optional.h"
 #include "llvm/ADT/SmallVector.h"
 #include <map>
 
@@ -172,7 +171,7 @@ private:
   /// Extract the full field path from a Place (consecutive leading Field
   /// projections, stopping at Deref/Index or union boundary).
   /// Returns None if no leading Field projection.
-  llvm::Optional<FieldPath> getFieldPath(const Place &P) const;
+  std::optional<FieldPath> getFieldPath(const Place &P) const;
 
   /// Get the QualType at a given field path prefix for a local.
   QualType getFieldType(LocalId Id, ArrayRef<unsigned> Path) const;

@@ -362,8 +362,21 @@ protected:
     unsigned ObjectKind : 3;
     LLVM_PREFERRED_TYPE(ExprDependence)
     unsigned Dependent : llvm::BitWidth<ExprDependence>;
+
+#if ENABLE_BSC
+    LLVM_PREFERRED_TYPE(bool)
+    unsigned HasBSCScopeSpec : 1;
+    LLVM_PREFERRED_TYPE(bool)
+    unsigned IsDesugaredCastExpr : 1;
+    LLVM_PREFERRED_TYPE(bool)
+    unsigned IsDesugaredBSCMethodCall : 1;
+#endif
   };
+#if ENABLE_BSC
+  enum { NumExprBits = NumStmtBits + 5 + llvm::BitWidth<ExprDependence> + 3 };
+#else
   enum { NumExprBits = NumStmtBits + 5 + llvm::BitWidth<ExprDependence> };
+#endif
 
   class ConstantExprBitfields {
     friend class ASTStmtReader;

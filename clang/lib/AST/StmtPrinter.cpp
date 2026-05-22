@@ -2921,7 +2921,7 @@ void StmtPrinter::VisitUnresolvedMemberExpr(UnresolvedMemberExpr *Node) {
 void StmtPrinter::VisitTypeTraitExpr(TypeTraitExpr *E) {
 #if ENABLE_BSC
   if (Policy.RewriteBSC)
-    OS << E->getValue();
+    OS << E->getBoolValue();
   else {
 #endif
     OS << getTraitSpelling(E->getTrait()) << "(";

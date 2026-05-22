@@ -470,7 +470,7 @@ private:
   Expr *PackIndexingExpr = nullptr;
 
 #if ENABLE_BSC
-  llvm::Optional<bool> ConditionalCondResult;
+  std::optional<bool> ConditionalCondResult;
   ParsedType ConditionalType1;
   ParsedType ConditionalType2;
   Expr *ConditionalCondExpr;
@@ -699,7 +699,7 @@ public:
   SourceLocation getArrayElemSpecLoc() const { return TQ_arrayelemLoc; }
   void setImplTrait() { IsImplTrait = true; }
   bool getImplTrait() { return IsImplTrait; }
-  llvm::Optional<bool> getConditionalCondResult() const { return ConditionalCondResult; }
+  std::optional<bool> getConditionalCondResult() const { return ConditionalCondResult; }
   ParsedType getConditionalType1() const { return ConditionalType1; }
   ParsedType getConditionalType2() const { return ConditionalType2; }
   Expr* getConditionalCondExpr() const { return ConditionalCondExpr; }
@@ -891,7 +891,7 @@ public:
 
 #if ENABLE_BSC
   bool SetConditionalType(SourceLocation KWLoc, const char *&PrevSpec,
-                          unsigned &DiagID, llvm::Optional<bool> CondResult,
+                          unsigned &DiagID, std::optional<bool> CondResult,
                           Expr *CondExpr, ParsedType Ty1, ParsedType Ty2,
                           const PrintingPolicy &Policy);
 #endif

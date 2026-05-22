@@ -134,9 +134,9 @@ Sema::ActOnBSCMemberDeclarator(Scope *S, AccessSpecifier AS, Declarator &D,
       //   int X::member;
       // };
       if (DeclContext *DC = computeDeclContext(SS, false))
-        diagnoseQualifiedDeclaration(SS, DC, Name, D.getIdentifierLoc(),
-                                     D.getName().getKind() ==
-                                         UnqualifiedIdKind::IK_TemplateId);
+        diagnoseQualifiedDeclaration(
+            SS, DC, Name, D.getIdentifierLoc(), nullptr,
+            D.getName().getKind() == UnqualifiedIdKind::IK_TemplateId);
       else
         Diag(D.getIdentifierLoc(), diag::err_member_qualification)
             << Name << SS.getRange();
@@ -237,7 +237,7 @@ void Sema::ActOnStartBSCMemberDeclarations(Scope *S, Decl *TagD,
   if (ClassTemplateDecl *Template = Record->getDescribedClassTemplate())
     InjectedClassName->setDescribedClassTemplate(Template);
   PushOnScopeChains(InjectedClassName, S);
-  assert(InjectedClassName->isInjectedClassName() &&
+  assert(cast<CXXRecordDecl> (InjectedClassName)->isInjectedClassName() &&
          "Broken injected-class-name");
 }
 
@@ -301,10 +301,10 @@ bool Sema::IsOwnedStruct(std::string StructName, Scope *Scope) {
   LookupResult R(*this, Name, SourceLocation(), LookupTagName);
   LookupName(R, Scope, false);
   R.suppressDiagnostics();
-  if (R.getResultKind() == LookupResult::Found)
+  if (R.getResultKind() == LookupResultKind::Found)
     if (const TagDecl *TD = R.getAsSingle<TagDecl>()) {
       switch (TD->getTagKind()) {
-      case TTK_Struct:
+      case TagTypeKind::Struct:
         return cast<RecordDecl>(R.getFoundDecl())->isOwnedDecl();
       default:
         break;

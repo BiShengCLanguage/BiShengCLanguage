@@ -21,7 +21,7 @@ using namespace clang;
 
 ExprResult Parser::ParseOptionalBSCScopeSpecifier(
     CastParseKind ParseKind, bool isAddressOfOperand, bool &NotCastExpr,
-    TypeCastState isTypeCast, bool isVectorLiteral, bool *NotPrimaryExpression,
+    TypoCorrectionTypeBehavior CorrectionBehavior, bool isVectorLiteral, bool *NotPrimaryExpression,
     bool HasBSCScopeSpec) {
   CXXScopeSpec SS;
   if (Tok.is(tok::annot_template_id) && NextToken().is(tok::coloncolon)) {
@@ -61,7 +61,7 @@ ExprResult Parser::ParseOptionalBSCScopeSpecifier(
     return ExprError();
   }
   return ParseCastExpression(ParseKind, isAddressOfOperand, NotCastExpr,
-                             isTypeCast, isVectorLiteral, NotPrimaryExpression,
+                             CorrectionBehavior, isVectorLiteral, NotPrimaryExpression,
                              T, HasBSCScopeSpec, DS.getBeginLoc()
 #if ENABLE_BSC
                              ,
@@ -221,11 +221,12 @@ ExprResult Parser::ParseSafeExpression() {
   struct ScopeSafeZoneInfo oldInfo = getCurScopeSafeZoneInfo();
   setCurScopeSafeZoneInfo(newInfo);
 
-  ParenParseOption ParenExprType = SimpleExpr;
+  ParenParseOption ParenExprType = ParenParseOption::SimpleExpr;
   ParsedType CastTy;
   SourceLocation RParenLoc;
   ExprResult SubExpr =
-      ParseParenExpression(ParenExprType, false, false, CastTy, RParenLoc);
+      ParseParenExpression(ParenExprType, false, ParenExprKind::Unknown,
+                           TypoCorrectionTypeBehavior::AllowBoth, CastTy, RParenLoc);
   if (SubExpr.isInvalid()) {
     setCurScopeSafeZoneInfo(oldInfo);
     return ExprError();
@@ -284,7 +285,7 @@ ExprResult Parser::TryDesugarBSCTraitAddressExpr(ExprResult Res) {
   }
   if (RecordTy.isNull()) return Res;
 
-  RecordTy = Actions.Context.getElaboratedType(ETK_Struct, nullptr,
+  RecordTy = Actions.Context.getElaboratedType(ElaboratedTypeKeyword::Struct, nullptr,
                                                RecordTy);
   QualType VtablePT = Actions.Context.getPointerType(VtableTy);
   DeclRefExpr *VtableRef = Actions.BuildDeclRefExpr(

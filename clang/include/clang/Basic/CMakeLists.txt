@@ -85,7 +85,7 @@ clang_tablegen(CXX11AttributeInfo.inc -gen-cxx11-attribute-info
   TARGET AttributeSpellingList
   )
 
-clang_tablegen(Builtins.inc -gen-clang-builtins
+clang_tablegen(Builtins.inc -gen-clang-builtins ${BSC_OPTION}
   SOURCE Builtins.td
   TARGET ClangBuiltins)
 

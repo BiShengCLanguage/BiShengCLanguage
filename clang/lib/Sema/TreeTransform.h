@@ -1047,7 +1047,7 @@ public:
     return SemaRef.Context.getTypeDeclType(Trait);
   }
 
-  QualType RebuildConditionalType(llvm::Optional<bool> CondRes, Expr* CondE, QualType T1, QualType T2) {
+  QualType RebuildConditionalType(std::optional<bool> CondRes, Expr* CondE, QualType T1, QualType T2) {
     return SemaRef.Context.getConditionalType(CondRes, CondE, T1, T2);
   }
 #endif
@@ -6889,7 +6889,7 @@ template<typename Derived>
 QualType TreeTransform<Derived>::TransformConditionalType(TypeLocBuilder &TLB,
                                                           ConditionalTypeLoc TL) {
   SourceLocation ConditionalLoc = TL.getConditionalLoc();
-  llvm::Optional<bool> CondResult = TL.getCondResult();
+  std::optional<bool> CondResult = TL.getCondResult();
   Expr* Old_CondExpr = TL.getCondExpr();
   Expr* New_CondExpr = Old_CondExpr;
   if (!CondResult) {
@@ -13610,10 +13610,10 @@ TreeTransform<Derived>::TransformCallExpr(CallExpr *E) {
 
 #if ENABLE_BSC
   // Keep flag unchanged in transformation.
-  Callee.get()->IsDesugaredBSCMethodCall = E->getCallee()->IsDesugaredBSCMethodCall;
-  Callee.get()->HasBSCScopeSpec = E->getCallee()->HasBSCScopeSpec;
-  Callee.get()->IgnoreImplicit()->HasBSCScopeSpec =
-      E->getCallee()->IgnoreImplicit()->HasBSCScopeSpec;
+  Callee.get()->setIsDesugaredBSCMethodCall(E->getCallee()->isDesugaredBSCMethodCall());
+  Callee.get()->setHasBSCScopeSpec(E->getCallee()->hasBSCScopeSpec());
+  Callee.get()->IgnoreImplicit()->setHasBSCScopeSpec(
+      E->getCallee()->IgnoreImplicit()->hasBSCScopeSpec());
 #endif
 
   // Transform arguments.
@@ -15591,7 +15591,11 @@ TreeTransform<Derived>::TransformCXXTemporaryObjectExpr(
       return ExprError();
 
     if (E->isListInitialization() && !E->isStdInitListInitialization()) {
+#if ENABLE_BSC
+      ExprResult Res = RebuildInitList(E->getBeginLoc(), Args, 0, E->getEndLoc());
+#else
       ExprResult Res = RebuildInitList(E->getBeginLoc(), Args, E->getEndLoc());
+#endif
       if (Res.isInvalid())
         return ExprError();
       Args = {Res.get()};

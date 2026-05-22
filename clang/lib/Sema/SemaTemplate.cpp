@@ -2173,7 +2173,7 @@ DeclResult Sema::CheckClassTemplate(
   }
 
 #if ENABLE_BSC
-  if (Kind == TTK_Trait) {
+  if (Kind == TagTypeKind::Trait) {
     TraitDecl *NewTrait =
         TraitDecl::Create(Context, SemanticContext, KWLoc, NameLoc, Name,
                           nullptr, /*DelayTypeCreation=*/true);
@@ -2184,7 +2184,7 @@ DeclResult Sema::CheckClassTemplate(
     QualType T = NewTemplate->getInjectedTraitNameSpecialization();
     T = Context.getInjectedTraitNameType(NewTrait, T);
     assert(T->isDependentType() && "Trait template type is not dependent?");
-    if (TUK != TUK_Friend) {
+    if (TUK != TagUseKind::Friend) {
       Scope *Outer = S;
       while ((Outer->getFlags() & Scope::TemplateParamScope) != 0)
         Outer = Outer->getParent();
@@ -2238,12 +2238,13 @@ DeclResult Sema::CheckClassTemplate(
   AddPushedVisibilityAttribute(NewClass);
 #if ENABLE_BSC
   if (!getLangOpts().BSC) {
-    inferGslOwnerPointerAttribute(static_cast<CXXRecordDecl *>(NewClass));
+    inferGslOwnerPointerAttribute(cast<CXXRecordDecl>(NewClass));
+    inferNullableClassAttribute(cast<CXXRecordDecl>(NewClass));
   }
 #else
   inferGslOwnerPointerAttribute(NewClass);
-#endif
   inferNullableClassAttribute(NewClass);
+#endif
 
   if (TUK != TagUseKind::Friend) {
     // Per C++ [basic.scope.temp]p2, skip the template parameter scopes.
@@ -4163,7 +4164,7 @@ TypeResult Sema::ActOnTagTemplateIdType(TagUseKind TUK,
     return TypeResult(true);
 
 #if ENABLE_BSC
-  if (TUK != Sema::TUK_Definition && getLangOpts().BSC &&
+  if (TUK != TagUseKind::Definition && getLangOpts().BSC &&
       (Result->isOwnedStructureType() ||
        Result->isOwnedTemplateSpecializationType())) {
     Diag(TagLoc, diag::err_tag_name);

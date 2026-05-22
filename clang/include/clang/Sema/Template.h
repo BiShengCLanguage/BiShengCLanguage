@@ -678,8 +678,8 @@ enum class TemplateSubstitutionKind : char {
 #if ENABLE_BSC
     Decl *VisitBSCMethodDecl(BSCMethodDecl *D,
                              TemplateParameterList *TemplateParams,
-                             Optional<const ASTTemplateArgumentListInfo *>
-                                 ClassScopeSpecializationArgs = llvm::None,
+                             std::optional<const ASTTemplateArgumentListInfo *>
+                                 ClassScopeSpecializationArgs = std::nullopt,
                              RewriteKind RK = RewriteKind::None);
 #endif
     Decl *VisitFunctionDecl(FunctionDecl *D,

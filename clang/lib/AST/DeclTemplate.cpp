@@ -542,7 +542,7 @@ TraitTemplateDecl *TraitTemplateDecl::Create(ASTContext &C, DeclContext *DC,
 }
 
 TraitTemplateDecl *TraitTemplateDecl::CreateDeserialized(ASTContext &C,
-                                                         unsigned ID) {
+                                                         GlobalDeclID ID) {
   return new (C, ID) TraitTemplateDecl(C, nullptr, SourceLocation(),
                                        DeclarationName(), nullptr, nullptr);
 }
@@ -594,11 +594,10 @@ QualType TraitTemplateDecl::getInjectedTraitNameSpecialization() {
   //  expansion (14.5.3) whose pattern is the name of the template parameter
   //  pack.
   ASTContext &Context = getASTContext();
-  TemplateParameterList *Params = getTemplateParameters();
-  SmallVector<TemplateArgument, 16> TemplateArgs;
-  Context.getInjectedTemplateArgs(Params, TemplateArgs);
+  ArrayRef<TemplateArgument>  TemplateArgs = getInjectedTemplateArgs(Context);
   CommonPtr->InjectedTraitNameType =
-      Context.getTemplateSpecializationType(TemplateName(this), TemplateArgs);
+      Context.getTemplateSpecializationType(TemplateName(this),
+          TemplateArgs, {}, QualType());
   return CommonPtr->InjectedTraitNameType;
 }
 #endif

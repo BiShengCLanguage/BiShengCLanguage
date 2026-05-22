@@ -25,19 +25,19 @@ using namespace clang;
 BSCMethodDecl *BSCMethodDecl::Create(
     ASTContext &C, DeclContext *RD, SourceLocation StartLoc,
     const DeclarationNameInfo &NameInfo, QualType T, TypeSourceInfo *TInfo,
-    StorageClass SC, bool UsesFPIntrinbool, bool isInline,
+    StorageClass SC, bool UsesFPIntrin, bool isInline,
     ConstexprSpecKind ConstexprKind, SourceLocation EndLocation,
-    Expr *TrailingRequiresClause, bool isAsync) {
+    const AssociatedConstraint &TrailingRequiresClause, bool isAsync) {
   return new (C, RD) BSCMethodDecl(
-      BSCMethod, C, RD, StartLoc, NameInfo, T, TInfo, SC, UsesFPIntrinbool,
+      BSCMethod, C, RD, StartLoc, NameInfo, T, TInfo, SC, UsesFPIntrin,
       isInline, ConstexprKind, EndLocation, TrailingRequiresClause, isAsync);
 }
 
-BSCMethodDecl *BSCMethodDecl::CreateDeserialized(ASTContext &C, unsigned ID) {
+BSCMethodDecl *BSCMethodDecl::CreateDeserialized(ASTContext &C, GlobalDeclID ID) {
   return new (C, ID) BSCMethodDecl(
       BSCMethod, C, nullptr, SourceLocation(), DeclarationNameInfo(),
       QualType(), nullptr, SC_None, false, false,
-      ConstexprSpecKind::Unspecified, SourceLocation(), nullptr);
+      ConstexprSpecKind::Unspecified, SourceLocation(), {});
 }
 
 //===----------------------------------------------------------------------===//
@@ -46,7 +46,7 @@ BSCMethodDecl *BSCMethodDecl::CreateDeserialized(ASTContext &C, unsigned ID) {
 TraitDecl::TraitDecl(Kind DK, const ASTContext &C, DeclContext *DC,
                      SourceLocation StartLoc, SourceLocation IdLoc,
                      IdentifierInfo *Id, TraitDecl *PrevDecl)
-    : TagDecl(DK, TTK_Trait, C, DC, IdLoc, Id, PrevDecl, StartLoc) {
+    : TagDecl(DK, TagTypeKind::Trait, C, DC, IdLoc, Id, PrevDecl, StartLoc) {
   assert(classof(static_cast<Decl *>(this)) && "Invalid Kind!");
 }
 
@@ -63,7 +63,7 @@ TraitDecl *TraitDecl::Create(const ASTContext &C, DeclContext *DC,
   return R;
 }
 
-TraitDecl *TraitDecl::CreateDeserialized(ASTContext &C, unsigned ID) {
+TraitDecl *TraitDecl::CreateDeserialized(ASTContext &C, GlobalDeclID ID) {
   TraitDecl *R = new (C, ID) TraitDecl(Trait, C, nullptr, SourceLocation(),
                                        SourceLocation(), nullptr, nullptr);
   R->setMayHaveOutOfDateDef(C.getLangOpts().Modules);
@@ -155,7 +155,7 @@ ImplTraitDecl *ImplTraitDecl::Create(ASTContext &C, DeclContext *DC,
   return new (C, DC) ImplTraitDecl(C, DC, StartL, IdL, Id, T, TInfo, S);
 }
 
-ImplTraitDecl *ImplTraitDecl::CreateDeserialized(ASTContext &C, unsigned ID) {
+ImplTraitDecl *ImplTraitDecl::CreateDeserialized(ASTContext &C, GlobalDeclID ID) {
   return new (C, ID)
       ImplTraitDecl(C, nullptr, SourceLocation(), SourceLocation(), nullptr,
                     QualType(), nullptr, SC_None);
@@ -214,7 +214,7 @@ TraitTemplateSpecializationDecl *TraitTemplateSpecializationDecl::Create(
 
 TraitTemplateSpecializationDecl *
 TraitTemplateSpecializationDecl::CreateDeserialized(ASTContext &C,
-                                                    unsigned ID) {
+                                                    GlobalDeclID ID) {
   auto *Result = new (C, ID)
       TraitTemplateSpecializationDecl(C, TraitTemplateSpecialization);
   Result->setMayHaveOutOfDateDef(false);
@@ -223,7 +223,7 @@ TraitTemplateSpecializationDecl::CreateDeserialized(ASTContext &C,
 
 TraitTemplateDecl *
 TraitTemplateSpecializationDecl::getSpecializedTemplate() const {
-  return SpecializedTemplate.get<TraitTemplateDecl *>();
+  return cast<TraitTemplateDecl *>(SpecializedTemplate);
 }
 
 BSCMethodDecl *RecordDecl::getBSCDestructor() const {

@@ -76,7 +76,7 @@ bool TemplateDeclInstantiator::InitMethodInstantiation(BSCMethodDecl *New,
 
 Decl *TemplateDeclInstantiator::VisitBSCMethodDecl(
     BSCMethodDecl *D, TemplateParameterList *TemplateParams,
-    Optional<const ASTTemplateArgumentListInfo *> ClassScopeSpecializationArgs,
+    std::optional<const ASTTemplateArgumentListInfo *> ClassScopeSpecializationArgs,
     RewriteKind FunctionRewriteKind) {
   FunctionTemplateDecl *FunctionTemplate = D->getDescribedFunctionTemplate();
   if (FunctionTemplate && !TemplateParams) {
@@ -132,7 +132,7 @@ Decl *TemplateDeclInstantiator::VisitBSCMethodDecl(
   }
 
   // FIXME: Concepts: Do not substitute into constraint expressions
-  Expr *TrailingRequiresClause = D->getTrailingRequiresClause();
+  const AssociatedConstraint &TrailingRequiresClause = D->getTrailingRequiresClause();
 
   DeclContext *DC = Owner;
 
@@ -208,7 +208,7 @@ Decl *TemplateDeclInstantiator::VisitBSCMethodDecl(
     Method->setInvalidDecl();
 
   LookupResult Previous(SemaRef, NameInfo, Sema::LookupOrdinaryName,
-                        Sema::ForExternalRedeclaration);
+                        RedeclarationKind::ForExternalRedeclaration);
 
   bool IsExplicitSpecialization = false;
 

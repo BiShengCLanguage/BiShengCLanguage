@@ -37,8 +37,9 @@ public:
          const DeclarationNameInfo &NameInfo, QualType T, TypeSourceInfo *TInfo,
          StorageClass SC, bool UsesFPIntrin, bool isInline,
          ConstexprSpecKind ConstexprKind, SourceLocation EndLocation,
-         Expr *TrailingRequiresClause = nullptr, bool isAsync = false);
-  static BSCMethodDecl *CreateDeserialized(ASTContext &C, unsigned ID);
+         const AssociatedConstraint &TrailingRequiresClause = {},
+             bool isAsync = false);
+  static BSCMethodDecl *CreateDeserialized(ASTContext &C, GlobalDeclID ID);
 
   bool getHasThisParam() const { return HasThisParam; }
   void setHasThisParam(bool HasThisParam) { this->HasThisParam = HasThisParam; }
@@ -63,7 +64,8 @@ protected:
                 QualType T, TypeSourceInfo *TInfo, StorageClass SC,
                 bool UsesFPIntrin, bool isInline,
                 ConstexprSpecKind ConstexprKind, SourceLocation EndLocation,
-                Expr *TrailingRequiresClause = nullptr, bool isAsync = false)
+                const AssociatedConstraint &TrailingRequiresClause = {},
+                    bool isAsync = false)
       : FunctionDecl(DK, C, RD, StartLoc, NameInfo, T, TInfo, SC, UsesFPIntrin,
                      isInline, ConstexprKind, TrailingRequiresClause, isAsync) {
     if (EndLocation.isValid())
@@ -96,7 +98,7 @@ public:
                            SourceLocation StartLoc, SourceLocation IdLoc,
                            IdentifierInfo *Id, TraitDecl *PrevDecl = nullptr,
                            bool DelayTypeCreation = false);
-  static TraitDecl *CreateDeserialized(ASTContext &C, unsigned ID);
+  static TraitDecl *CreateDeserialized(ASTContext &C, GlobalDeclID ID);
   TraitDecl *getPreviousDecl() {
     return cast_or_null<TraitDecl>(
         static_cast<TagDecl *>(this)->getPreviousDecl());
@@ -208,7 +210,7 @@ public:
                                IdentifierInfo *Id, QualType T,
                                TypeSourceInfo *TInfo, StorageClass S);
 
-  static ImplTraitDecl *CreateDeserialized(ASTContext &C, unsigned ID);
+  static ImplTraitDecl *CreateDeserialized(ASTContext &C, GlobalDeclID ID);
 
   SourceRange getSourceRange() const override LLVM_READONLY;
 
@@ -271,7 +273,7 @@ public:
                                    NamedDecl *Decl);
 
   /// Create an empty trait template node.
-  static TraitTemplateDecl *CreateDeserialized(ASTContext &C, unsigned ID);
+  static TraitTemplateDecl *CreateDeserialized(ASTContext &C, GlobalDeclID ID);
 
   TraitTemplateDecl *getMostRecentDecl() {
     return cast<TraitTemplateDecl>(
@@ -365,23 +367,10 @@ protected:
 /// \endcode
 class TraitTemplateSpecializationDecl : public TraitDecl,
                                         public llvm::FoldingSetNode {
-  /// Further info for explicit template specialization/instantiation.
-  struct ExplicitSpecializationInfo {
-    /// The type-as-written.
-    TypeSourceInfo *TypeAsWritten = nullptr;
-
-    /// The location of the extern keyword.
-    SourceLocation ExternLoc;
-
-    /// The location of the template keyword.
-    SourceLocation TemplateKeywordLoc;
-
-    ExplicitSpecializationInfo() = default;
-  };
 
   /// Further info for explicit template specialization/instantiation.
   /// Does not apply to implicit specializations.
-  ExplicitSpecializationInfo *ExplicitInfo = nullptr;
+  SpecializationOrInstantiationInfo ExplicitInfo = nullptr;
 
   /// The template that this specialization specializes.
   llvm::PointerUnion<TraitTemplateDecl *> SpecializedTemplate;
@@ -407,7 +396,7 @@ public:
          ArrayRef<TemplateArgument> Args,
          TraitTemplateSpecializationDecl *PrevDecl);
   static TraitTemplateSpecializationDecl *CreateDeserialized(ASTContext &C,
-                                                             unsigned ID);
+                                                             GlobalDeclID ID);
 
   TraitTemplateSpecializationDecl *getMostRecentDecl() {
     return cast<TraitTemplateSpecializationDecl>(
@@ -434,27 +423,43 @@ public:
     return static_cast<TemplateSpecializationKind>(SpecializationKind);
   }
 
-  void setTypeAsWritten(TypeSourceInfo *T) {
-    if (!ExplicitInfo)
-      ExplicitInfo = new (getASTContext()) ExplicitSpecializationInfo;
-    ExplicitInfo->TypeAsWritten = T;
+  /// Retrieve the template argument list as written in the sources,
+  /// if any.
+  const ASTTemplateArgumentListInfo *getTemplateArgsAsWritten() const {
+    if (auto *Info =
+            dyn_cast_if_present<ExplicitInstantiationInfo *>(ExplicitInfo))
+      return Info->TemplateArgsAsWritten;
+    return cast<const ASTTemplateArgumentListInfo *>(ExplicitInfo);
   }
 
-  TypeSourceInfo *getTypeAsWritten() const {
-    return ExplicitInfo ? ExplicitInfo->TypeAsWritten : nullptr;
+  /// Set the template argument list as written in the sources.
+  void
+  setTemplateArgsAsWritten(const ASTTemplateArgumentListInfo *ArgsWritten) {
+    if (auto *Info =
+            dyn_cast_if_present<ExplicitInstantiationInfo *>(ExplicitInfo))
+      Info->TemplateArgsAsWritten = ArgsWritten;
+    else
+      ExplicitInfo = ArgsWritten;
   }
 
   /// Gets the location of the extern keyword, if present.
-  SourceLocation getExternLoc() const {
-    return ExplicitInfo ? ExplicitInfo->ExternLoc : SourceLocation();
+  SourceLocation getExternKeywordLoc() const {
+    if (auto *Info =
+            dyn_cast_if_present<ExplicitInstantiationInfo *>(ExplicitInfo))
+      return Info->ExternKeywordLoc;
+    return SourceLocation();
+  }
+
+  /// Gets the location of the template keyword, if present.
+  SourceLocation getTemplateKeywordLoc() const {
+    if (auto *Info =
+            dyn_cast_if_present<ExplicitInstantiationInfo *>(ExplicitInfo))
+      return Info->TemplateKeywordLoc;
+    return SourceLocation();
   }
 
   /// Retrieve the template that this specialization specializes.
   TraitTemplateDecl *getSpecializedTemplate() const;
-
-  SourceLocation getTemplateKeywordLoc() const {
-    return ExplicitInfo ? ExplicitInfo->TemplateKeywordLoc : SourceLocation();
-  }
 
   void Profile(llvm::FoldingSetNodeID &ID) const {
     Profile(ID, TemplateArgs->asArray(), getASTContext());

@@ -326,6 +326,7 @@ ParsedType Sema::getTypeName(const IdentifierInfo &II, SourceLocation NameLoc,
 #endif
 ) {
 
+  bool IsImplicitTypename = !isClassName && !IsCtorOrDtorName;
 #if ENABLE_BSC
 
   // FIXME: Consider allowing this outside C++1z mode as an extension.
@@ -334,7 +335,6 @@ ParsedType Sema::getTypeName(const IdentifierInfo &II, SourceLocation NameLoc,
       (getLangOpts().CPlusPlus17 || getLangOpts().BSC) && IsImplicitTypename &&
       !HasTrailingDot;
 #else
-  bool IsImplicitTypename = !isClassName && !IsCtorOrDtorName;
   // FIXME: Consider allowing this outside C++1z mode as an extension.
   bool AllowDeducedTemplate = IsClassTemplateDeductionContext &&
                               getLangOpts().CPlusPlus17 && IsImplicitTypename &&
@@ -2604,7 +2604,7 @@ bool Sema::isIncompatibleTypedef(const TypeDecl *Old, TypedefNameDecl *New) {
       if ((OldSZS == SZ_Safe) != (NewSZS == SZ_Safe)) {
         // Generic function pointer typedefs cannot have heterogeneous
         // redeclarations.
-        TypedefNameDecl *OldTypedef = dyn_cast<TypedefNameDecl>(Old);
+        const TypedefNameDecl *OldTypedef = dyn_cast<TypedefNameDecl>(Old);
         if ((OldTypedef && OldTypedef->getDescribedTemplateParams()) ||
             New->getDescribedTemplateParams()) {
           Diag(New->getLocation(), diag::err_bsc_generic_heterogeneous_redecl)
@@ -6246,7 +6246,7 @@ Sema::GetNameFromUnqualifiedId(const UnqualifiedId &Name
 #if ENABLE_BSC
     if (getLangOpts().BSC && Op != OO_None) {
       NameInfo.setName(
-          Context.DeclarationNames.getBSCOperatorName(Name.Identifier, Op));
+          Context.DeclarationNames.getBSCOperatorName(const_cast<IdentifierInfo *>(Name.Identifier), Op));
     } else {
 #endif
       NameInfo.setName(Name.Identifier);
@@ -9849,7 +9849,7 @@ static FunctionDecl *CreateNewFunctionDecl(Sema &SemaRef, Declarator &D,
         ConstexprKind = ConstexprSpecKind::Unspecified;
         D.getMutableDeclSpec().ClearConstexprSpec();
       }
-      Expr *TrailingRequiresClause = D.getTrailingRequiresClause();
+      AssociatedConstraint TrailingRequiresClause(D.getTrailingRequiresClause());
       if (Name.getNameKind() == DeclarationName::CXXDestructorName) {
         // This is a C++ destructor declaration.
         R = SemaRef.CheckDestructorDeclarator(D, R, SC);
@@ -9860,7 +9860,8 @@ static FunctionDecl *CreateNewFunctionDecl(Sema &SemaRef, Declarator &D,
       BSCMethodDecl *Ret = BSCMethodDecl::Create(
           SemaRef.Context, DC, D.getBeginLoc(), NameInfo, R, TInfo, SC,
           SemaRef.getCurFPFeatures().isFPConstrained(), isInline, ConstexprKind,
-          SourceLocation(), TrailingRequiresClause, isAsync);
+          SourceLocation(), TrailingRequiresClause,
+          D.getDeclSpec().isAsyncSpecified());
       Ret->setHasThisParam(D.getBSCScopeSpec().HasThisParam);
       Ret->setExtendedType(D.getBSCScopeSpec().getExtendedType());
       Ret->setExtentedTypeBeginLoc(D.getBSCScopeSpec().getBeginLoc());
@@ -10080,7 +10081,11 @@ static OpenCLParamType getOpenCLKernelParameterType(Sema &S, QualType PT) {
        // FIXME: This logic doesn't work for types that depend on template
        // parameter (PR58590).
        if (!CXXRec->hasDefinition())
+#if ENABLE_BSC
+         CXXRec = dyn_cast<CXXRecordDecl>(CXXRec->getTemplateInstantiationPattern());
+#else
          CXXRec = CXXRec->getTemplateInstantiationPattern();
+#endif
        if (!CXXRec || !CXXRec->hasDefinition() || !CXXRec->isStandardLayout())
          IsStandardLayoutType = false;
      }
@@ -15995,12 +16000,14 @@ static void CheckExplicitObjectParameter(Sema &S, ParmVarDecl *P,
     LSI->ExplicitObjectParameter = P;
 }
 
-Decl *Sema::ActOnParamDeclarator(Scope *S, Declarator &D
-                                 #if ENABLE_BSC
-                                 , int ParamSize, QualType ExtendedType, bool isDestructor
-                                 #endif
+Decl *Sema::ActOnParamDeclarator(Scope *S, Declarator &D,
+                                 SourceLocation ExplicitThisLoc
+#if ENABLE_BSC
                                  ,
-                                 SourceLocation ExplicitThisLoc) {
+                                 int ParamSize, QualType ExtendedType,
+                                 bool isDestructor
+#endif
+) {
   const DeclSpec &DS = D.getDeclSpec();
 
   // Verify C99 6.7.5.3p2: The only SCS allowed is 'register'.
@@ -16070,7 +16077,7 @@ Decl *Sema::ActOnParamDeclarator(Scope *S, Declarator &D
   if (TypePtr)
     TypePtr = TypePtr->getCanonicalTypeUnqualified().getTypePtrOrNull();
   // if TypePtr is nullptr, it is not a BSCMethod
-  if (TypePtr && DeclarationName(II).getAsString() == "this" && !isDestructor) {
+  if (TypePtr && DeclarationName(D.getIdentifier()).getAsString() == "this" && !isDestructor) {
     if (ParamSize == 0) {
       // check memberfunction type whether has cvr-qualifiers
       // cvr-qualified type is not allowed to define member functions
@@ -16178,7 +16185,7 @@ Decl *Sema::ActOnParamDeclarator(Scope *S, Declarator &D
           CurrTL.getAs<TemplateSpecializationTypeLoc>();
       const TemplateSpecializationType *SpecType = SpecTL.getTypePtr();
       for (unsigned i = 0, e = SpecTL.getNumArgs(); i != e; ++i) {
-        TemplateArgument TemplateArg = SpecType->getArg(i);
+        TemplateArgument TemplateArg = SpecType->template_arguments()[i];
         if (TemplateArg.getKind() == clang::TemplateArgument::Expression) {
           Expr *TemplateArgExpr = TemplateArg.getAsExpr();
           SpecTL.setArgLocInfo(i, TemplateArgumentLocInfo(TemplateArgExpr));
@@ -16335,7 +16342,7 @@ ParmVarDecl *Sema::CheckParameter(DeclContext *DC, SourceLocation StartLoc,
         if (T.isNull()) {
           T = OrigT;
         } else {
-          T = Context.getElaboratedType(ETK_Struct, nullptr, T);
+          T = Context.getElaboratedType(ElaboratedTypeKeyword::Struct, nullptr, T);
           if (QT->isPointerType())
             QT = QT->getPointeeType();
           while (QT->isPointerType()) {

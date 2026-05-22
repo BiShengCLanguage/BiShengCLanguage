@@ -101,7 +101,7 @@ struct PrintingPolicy {
   void adjustForRewritingBSC() {
     Bool = false;
     RewriteBSC = true;
-    PrintCanonicalTypes = true;
+    PrintAsCanonical = true;
   }
 #endif
 
@@ -367,6 +367,11 @@ struct PrintingPolicy {
   LLVM_PREFERRED_TYPE(bool)
   unsigned UseEnumerators : 1;
 
+  /// Whether or not we're printing known HLSL code and should print HLSL
+  /// sugared types when possible.
+  LLVM_PREFERRED_TYPE(bool)
+  unsigned UseHLSLTypes : 1;
+
 #if ENABLE_BSC
   /// Whether rewriting BSC source code to C source code.
   LLVM_PREFERRED_TYPE(bool)
@@ -381,11 +386,6 @@ struct PrintingPolicy {
   LLVM_PREFERRED_TYPE(bool)
   unsigned NullptrTypeInBSC : 1;
 #endif
-
-  /// Whether or not we're printing known HLSL code and should print HLSL
-  /// sugared types when possible.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned UseHLSLTypes : 1;
 
   /// Callbacks to use to allow the behavior of printing to be customized.
   const PrintingCallbacks *Callbacks = nullptr;

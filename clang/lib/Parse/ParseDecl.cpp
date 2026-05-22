@@ -153,9 +153,8 @@ bool Parser::ParseSingleGNUAttribute(ParsedAttributes &Attrs,
     UnqualifiedId Name;
     if (!ParseUnqualifiedIdOperator(D->getCXXScopeSpec(), false, nullptr,
                                     Name))
-      Attrs.addNew(AttrName, Name.getBeginLoc(), nullptr,
-                   Name.getBeginLoc(), Name.OperatorFunctionId.Operator,
-                   ParsedAttr::AS_GNU);
+      Attrs.addNew(AttrName, Name.getBeginLoc(), AttributeScopeInfo(),
+                   Name.OperatorFunctionId.Operator, ParsedAttr::AS_GNU);
     return false;
   }
 #endif
@@ -1943,18 +1942,15 @@ Parser::DeclGroupPtrTy Parser::ParseDeclaration(DeclaratorContext Context,
       //   typedef MyInt = typeof(3 + 5);
       //   typedef MyS = struct S<int>;
       // Typealias declaration with template will be handled in ParseDeclarationStartingWithTemplate().
-      ParsedAttributes Attrs(AttrFactory);
-      takeAndConcatenateAttrs(DeclAttrs, DeclSpecAttrs, Attrs);
+      takeAndConcatenateAttrs(DeclAttrs, std::move(DeclSpecAttrs));
       return ParseUsingDirectiveOrDeclaration(Context, ParsedTemplateInfo(),
-                                              DeclEnd, Attrs);
+                                              DeclEnd, DeclAttrs);
     }
     // parse BSC generic declaration
     // TODO: change if statement entrance condition, abandon isBSCTemplateDecl()
     if (isBSCTemplateDecl()) {
       ProhibitAttributes(DeclAttrs);
-      SingleDecl =
-          ParseDeclarationStartingWithTemplate(Context, DeclEnd, DeclAttrs);
-      break;
+      return ParseDeclarationStartingWithTemplate(Context, DeclEnd, DeclAttrs);
     }
 #endif
     return ParseSimpleDeclaration(Context, DeclEnd, DeclAttrs, DeclSpecAttrs,
@@ -2795,7 +2791,7 @@ Decl *Parser::ParseDeclarationAfterDeclaratorAndAttributes(
             // Force implicit instantiation.
             Actions.InstantiateClassTemplateSpecialization(
                 VD->getLocation(), Spec, TSK_ImplicitInstantiation,
-                /*Complain=*/false);
+                /*Complain=*/false, /*PrimaryStrictPackMatch=*/false);
           }
         }
       }
@@ -3919,7 +3915,7 @@ void Parser::ParseDeclarationSpecifiers(
     ParseIdentifier: {
 #if ENABLE_BSC
       if (getLangOpts().BSC &&
-          Tok.getIdentifierInfo()->getName().equals("This")) {
+          Tok.getIdentifierInfo()->getName() == "This") {
         isInvalid = DS.SetTypeSpecType(DeclSpec::TST_This, Loc, PrevSpec,
                                        DiagID, Policy);
         break;
@@ -4063,7 +4059,7 @@ void Parser::ParseDeclarationSpecifiers(
           ImplicitTypenameContext::No
 #if ENABLE_BSC
           ,
-          QualType(), HasOwnedQualifiers
+          nullptr, QualType(), HasOwnedQualifiers
 #endif
       );
 

@@ -481,11 +481,11 @@ QualType InitAnalysis::getFieldType(LocalId Id,
   return Ty;
 }
 
-llvm::Optional<FieldPath> InitAnalysis::getFieldPath(const Place &P) const {
+std::optional<FieldPath> InitAnalysis::getFieldPath(const Place &P) const {
   if (P.Projections.empty())
-    return llvm::None;
+    return std::nullopt;
   if (P.Projections[0].K != ProjectionElem::Field)
-    return llvm::None;
+    return std::nullopt;
 
   FieldPath FP;
   FP.Base = P.Base;
@@ -509,7 +509,7 @@ llvm::Optional<FieldPath> InitAnalysis::getFieldPath(const Place &P) const {
   }
 
   if (FP.Indices.empty())
-    return llvm::None;
+    return std::nullopt;
 
   return FP;
 }

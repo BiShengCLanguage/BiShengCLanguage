@@ -6485,17 +6485,17 @@ public:
 class ConditionalType : public Type {
   friend class ASTContext; // ASTContext creates these.
 
-  llvm::Optional<bool> CondResult;
+  std::optional<bool> CondResult;
   Expr* CondExpr;
   QualType Type1;
   QualType Type2;
   QualType UnderlyingType;
 
-  ConditionalType(llvm::Optional<bool> CondRes, Expr* CondE, QualType T1, QualType T2, QualType can);
+  ConditionalType(std::optional<bool> CondRes, Expr* CondE, QualType T1, QualType T2, QualType can);
 
 public:
   Expr *getCondExpr() const { return CondExpr; }
-  llvm::Optional<bool> getCondResult() const { return CondResult; }
+  std::optional<bool> getCondResult() const { return CondResult; }
   QualType getConditionalType1() const { return Type1; }
   QualType getConditionalType2() const { return Type2; }
   QualType getUnderlyingType() const { return UnderlyingType; }
@@ -8640,9 +8640,10 @@ inline bool QualType::hasQualifiers() const {
 
 inline QualType QualType::getUnqualifiedType() const {
 #if ENABLE_BSC
-  int addOwned = getCanonicalType().isOwnedQualified() ? Qualifiers::Owned : 0;
-  int addBorrow =
-      getCanonicalType().isBorrowQualified() ? Qualifiers::Borrow : 0;
+  unsigned addOwned =
+      getCanonicalType().isOwnedQualified() ? unsigned(Qualifiers::Owned) : 0u;
+  unsigned addBorrow = 
+      getCanonicalType().isBorrowQualified() ? unsigned(Qualifiers::Borrow) : 0u;
   if (isArrayElemQualified()) {
     QualType T = *this;
     T.removeLocalFastQualifiers(Qualifiers::Const | Qualifiers::Restrict |

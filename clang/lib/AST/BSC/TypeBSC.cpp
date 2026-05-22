@@ -503,7 +503,7 @@ bool Type::isBSCTemplateRecordType() const {
   return false;
 }
 
-ConditionalType::ConditionalType(llvm::Optional<bool> CondRes, Expr *CondE,
+ConditionalType::ConditionalType(std::optional<bool> CondRes, Expr *CondE,
                                  QualType T1, QualType T2, QualType can)
     : Type(Conditional, can,
            toTypeDependence(CondE->getDependence()) |

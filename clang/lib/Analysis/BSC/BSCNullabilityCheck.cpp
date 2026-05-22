@@ -234,7 +234,7 @@ namespace clang {
 NullabilityKind getDefNullability(QualType QT, const ASTContext &Ctx) {
   QualType CanQT = QT.getCanonicalType();
   if (CanQT->isPointerType()) {
-    Optional<NullabilityKind> Kind = QT->getNullability(Ctx);
+    std::optional<NullabilityKind> Kind = QT->getNullability();
     if (Kind && (*Kind == NullabilityKind::NonNull ||
                  *Kind == NullabilityKind::Nullable)) {
       return *Kind;
@@ -251,7 +251,7 @@ NullabilityKind getDefNullability(QualType QT, const ASTContext &Ctx) {
 bool FindNonnull(QualType QT, const ASTContext &Ctx) {
   QualType CanQT = QT.getCanonicalType();
   if (CanQT->isPointerType()) {
-    Optional<NullabilityKind> Kind = QT->getNullability(Ctx);
+    std::optional<NullabilityKind> Kind = QT->getNullability();
     if (Kind && (*Kind == NullabilityKind::NonNull)) {
       return true;
     } else if (CanQT.isBorrowQualified() || CanQT.isOwnedQualified()) {

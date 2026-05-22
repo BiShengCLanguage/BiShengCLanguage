@@ -34,6 +34,7 @@ config.suffixes = [
     ".m",
     ".mm",
     ".cu",
+    ".cbs",
     ".cuh",
     ".hip",
     ".hlsl",

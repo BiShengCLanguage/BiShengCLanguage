@@ -8501,11 +8501,11 @@ ExprResult InitializationSequence::Perform(Sema &S,
                                         Step->Type, InitialCurInit.get());
 
 #if ENABLE_BSC
-      if (S.getLangOpts().BSC && ConvTy == S.Incompatible &&
+      if (S.getLangOpts().BSC && ConvTy == AssignConvertType::Incompatible &&
           S.TryDesugarTrait(Step->Type)) {
         if (!Step->Type->isTraitPointerType())
           CurInit = S.ImpCastExprToType(Result.get(), Step->Type, CK_BitCast);
-        ConvTy = S.Compatible;
+        ConvTy = AssignConvertType::Compatible;
       }
 #endif
       bool Complained;

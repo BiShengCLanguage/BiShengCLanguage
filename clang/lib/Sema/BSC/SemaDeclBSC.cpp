@@ -15,6 +15,7 @@
 
 #include "TreeTransform.h"
 #include "clang/AST/Attr.h"
+#include "clang/AST/BSC/ExprBSC.h"
 #include "clang/AST/BSC/WalkerBSC.h"
 #include "clang/Analysis/Analyses/BSC/BSCBorrowChecker.h"
 #include "clang/Analysis/Analyses/BSC/BSCIR.h"
@@ -77,8 +78,8 @@ void Sema::CheckBSCConstexprVarType(VarDecl* VD) {
 
 bool HasDiffNullabilityQualifiers(QualType LHSType, QualType RHSType,
                                    ASTContext &Ctx) {
-  Optional<NullabilityKind> LHSNullability = LHSType->getNullability(Ctx);
-  Optional<NullabilityKind> RHSNullability = RHSType->getNullability(Ctx);
+  std::optional<NullabilityKind> LHSNullability = LHSType->getNullability();
+  std::optional<NullabilityKind> RHSNullability = RHSType->getNullability();
   return LHSNullability != RHSNullability;
 }
 
@@ -163,8 +164,8 @@ bool Sema::CheckNullabilityQualTypeAssignment(QualType LHSType, QualType RHSType
     QualType LHSPointee = LHSPtrType->getPointeeType();
     QualType RHSPointee = RHSPtrType->getPointeeType();
 
-    Optional<NullabilityKind> LHSNullability = LHSPointee->getNullability(Context);
-    Optional<NullabilityKind> RHSNullability = RHSPointee->getNullability(Context);
+    std::optional<NullabilityKind> LHSNullability = LHSPointee->getNullability();
+    std::optional<NullabilityKind> RHSNullability = RHSPointee->getNullability();
 
     // Check if nullability qualifiers are incompatible
     // Nullable cannot be assigned to nonnull
@@ -497,7 +498,7 @@ public:
   }
 
   // Avoid Exprs redo semantic checking.
-  StmtResult TransformStmt(Stmt *S, StmtDiscardKind SDK = SDK_Discarded) {
+  StmtResult TransformStmt(Stmt *S, StmtDiscardKind SDK = StmtDiscardKind::Discarded) {
     if (!S)
       return S;
 
@@ -962,7 +963,7 @@ public:
   }
 
   // Avoid Exprs redo semantic checking.
-  StmtResult TransformStmt(Stmt *S, StmtDiscardKind SDK = SDK_Discarded) {
+  StmtResult TransformStmt(Stmt *S, StmtDiscardKind SDK = StmtDiscardKind::Discarded) {
     if (!S)
       return S;
 
@@ -1386,6 +1387,181 @@ void Sema::BSCBorrowChecker(FunctionDecl *FD) {
 
   BorrowCheckerEpilogue BCE(*this, FD, replacedNodesMap);
   BCE.applyTransform();
+}
+
+NullabilityKind Sema::GetExprNK(Expr *E) {
+  if (E->isNullExpr(Context))
+    return NullabilityKind::Nullable;
+  if (E->getStmtClass() == Expr::StringLiteralClass)
+    return NullabilityKind::NonNull;
+  QualType QT = E->getType();
+  QualType CanQT = QT.getCanonicalType();
+  if (CanQT->isPointerType()) {
+    switch (E->getStmtClass()) {
+    case Expr::ParenExprClass:
+      return GetExprNK(cast<ParenExpr>(E)->getSubExpr());
+    case Expr::SafeExprClass:
+      return GetExprNK(cast<SafeExpr>(E)->getSubExpr());
+    case Expr::ImplicitCastExprClass:
+      return GetExprNK(cast<ImplicitCastExpr>(E)->getSubExpr());
+    case Expr::CallExprClass: {
+      CallExpr *CE = cast<CallExpr>(E);
+      if (FunctionDecl *FD = CE->getDirectCallee()) {
+        if (CE->getNumArgs() == 1 &&
+            (FD->getBuiltinID() == Builtin::BI__move_to_raw ||
+             FD->getBuiltinID() == Builtin::BI__take_from_raw)) {
+          return GetExprNK(CE->getArg(0));
+        }
+      }
+      return getDefNullability(CE->getType(), Context);
+    }
+    case Expr::ConditionalOperatorClass: {
+      NullabilityKind LHSNK =
+          GetExprNK(cast<ConditionalOperator>(E)->getLHS());
+      NullabilityKind RHSNK =
+          GetExprNK(cast<ConditionalOperator>(E)->getRHS());
+      if (LHSNK == NullabilityKind::Nullable ||
+          RHSNK == NullabilityKind::Nullable)
+        return NullabilityKind::Nullable;
+      else if (LHSNK == NullabilityKind::NonNull &&
+               RHSNK == NullabilityKind::NonNull)
+        return NullabilityKind::NonNull;
+      break;
+    }
+    case Expr::CStyleCastExprClass:
+      return getDefNullability(cast<CStyleCastExpr>(E)->getTypeAsWritten(), Context);
+    case Expr::UnaryOperatorClass: {
+      UnaryOperator::Opcode Op = cast<UnaryOperator>(E)->getOpcode();
+      if (Op == UO_AddrOf || Op == UO_AddrMut || Op == UO_AddrConst)
+        return NullabilityKind::NonNull;
+      if (Op == UO_Deref) {
+        return getDefNullability(cast<UnaryOperator>(E)->getType(), Context);
+      }
+      if (Op == UO_AddrMutDeref || Op == UO_AddrConstDeref) {
+        return GetExprNK(cast<UnaryOperator>(E)->getSubExpr());
+      }
+      break;
+    }
+    case Expr::BinaryOperatorClass: {
+      BinaryOperator::Opcode Op = cast<BinaryOperator>(E)->getOpcode();
+      if (Op == BO_Comma || Op == BO_Assign) {
+        return GetExprNK(cast<BinaryOperator>(E)->getRHS());
+      }
+      break;
+    }
+    case Expr::InitListExprClass: {
+      InitListExpr *ILE = cast<InitListExpr>(E);
+      if (ILE->getNumInits() > 0) {
+        return GetExprNK(ILE->getInit(0));
+      }
+      break;
+    }
+    case Expr::DeclRefExprClass: {
+      if (VarDecl *VD = dyn_cast<VarDecl>(cast<DeclRefExpr>(E)->getDecl())) {
+        NullabilityKind NK = getDefNullability(VD->getType(), Context);
+        if (NK == NullabilityKind::NonNull)
+          return NullabilityKind::NonNull;
+      }
+      break;
+    }
+    case Expr::ArraySubscriptExprClass: {
+      NullabilityKind NK =
+          getDefNullability(cast<ArraySubscriptExpr>(E)->getType(), Context);
+      if (NK == NullabilityKind::NonNull || NK == NullabilityKind::Nullable)
+        return NK;
+      break;
+    }
+    case Expr::MemberExprClass: {
+      if (auto FD = dyn_cast<FieldDecl>(cast<MemberExpr>(E)->getMemberDecl())) {
+        NullabilityKind NK = getDefNullability(FD->getType(), Context);
+        if (NK == NullabilityKind::NonNull)
+          return NullabilityKind::NonNull;
+      }
+      break;
+    }
+    default:
+      break;
+    }
+  }
+  return NullabilityKind::Unspecified;
+}
+
+void Sema::CheckGlobalInit(VarDecl *VD, QualType QT, Expr *Init, std::string Path) {
+  QualType CanQT = QT.getCanonicalType();
+  if (!Init || isa<ImplicitValueInitExpr>(Init)) {
+    if (CanQT->isRecordType()) {
+      auto *RT = CanQT->getAs<RecordType>();
+      RecordDecl *RD = RT->getDecl();
+      if (RD && !RD->field_empty() && RD->isUnion()) {
+        QT = RD->field_begin()->getType();
+      }
+    }
+    if (FindNonnull(QT, Context))
+      Diag(VD->getLocation(), diag::err_nonnull_init_by_default);
+    return;
+  }
+  if (CanQT->isPointerType()) {
+    NullabilityKind LHSKind = getDefNullability(QT, Context);
+    NullabilityKind RHSKind = GetExprNK(Init);
+    if (LHSKind == NullabilityKind::NonNull) {
+      if (RHSKind == NullabilityKind::Nullable) {
+        Diag(VD->getLocation(), diag::err_nonnull_assigned_by_nullable);
+      }
+    }
+    return;
+  }
+  Init = NormalizeInitExpr(Init->IgnoreParenImpCasts());
+  if (auto *ILE = dyn_cast<InitListExpr>(Init)) {
+    InitListExpr *SemanticILE =
+        ILE->isSemanticForm() ? ILE : ILE->getSemanticForm();
+    if (!SemanticILE)
+      SemanticILE = ILE;
+    unsigned NumInits = SemanticILE->getNumInits();
+    if (CanQT->isRecordType()) {
+      auto *RT = CanQT->getAs<RecordType>();
+      RecordDecl *RD = RT->getDecl();
+      if (!RD || RD->field_empty())
+        return;
+      if (NumInits == 0) {
+        if (RD->isUnion()) {
+          FieldDecl *FD = ILE->getInitializedFieldInUnion();
+          CheckGlobalInit(VD, FD->getType(), nullptr, Path);
+        } else {
+          CheckGlobalInit(VD, QT, nullptr, Path);
+        }
+        return;
+      }
+      std::vector<FieldDecl *> FieldsToProcess;
+      if (RD->isUnion()) {
+        FieldsToProcess.push_back(SemanticILE->getInitializedFieldInUnion());
+      } else if (RD->isStruct()) {
+        for (FieldDecl *FD : RD->fields())
+          FieldsToProcess.push_back(FD);
+      }
+      for (FieldDecl *FD : FieldsToProcess) {
+        unsigned idx = RD->isStruct() ? FD->getFieldIndex() : 0;
+        Expr *FieldInit = idx < NumInits ? SemanticILE->getInit(idx) : nullptr;
+        std::string newPath = Path + "." + FD->getNameAsString();
+        CheckGlobalInit(VD, FD->getType(), FieldInit, newPath);
+      }
+    } else if (CanQT->isArrayType()) {
+      auto *AT = Context.getAsArrayType(QT);
+      QualType ElemTy = AT->getElementType();
+      for (unsigned i = 0; i < NumInits; ++i) {
+        Expr *ElemInit = SemanticILE->getInit(i);
+        std::string newPath = Path + "[" + std::to_string(i) + "]";
+        CheckGlobalInit(VD, ElemTy, ElemInit, newPath);
+      }
+      if (auto *CAT = dyn_cast<ConstantArrayType>(AT)) {
+        unsigned ArraySize = (unsigned)CAT->getSize().getZExtValue();
+        if (NumInits < ArraySize) {
+          std::string newPath = Path + "[" + std::to_string(NumInits) + ":" +
+                                std::to_string(ArraySize) + "]";
+          CheckGlobalInit(VD, ElemTy, nullptr, newPath);
+        }
+      }
+    }
+  }
 }
 
 #endif

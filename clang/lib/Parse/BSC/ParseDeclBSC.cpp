@@ -15,11 +15,11 @@
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/PrettyDeclStackTrace.h"
-#include "clang/Parse/ParseDiagnostic.h"
+#include "clang/Basic/DiagnosticParse.h"
+#include "clang/Basic/DiagnosticSema.h"
 #include "clang/Parse/Parser.h"
 #include "clang/Parse/RAIIObjectsForParser.h"
 #include "clang/Sema/Lookup.h"
-#include "clang/Sema/SemaDiagnostic.h"
 #include "llvm/Support/TimeProfiler.h"
 
 #include <memory>
@@ -145,7 +145,8 @@ bool Parser::CollectBSCAngleTokensForGenericReplay(SmallVectorImpl<Token> &Out) 
 }
 
 void Parser::ParseBSCScopeSpecifiers(DeclSpec &DS) {
-  ParseDeclarationSpecifiers(DS, ParsedTemplateInfo(), AS_none,
+  ParsedTemplateInfo Info;
+  ParseDeclarationSpecifiers(DS, Info, AS_none,
                              DeclSpecContext::DSC_BSC_scope_specifier, nullptr);
 }
 
@@ -188,8 +189,8 @@ Parser::ParseTraitMemberDeclaration(ParsedAttributes &AccessAttrs) {
   // Parse the common declaration-specifiers piece
   ParsingDeclSpec DS(*this);
   DS.takeAttributesFrom(attrs);
-  ParseDeclarationSpecifiers(DS, ParsedTemplateInfo(), AS_public,
-                             DeclSpecContext::DSC_class,
+  ParsedTemplateInfo PTInfo;
+  ParseDeclarationSpecifiers(DS, PTInfo, AS_public, DeclSpecContext::DSC_class,
                              &CommonLateParsedAttrs);
   if (TryConsumeToken(tok::semi)) {
     RecordDecl *AnonRecord = nullptr;
@@ -277,7 +278,7 @@ void Parser::ParseTraitBody(SourceLocation TraitLoc,
            Tok.isNot(tok::eof)) {
       // Each iter of this loop reads one member-declaration
       if (Tok.is(tok::semi)) {
-        ConsumeExtraSemi(InsideStruct, DeclSpec::TST_trait);
+        ConsumeExtraSemi(ExtraSemiKind::InsideStruct, DeclSpec::TST_trait);
         continue;
       }
       ParseTraitMemberDeclaration(AccessAttrs);
@@ -302,7 +303,7 @@ void Parser::ParseTraitBody(SourceLocation TraitLoc,
 
 // FIXME: ParseTraitSpecifier can be refactored, remove useless code
 void Parser::ParseTraitSpecifier(SourceLocation StartLoc, DeclSpec &DS,
-                                 const ParsedTemplateInfo &TemplateInfo,
+                                 ParsedTemplateInfo &TemplateInfo,
                                  bool EnteringContext, DeclSpecContext DSC,
                                  ParsedAttributes &Attributes) {
   assert(getLangOpts().BSC &&
@@ -320,7 +321,7 @@ void Parser::ParseTraitSpecifier(SourceLocation StartLoc, DeclSpec &DS,
   CXXScopeSpec Spec;
   bool HasValidSpec = true;
   const bool IsTemplated =
-      (TemplateInfo.Kind != ParsedTemplateInfo::NonTemplate);
+      (TemplateInfo.Kind != ParsedTemplateKind::NonTemplate);
 
   if (ParseOptionalBSCGenericSpecifier(Spec, /*ObjectType=*/nullptr,
                                        /*ObjectHadErrors=*/false,
@@ -344,7 +345,7 @@ void Parser::ParseTraitSpecifier(SourceLocation StartLoc, DeclSpec &DS,
                                                SourceRange TemplateArgRange,
                                                bool KnownUndeclared) {
     Diag(NameLoc, diag::err_explicit_spec_non_template)
-        << (TemplateInfo.Kind == ParsedTemplateInfo::ExplicitInstantiation)
+        << (TemplateInfo.Kind == ParsedTemplateKind::ExplicitInstantiation)
         << TagTokKind << Name << TemplateArgRange << KnownUndeclared;
 
     // Strip off the last template parameter list if it was empty, since
@@ -355,13 +356,13 @@ void Parser::ParseTraitSpecifier(SourceLocation StartLoc, DeclSpec &DS,
       } else {
         TemplateParams = nullptr;
         const_cast<ParsedTemplateInfo &>(TemplateInfo).Kind =
-            ParsedTemplateInfo::NonTemplate;
+            ParsedTemplateKind::NonTemplate;
       }
-    } else if (TemplateInfo.Kind == ParsedTemplateInfo::ExplicitInstantiation) {
+    } else if (TemplateInfo.Kind == ParsedTemplateKind::ExplicitInstantiation) {
       // Pretend this is just a forward declaration.
       TemplateParams = nullptr;
       const_cast<ParsedTemplateInfo &>(TemplateInfo).Kind =
-          ParsedTemplateInfo::NonTemplate;
+          ParsedTemplateKind::NonTemplate;
       const_cast<ParsedTemplateInfo &>(TemplateInfo).TemplateLoc =
           SourceLocation();
       const_cast<ParsedTemplateInfo &>(TemplateInfo).ExternLoc =
@@ -425,11 +426,11 @@ void Parser::ParseTraitSpecifier(SourceLocation StartLoc, DeclSpec &DS,
   }
 
   const PrintingPolicy &Policy = Actions.getASTContext().getPrintingPolicy();
-  Sema::TagUseKind TUK;
+  TagUseKind TUK;
   if (isDefiningTypeSpecifierContext(DSC, false) == AllowDefiningTypeSpec::No)
-    TUK = Sema::TUK_Reference;
+    TUK = TagUseKind::Reference;
   else if (Tok.is(tok::l_brace)) {
-    TUK = Sema::TUK_Definition;
+    TUK = TagUseKind::Definition;
     // Trait can only be defined at top-level. So an error is required
     // when the depth of CurScope is greater than 0. However, for
     // generic trait, parsing generic parameters will enter TemplateParamScope
@@ -443,7 +444,7 @@ void Parser::ParseTraitSpecifier(SourceLocation StartLoc, DeclSpec &DS,
   } else if (!isTypeSpecifier(DSC) &&
              (Tok.is(tok::semi) ||
               (Tok.isAtStartOfLine() && !isValidAfterTypeSpecifier(false)))) {
-    TUK = DS.isFriendSpecified() ? Sema::TUK_Friend : Sema::TUK_Declaration;
+    TUK = DS.isFriendSpecified() ? TagUseKind::Friend : TagUseKind::Declaration;
     if (Tok.isNot(tok::semi)) {
       const PrintingPolicy &PPol = Actions.getASTContext().getPrintingPolicy();
       // A semicolon was missing after this declaration. Diagnose and recover.
@@ -458,9 +459,9 @@ void Parser::ParseTraitSpecifier(SourceLocation StartLoc, DeclSpec &DS,
       Diag(StartLoc, diag::err_invalid_trait) << TraitName;
     }
   } else
-    TUK = Sema::TUK_Reference;
+    TUK = TagUseKind::Reference;
 
-  if (TUK != Sema::TUK_Reference) {
+  if (TUK != TagUseKind::Reference) {
     SourceRange AttrRange = Attributes.Range;
     if (AttrRange.isValid()) {
       Diag(AttrRange.getBegin(), diag::err_attributes_not_allowed)
@@ -474,12 +475,12 @@ void Parser::ParseTraitSpecifier(SourceLocation StartLoc, DeclSpec &DS,
 
   if (!Name && !TemplateId &&
       (DS.getTypeSpecType() == DeclSpec::TST_error ||
-       TUK != Sema::TUK_Definition)) {
+       TUK != TagUseKind::Definition)) {
     if (DS.getTypeSpecType() != DeclSpec::TST_error) {
       Diag(StartLoc, diag::err_anon_type_definition)
           << DeclSpec::getSpecifierName(TagType, Policy);
     }
-    if (TUK == Sema::TUK_Definition && Tok.is(tok::colon))
+    if (TUK == TagUseKind::Definition && Tok.is(tok::colon))
       SkipUntil(tok::semi, StopBeforeMatch);
     else
       SkipUntil(tok::comma, StopAtSemi);
@@ -489,10 +490,10 @@ void Parser::ParseTraitSpecifier(SourceLocation StartLoc, DeclSpec &DS,
   DeclResult TagOrTempResult = true; // invalid
   TypeResult TypeResult = true;      // invalid
   bool Owned = false;
-  Sema::SkipBodyInfo SkipBody;
+  SkipBodyInfo SkipBody;
   bool IsDependent = false;
   MultiTemplateParamsArg TParams;
-  if (TUK != Sema::TUK_Reference && TemplateParams)
+  if (TUK != TagUseKind::Reference && TemplateParams)
     TParams =
         MultiTemplateParamsArg(&(*TemplateParams)[0], TemplateParams->size());
 
@@ -501,7 +502,7 @@ void Parser::ParseTraitSpecifier(SourceLocation StartLoc, DeclSpec &DS,
                                        TemplateId->NumArgs);
     if (TemplateId->isInvalid()) {
       // Can't build the declaration.
-    } else if (TUK == Sema::TUK_Reference) {
+    } else if (TUK == TagUseKind::Reference) {
       ProhibitCXX11Attributes(attrs, diag::err_attributes_not_allowed,
                               /*DiagnoseEmptyAttrs=*/true);
       TypeResult = Actions.ActOnTagTemplateIdType(
@@ -510,7 +511,7 @@ void Parser::ParseTraitSpecifier(SourceLocation StartLoc, DeclSpec &DS,
           TemplateId->LAngleLoc, TemplateArgsPtr, TemplateId->RAngleLoc);
     }
   } else {
-    if (TUK != Sema::TUK_Declaration && TUK != Sema::TUK_Definition)
+    if (TUK != TagUseKind::Declaration && TUK != TagUseKind::Definition)
       ProhibitAttributes(attrs);
 
     stripTypeAttributesOffDeclSpec(attrs, DS, TUK);
@@ -521,19 +522,19 @@ void Parser::ParseTraitSpecifier(SourceLocation StartLoc, DeclSpec &DS,
         DSC == DeclSpecContext::DSC_type_specifier,
         DSC == DeclSpecContext::DSC_template_param ||
             DSC == DeclSpecContext::DSC_template_type_arg,
-        &SkipBody);
+        OffsetOfKind::Outside, &SkipBody);
     if (IsDependent) {
-      assert(TUK == Sema::TUK_Reference);
+      assert(TUK == TagUseKind::Reference);
       TypeResult = Actions.ActOnDependentTag(getCurScope(), TagType, TUK, SS,
                                              Name, StartLoc, NameLoc);
     }
   }
 
-  if (TUK == Sema::TUK_Definition) {
+  if (TUK == TagUseKind::Definition) {
     assert(Tok.is(tok::l_brace));
     ParseTraitBody(StartLoc, AttrFixitLoc, TagOrTempResult.get());
     if (SkipBody.CheckSameAsPrevious &&
-        !Actions.ActOnDuplicateDefinition(TagOrTempResult.get(), SkipBody)) {
+        !Actions.ActOnDuplicateDefinition(getCurScope(), TagOrTempResult.get(), SkipBody)) {
       DS.SetTypeSpecError();
       return;
     }
@@ -563,8 +564,9 @@ void Parser::ParseTraitSpecifier(SourceLocation StartLoc, DeclSpec &DS,
 
   // In a template-declaration which defines a class, no declarator is
   // permitted. eg. trait F<T> {}G; should report an error.
-  if (TUK == Sema::TUK_Definition && !isTypeSpecifier(DSC) &&
-      (TemplateInfo.Kind || !isValidAfterTypeSpecifier(false))) {
+  if (TUK == TagUseKind::Definition && !isTypeSpecifier(DSC) &&
+      (TemplateInfo.Kind != ParsedTemplateKind::NonTemplate ||
+       !isValidAfterTypeSpecifier(false))) {
     if (Tok.isNot(tok::semi)) {
       const PrintingPolicy &PPol = Actions.getASTContext().getPrintingPolicy();
       ExpectAndConsume(tok::semi, diag::err_expected_after,
@@ -576,7 +578,7 @@ void Parser::ParseTraitSpecifier(SourceLocation StartLoc, DeclSpec &DS,
 
   // desugar
   Decl *D = TagOrTempResult.get();
-  if (TUK == Sema::TUK_Definition && D != nullptr && !D->isInvalidDecl()) {
+  if (TUK == TagUseKind::Definition && D != nullptr && !D->isInvalidDecl()) {
     TraitDecl *TD = nullptr;
     if (auto *TTD = dyn_cast_or_null<TraitTemplateDecl>(D)) {
       TD = TTD->getTemplatedDecl();
@@ -615,7 +617,7 @@ Parser::DeclGroupPtrTy Parser::ParseImplTraitDeclaration() {
     NamedDecl *IIDecl = nullptr;
     LookupResult Result(Actions, Tok.getIdentifierInfo(), Tok.getLocation(), Sema::LookupOrdinaryName);
     Actions.LookupName(Result, getCurScope());
-    if (Result.getResultKind() == LookupResult::Found) {
+    if (Result.getResultKind() == LookupResultKind::Found) {
       IIDecl = Result.getFoundDecl();
       QualType QT;
       // TypedefNameDecl include TypedefDecl and TypeAliasDecl, for example:
@@ -659,7 +661,8 @@ Parser::DeclGroupPtrTy Parser::ParseImplTraitDeclaration() {
     return nullptr;
   }
   ParsingDeclSpec TraitDS(*this);
-  ParseDeclarationSpecifiers(TraitDS);
+  ParsedTemplateInfo NoTemplateInfo;
+  ParseDeclarationSpecifiers(TraitDS, NoTemplateInfo);
   ParsedAttributes EmptyDeclSpecAttrs(AttrFactory);
   ParsingDeclarator TraitDeclarator(*this, TraitDS, EmptyDeclSpecAttrs,
                                     DeclaratorContext::File);
@@ -674,7 +677,8 @@ Parser::DeclGroupPtrTy Parser::ParseImplTraitDeclaration() {
 
   ParsingDeclSpec TypeDS(*this);
   TypeDS.setImplTrait();
-  ParseDeclarationSpecifiers(TypeDS);
+  ParsedTemplateInfo NoTemplateInfo2;
+  ParseDeclarationSpecifiers(TypeDS, NoTemplateInfo2);
   ParsingDeclarator TypeDeclarator(*this, TypeDS, EmptyDeclSpecAttrs,
                                    DeclaratorContext::File);
   ExpectAndConsumeSemi(diag::err_expected_semi_declaration);
@@ -722,7 +726,7 @@ void Parser::TryParseBSCGenericClassSpecifier(ParsedAttributes &DeclSpecAttrs) {
 
   ParsedTemplateInfo TemplateInfo = ParsedTemplateInfo();
   const bool shouldDelayDiagsInTag =
-      (TemplateInfo.Kind != ParsedTemplateInfo::NonTemplate);
+      (TemplateInfo.Kind != ParsedTemplateKind::NonTemplate);
   SuppressAccessChecks diagsFromTag(*this, shouldDelayDiagsInTag);
 
   ParsedAttributes attrs(AttrFactory);
@@ -756,7 +760,7 @@ void Parser::TryParseBSCGenericClassSpecifier(ParsedAttributes &DeclSpecAttrs) {
                                                SourceRange TemplateArgRange,
                                                bool KnownUndeclared) {
     Diag(NameLoc, diag::err_explicit_spec_non_template)
-        << (TemplateInfo.Kind == ParsedTemplateInfo::ExplicitInstantiation)
+        << (TemplateInfo.Kind == ParsedTemplateKind::ExplicitInstantiation)
         << TagTokKind << Name << TemplateArgRange << KnownUndeclared;
 
     // Strip off the last template parameter list if it was empty, since
@@ -766,17 +770,17 @@ void Parser::TryParseBSCGenericClassSpecifier(ParsedAttributes &DeclSpecAttrs) {
         TemplateParams->pop_back();
       } else {
         TemplateParams = nullptr;
-        const_cast<ParsedTemplateInfo &>(TemplateInfo).Kind =
-            ParsedTemplateInfo::NonTemplate;
+        TemplateInfo.Kind =
+            ParsedTemplateKind::NonTemplate;
       }
-    } else if (TemplateInfo.Kind == ParsedTemplateInfo::ExplicitInstantiation) {
+    } else if (TemplateInfo.Kind == ParsedTemplateKind::ExplicitInstantiation) {
       // Pretend this is just a forward declaration.
       TemplateParams = nullptr;
-      const_cast<ParsedTemplateInfo &>(TemplateInfo).Kind =
-          ParsedTemplateInfo::NonTemplate;
-      const_cast<ParsedTemplateInfo &>(TemplateInfo).TemplateLoc =
+      TemplateInfo.Kind =
+          ParsedTemplateKind::NonTemplate;
+      TemplateInfo.TemplateLoc =
           SourceLocation();
-      const_cast<ParsedTemplateInfo &>(TemplateInfo).ExternLoc =
+      TemplateInfo.ExternLoc =
           SourceLocation();
     }
   };
@@ -820,15 +824,15 @@ void Parser::TryParseBSCGenericClassSpecifier(ParsedAttributes &DeclSpecAttrs) {
   }
 
   const PrintingPolicy &Policy = Actions.getASTContext().getPrintingPolicy();
-  Sema::TagUseKind TUK;
+  TagUseKind TUK;
   if (isDefiningTypeSpecifierContext(DSC, false) == AllowDefiningTypeSpec::No)
-    TUK = Sema::TUK_Reference;
+    TUK = TagUseKind::Reference;
   else if (Tok.is(tok::l_brace))
-    TUK = Sema::TUK_Definition;
+    TUK = TagUseKind::Definition;
   else if (!isTypeSpecifier(DSC) &&
             (Tok.is(tok::semi) ||
               (Tok.isAtStartOfLine() && !isValidAfterTypeSpecifier(false)))) {
-    TUK = DS.isFriendSpecified() ? Sema::TUK_Friend : Sema::TUK_Declaration;
+    TUK = DS.isFriendSpecified() ? TagUseKind::Friend : TagUseKind::Declaration;
     if (Tok.isNot(tok::semi)) {
       const PrintingPolicy &PPol = Actions.getASTContext().getPrintingPolicy();
       // A semicolon was missing after this declaration. Diagnose and recover.
@@ -838,9 +842,9 @@ void Parser::TryParseBSCGenericClassSpecifier(ParsedAttributes &DeclSpecAttrs) {
       Tok.setKind(tok::semi);
     }
   } else
-    TUK = Sema::TUK_Reference;
+    TUK = TagUseKind::Reference;
 
-  if (TUK != Sema::TUK_Reference) {
+  if (TUK != TagUseKind::Reference) {
     SourceRange AttrRange = Attributes.Range;
     if (AttrRange.isValid()) {
       Diag(AttrRange.getBegin(), diag::err_attributes_not_allowed)
@@ -854,12 +858,12 @@ void Parser::TryParseBSCGenericClassSpecifier(ParsedAttributes &DeclSpecAttrs) {
 
   if (!Name && !TemplateId &&
       (DS.getTypeSpecType() == DeclSpec::TST_error ||
-      TUK != Sema::TUK_Definition)) {
+      TUK != TagUseKind::Definition)) {
     if (DS.getTypeSpecType() != DeclSpec::TST_error) {
       Diag(StartLoc, diag::err_anon_type_definition)
           << DeclSpec::getSpecifierName(TagType, Policy);
     }
-    if (TUK == Sema::TUK_Definition && Tok.is(tok::colon))
+    if (TUK == TagUseKind::Definition && Tok.is(tok::colon))
       SkipUntil(tok::semi, StopBeforeMatch);
     else
       SkipUntil(tok::comma, StopAtSemi);
@@ -870,10 +874,10 @@ void Parser::TryParseBSCGenericClassSpecifier(ParsedAttributes &DeclSpecAttrs) {
   TypeResult TypeResult = true;      // invalid
 
   bool Owned = false;
-  Sema::SkipBodyInfo SkipBody;
+  SkipBodyInfo SkipBody;
   bool IsDependent = false;
   MultiTemplateParamsArg TParams;
-  if (TUK != Sema::TUK_Reference && TemplateParams)
+  if (TUK != TagUseKind::Reference && TemplateParams)
     TParams =
         MultiTemplateParamsArg(&(*TemplateParams)[0], TemplateParams->size());
 
@@ -882,7 +886,7 @@ void Parser::TryParseBSCGenericClassSpecifier(ParsedAttributes &DeclSpecAttrs) {
                                       TemplateId->NumArgs);
     if (TemplateId->isInvalid()) {
       // Can't build the declaration.
-    } else if (TUK == Sema::TUK_Reference) {
+    } else if (TUK == TagUseKind::Reference) {
       ProhibitCXX11Attributes(attrs, diag::err_attributes_not_allowed,
                               /*DiagnoseEmptyAttrs=*/true);
       TypeResult = Actions.ActOnTagTemplateIdType(
@@ -891,7 +895,7 @@ void Parser::TryParseBSCGenericClassSpecifier(ParsedAttributes &DeclSpecAttrs) {
           TemplateId->LAngleLoc, TemplateArgsPtr, TemplateId->RAngleLoc);
     }
   } else {
-    if (TUK != Sema::TUK_Declaration && TUK != Sema::TUK_Definition)
+    if (TUK != TagUseKind::Declaration && TUK != TagUseKind::Definition)
       ProhibitAttributes(attrs);
 
     stripTypeAttributesOffDeclSpec(attrs, DS, TUK);
@@ -902,9 +906,9 @@ void Parser::TryParseBSCGenericClassSpecifier(ParsedAttributes &DeclSpecAttrs) {
         DSC == DeclSpecContext::DSC_type_specifier,
         DSC == DeclSpecContext::DSC_template_param ||
             DSC == DeclSpecContext::DSC_template_type_arg,
-        &SkipBody);
+        OffsetOfKind::Outside, &SkipBody);
     if (IsDependent) {
-      assert(TUK == Sema::TUK_Reference);
+      assert(TUK == TagUseKind::Reference);
       TypeResult = Actions.ActOnDependentTag(getCurScope(), TagType, TUK, SS,
                                              Name, StartLoc, NameLoc);
     }
@@ -934,8 +938,9 @@ void Parser::TryParseBSCGenericClassSpecifier(ParsedAttributes &DeclSpecAttrs) {
 
   // In a template-declaration which defines a class, no declarator is
   // permitted.
-  if (TUK == Sema::TUK_Definition && !isTypeSpecifier(DSC) &&
-      (TemplateInfo.Kind || !isValidAfterTypeSpecifier(false))) {
+  if (TUK == TagUseKind::Definition && !isTypeSpecifier(DSC) &&
+      (TemplateInfo.Kind != ParsedTemplateKind::NonTemplate ||
+       !isValidAfterTypeSpecifier(false))) {
     if (Tok.isNot(tok::semi)) {
       const PrintingPolicy &PPol = Actions.getASTContext().getPrintingPolicy();
       ExpectAndConsume(tok::semi, diag::err_expected_after,
@@ -1024,7 +1029,7 @@ Parser::DeclGroupPtrTy Parser::ParseBSCClassMemberDeclarationWithPragmas(
 
   case tok::semi:
     // Check for extraneous top-level semicolon.
-    ConsumeExtraSemi(InsideStruct, TagType);
+    ConsumeExtraSemi(ExtraSemiKind::InsideStruct, TagType);
     return nullptr;
 
     // Handle pragmas that can appear as member declarations.
@@ -1094,7 +1099,8 @@ Parser::DeclGroupPtrTy Parser::ParseBSCClassMemberDeclarationWithPragmas(
       ConsumeAnnotationToken();
       return nullptr;
     }
-    return ParseBSCClassMemberDeclaration(AS, AccessAttrs);
+    ParsedTemplateInfo NoTemplateInfo;
+    return ParseBSCClassMemberDeclaration(AS, AccessAttrs, NoTemplateInfo);
   }
 }
 // map to ParseStructUnionBody
@@ -1197,7 +1203,7 @@ void Parser::ParseBSCMemberSpecification(SourceLocation RecordLoc,
 Parser::DeclGroupPtrTy
 Parser::ParseBSCClassMemberDeclaration(AccessSpecifier AS,
                                        ParsedAttributes &AccessAttrs,
-                                       const ParsedTemplateInfo &TemplateInfo,
+                                       ParsedTemplateInfo &TemplateInfo,
                                        ParsingDeclRAIIObject *TemplateDiags) {
   if (Tok.is(tok::at)) { // TODO why not @def
     Diag(Tok, diag::err_at_in_class);
@@ -1217,7 +1223,7 @@ Parser::ParseBSCClassMemberDeclaration(AccessSpecifier AS,
 
   // static_assert-declaration. A templated static_assert declaration is
   // diagnosed in Parser::ParseSingleDeclarationAfterTemplate.
-  if (!TemplateInfo.Kind &&
+  if (TemplateInfo.Kind == ParsedTemplateKind::NonTemplate &&
       Tok.isOneOf(tok::kw_static_assert, tok::kw__Static_assert)) {
     SourceLocation DeclEnd;
     return DeclGroupPtrTy::make(
@@ -1245,8 +1251,8 @@ Parser::ParseBSCClassMemberDeclaration(AccessSpecifier AS,
   // This disables the access checking rules for member function template
   // explicit instantiation and explicit specialization.
   bool IsTemplateSpecOrInst =
-      (TemplateInfo.Kind == ParsedTemplateInfo::ExplicitInstantiation ||
-       TemplateInfo.Kind == ParsedTemplateInfo::ExplicitSpecialization);
+      (TemplateInfo.Kind == ParsedTemplateKind::ExplicitInstantiation ||
+       TemplateInfo.Kind == ParsedTemplateKind::ExplicitSpecialization);
   SuppressAccessChecks diagsFromTag(*this, IsTemplateSpecOrInst);
 
   ParseDeclarationSpecifiers(DS, TemplateInfo, AS, DeclSpecContext::DSC_class,
@@ -1268,7 +1274,7 @@ Parser::ParseBSCClassMemberDeclaration(AccessSpecifier AS,
   // If we had a free-standing type definition with a missing semicolon, we
   // may get this far before the problem becomes obvious.
   if (DS.hasTagDefinition() &&
-      TemplateInfo.Kind == ParsedTemplateInfo::NonTemplate &&
+      TemplateInfo.Kind == ParsedTemplateKind::NonTemplate &&
       DiagnoseMissingSemiAfterTagDefinition(DS, AS, DeclSpecContext::DSC_class,
                                             &CommonLateParsedAttrs))
     return nullptr;
@@ -1360,7 +1366,7 @@ Parser::ParseBSCClassMemberDeclaration(AccessSpecifier AS,
 
       // Consume the ';' - it's optional unless we have a delete or default
       if (Tok.is(tok::semi))
-        ConsumeExtraSemi(AfterMemberFunctionDefinition);
+        ConsumeExtraSemi(ExtraSemiKind::AfterMemberFunctionDefinition);
 
       return DeclGroupPtrTy::make(DeclGroupRef(FunDecl));
     }
@@ -1522,7 +1528,7 @@ bool Parser::ExtendedTypeOfBSCMemberFunctionIsTypealias(DeclSpec &DS) {
   SourceLocation CurNameLoc = Tok.getLocation();
   LookupResult LookupPreviousTypealias(Actions, CurName, CurNameLoc,
                                         Sema::LookupOrdinaryName,
-                                        Sema::NotForRedeclaration);
+                                        RedeclarationKind::NotForRedeclaration);
   Actions.LookupName(LookupPreviousTypealias, getCurScope());
   if (LookupPreviousTypealias.isSingleResult()) {
     TypeAliasTemplateDecl *TATD = dyn_cast_or_null<TypeAliasTemplateDecl>(LookupPreviousTypealias.getFoundDecl());
@@ -1549,7 +1555,7 @@ void Parser::ParseConditionalSpecifier(DeclSpec &DS) {
     return;
 
   Sema::ConditionResult Cond;
-  llvm::Optional<bool> CondResult;
+  std::optional<bool> CondResult;
   ExprResult CondExpr = ParseExpression();
   if (CondExpr.isInvalid()) {
     Cond = Sema::ConditionError();
@@ -1580,7 +1586,7 @@ void Parser::ParseConditionalSpecifier(DeclSpec &DS) {
   // Closing ')'.
   if (T.consumeClose())
     return;
-  DS.setTypeofParensRange(T.getRange());
+  DS.setTypeArgumentRange(T.getRange());
   ParsedType PT1 = Ty1.get();
   ParsedType PT2 = Ty2.get();
   const char *PrevSpec = nullptr;
@@ -1591,10 +1597,11 @@ void Parser::ParseConditionalSpecifier(DeclSpec &DS) {
     Diag(KWLoc, DiagID) << PrevSpec;
 }
 
-bool DeclSpec::SetConditionalType(SourceLocation KWLoc,
-                                  const char *&PrevSpec, unsigned &DiagID,
-                                  llvm::Optional<bool> CondResult,
-                                  Expr *CondExpr, ParsedType Ty1, ParsedType Ty2,
+bool DeclSpec::SetConditionalType(SourceLocation KWLoc, const char *&PrevSpec,
+                                  unsigned &DiagID,
+                                  std::optional<bool> CondResult,
+                                  Expr *CondExpr, ParsedType Ty1,
+                                  ParsedType Ty2,
                                   const PrintingPolicy &Policy) {
   if (TypeSpecType == TST_error)
     return false;
@@ -1655,7 +1662,7 @@ bool Parser::HandleBSCUnknownTypeName(DeclSpec &DS) {
 }
 
 // DIY rewrite ParseTemplateDeclarationOrSpecialization for BSC
-Decl *Parser::ParseBSCGenericDeclaration(DeclaratorContext Context,
+Parser::DeclGroupPtrTy Parser::ParseBSCGenericDeclaration(DeclaratorContext Context,
                                          SourceLocation &DeclEnd,
                                          ParsedAttributes &AccessAttrs,
                                          AccessSpecifier AS) {
@@ -1730,15 +1737,15 @@ Decl *Parser::ParseBSCGenericDeclaration(DeclaratorContext Context,
       CurTemplateDepthTracker.getDepth(), ExportLoc, TemplateLoc, LAngleLoc,
       TemplateParams, RAngleLoc, OptionalRequiresClauseConstraintER.get()));
 
+  ParsedTemplateInfo PTInfo(&ParamLists, isSpecialization, LastParamListWasEmpty);
   return ParseBSCDeclarationAfterTemplateAngles(
-      Context,
-      ParsedTemplateInfo(&ParamLists, isSpecialization, LastParamListWasEmpty),
+      Context, PTInfo,
       ParsingTemplateParams, DeclEnd, AccessAttrs, AS, PrefixToks, AngleReplay,
       Tok);
 }
 
-Decl *Parser::ParseBSCDeclarationAfterTemplateAngles(
-    DeclaratorContext Context, const ParsedTemplateInfo &TemplateInfo,
+Parser::DeclGroupPtrTy Parser::ParseBSCDeclarationAfterTemplateAngles(
+    DeclaratorContext Context, ParsedTemplateInfo &TemplateInfo,
     ParsingDeclRAIIObject &ParsingTemplateParams, SourceLocation &DeclEnd,
     ParsedAttributes &AccessAttrs, AccessSpecifier AS,
     const SmallVectorImpl<Token> &PrefixToks,
@@ -1761,7 +1768,7 @@ Decl *Parser::ParseBSCDeclarationAfterTemplateAngles(
                       /*DisableMacroExpansion=*/true,
                       /*IsReinject=*/true);
   ConsumeAnyToken(/*ConsumeCodeCompletionTok=*/true);
-  return ParseSingleDeclarationAfterTemplate(Context, TemplateInfo,
+  return ParseDeclarationAfterTemplate(Context, TemplateInfo,
                                              ParsingTemplateParams, DeclEnd,
                                              AccessAttrs, AS);
 }

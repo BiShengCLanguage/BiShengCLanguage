@@ -41,6 +41,10 @@ StringRef clang::languageToString(Language L) {
     return "HIP";
   case Language::HLSL:
     return "HLSL";
+#if ENABLE_BSC
+  case Language::BSC:
+    return "BSC";
+#endif
   }
 
   llvm_unreachable("unhandled language kind");
@@ -116,9 +120,6 @@ LangStandard::Kind clang::getDefaultLanguageStandard(clang::Language Lang,
     return LangStandard::lang_hlsl202x;
 #if ENABLE_BSC
   case Language::BSC:
-    if (CLANG_DEFAULT_STD_C != LangStandard::lang_unspecified)
-      return CLANG_DEFAULT_STD_C;
-
     return LangStandard::lang_gnu11;
 #endif
   }

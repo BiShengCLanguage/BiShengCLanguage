@@ -146,6 +146,9 @@ class ParsedAttr final
     return HasParsedType;
   }
 #if ENABLE_BSC
+  size_t numTrailingObjects(OverloadToken<detail::PropertyData>) const {
+    return IsProperty;
+  }
   size_t numTrailingObjects(OverloadToken<detail::OperatorType>) const {
     return HasOperatorType;
   }
@@ -323,16 +326,15 @@ private:
 #if ENABLE_BSC
   /// Constructor for bsc operator attributes.
   ParsedAttr(IdentifierInfo *attrName, SourceRange attrRange,
-             IdentifierInfo *scopeName, SourceLocation scopeLoc,
-             OverloadedOperatorKind kind, Syntax syntaxUsed)
-      : AttributeCommonInfo(attrName, scopeName, attrRange, scopeLoc,
-                            syntaxUsed),
+             AttributeScopeInfo scope, OverloadedOperatorKind kind,
+             Syntax syntaxUsed)
+      : AttributeCommonInfo(attrName, scope, attrRange, Form::GNU()),
         NumArgs(1), Invalid(false), UsedAsTypeAttr(false),
         IsAvailability(false), IsTypeTagForDatatype(false), IsProperty(false),
         HasParsedType(false), HasProcessingCache(false),
         IsPragmaClangAttribute(false), HasOperatorType(true),
         Info(ParsedAttrInfo::get(*this)) {
-    new (&getOperatorTypeBuffer()) detail::OperatorType(kind, scopeLoc);
+    new (&getOperatorTypeBuffer()) detail::OperatorType(kind, scope.getNameLoc());
   }
 #endif
 
@@ -880,11 +882,11 @@ public:
 
 #if ENABLE_BSC
   ParsedAttr *create(IdentifierInfo *attrName, SourceRange attrRange,
-                     IdentifierInfo *scopeName, SourceLocation scopeLoc,
-                     OverloadedOperatorKind kind, ParsedAttr::Syntax syntax) {
+                     AttributeScopeInfo scope, OverloadedOperatorKind kind,
+                     ParsedAttr::Syntax syntax) {
     void *memory = allocate(AttributeFactory::OperatorAllocSize);
-    return add(new (memory) ParsedAttr(attrName, attrRange, scopeName, scopeLoc,
-                                       kind, syntax));
+    return add(new (memory)
+                   ParsedAttr(attrName, attrRange, scope, kind, syntax));
   }
 #endif
 
@@ -1141,10 +1143,9 @@ public:
 
 #if ENABLE_BSC
   ParsedAttr *addNew(IdentifierInfo *attrName, SourceRange attrRange,
-                     IdentifierInfo *scopeName, SourceLocation scopeLoc,
-                     OverloadedOperatorKind kind, ParsedAttr::Syntax syntax) {
-    ParsedAttr *attr =
-        pool.create(attrName, attrRange, scopeName, scopeLoc, kind, syntax);
+                     AttributeScopeInfo scope, OverloadedOperatorKind kind,
+                     ParsedAttr::Syntax syntax) {
+    ParsedAttr *attr = pool.create(attrName, attrRange, scope, kind, syntax);
     addAtEnd(attr);
     return attr;
   }

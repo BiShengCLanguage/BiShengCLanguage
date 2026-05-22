@@ -1796,6 +1796,17 @@ ExpectedType ASTNodeImporter::VisitTraitType(const TraitType *T) {
 
   return Importer.getToContext().getTagDeclType(*ToDeclOrErr);
 }
+
+ExpectedType ASTNodeImporter::VisitInjectedTraitNameType(
+    const InjectedTraitNameType *T) {
+  Expected<TraitDecl *> ToDeclOrErr = import(T->getDecl());
+  if (!ToDeclOrErr)
+    return ToDeclOrErr.takeError();
+
+  const Type *Ty = (*ToDeclOrErr)->getTypeForDecl();
+  assert(isa_and_nonnull<InjectedTraitNameType>(Ty));
+  return QualType(Ty, 0);
+}
 #endif
 
 ExpectedType ASTNodeImporter::VisitEnumType(const EnumType *T) {

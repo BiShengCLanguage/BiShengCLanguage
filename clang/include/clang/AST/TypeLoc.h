@@ -2090,7 +2090,7 @@ public:
     return this->getTypePtr()->getCondExpr();
   }
 
-  llvm::Optional<bool> getCondResult() const {
+  std::optional<bool> getCondResult() const {
     return this->getTypePtr()->getCondResult();
   }
 

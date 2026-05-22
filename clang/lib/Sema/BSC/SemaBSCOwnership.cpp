@@ -478,7 +478,7 @@ bool Sema::CheckOwnedFunctionPointerType(QualType LHSType, Expr* RHSExpr) {
   return true;
 }
 
-Sema::AssignConvertType
+AssignConvertType
 Sema::CheckBSCQualTypeAssignment(QualType LHSType, ExprResult &RHS) {
   QualType LHSCan = LHSType.getCanonicalType();
   QualType RHSCan = RHS.get()->getType().getCanonicalType();
@@ -495,19 +495,19 @@ Sema::CheckBSCQualTypeAssignment(QualType LHSType, ExprResult &RHS) {
   // Check the destination's qualifier first for accurate diagnostics.
   if (LHSCan.isBorrowQualified()) {
     if (MayHaveBorrow && !CheckBorrowQualTypeAssignment(LHSType, RHS))
-      return IncompatibleBorrowPointer;
+      return AssignConvertType::IncompatibleBorrowPointer;
     if (MayHaveOwned && !CheckOwnedQualTypeAssignment(LHSType, RHS.get()))
-      return IncompatibleOwnedPointer;
+      return AssignConvertType::IncompatibleOwnedPointer;
   } else {
     if (MayHaveOwned && !CheckOwnedQualTypeAssignment(LHSType, RHS.get()))
-      return IncompatibleOwnedPointer;
+      return AssignConvertType::IncompatibleOwnedPointer;
     if (MayHaveBorrow && !CheckBorrowQualTypeAssignment(LHSType, RHS))
-      return IncompatibleBorrowPointer;
+      return AssignConvertType::IncompatibleBorrowPointer;
   }
-  return Compatible;
+  return AssignConvertType::Compatible;
 }
 
-Sema::AssignConvertType
+AssignConvertType
 Sema::CheckBSCFunctionPointerType(QualType LHSType, Expr *RHSExpr) {
   const FunctionProtoType *LHSFuncType =
       LHSType->getAs<PointerType>()->getPointeeType()->getAs<FunctionProtoType>();
@@ -522,13 +522,13 @@ Sema::CheckBSCFunctionPointerType(QualType LHSType, Expr *RHSExpr) {
   // K&R-style functions use FunctionNoProtoType. BSC-specific function
   // qualifier checks only apply when both sides are prototype function types.
   if (!LHSFuncType || !RHSFuncType)
-    return Compatible;
+    return AssignConvertType::Compatible;
 
   if (!CheckOwnedFunctionPointerType(LHSType, RHSExpr))
-    return IncompatibleOwnedPointer;
+    return AssignConvertType::IncompatibleOwnedPointer;
   if (!CheckBorrowFunctionPointerType(LHSType, RHSExpr))
-    return IncompatibleBorrowPointer;
-  return Compatible;
+    return AssignConvertType::IncompatibleBorrowPointer;
+  return AssignConvertType::Compatible;
 }
 
 bool Sema::CheckTemporaryVarMemoryLeak(Expr* E) {

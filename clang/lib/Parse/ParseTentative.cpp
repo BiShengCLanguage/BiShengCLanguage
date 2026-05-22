@@ -1046,14 +1046,14 @@ bool Parser::isBSCTemplateDecl() {
     //     struct S {};
     //     struct T<struct S> foo(){}
     LookupResult LookupPreviousTag(Actions, CurName, CurNameLoc,
-                                      Sema::LookupTagName, Sema::NotForRedeclaration);
+                                      Sema::LookupTagName, RedeclarationKind::NotForRedeclaration);
     // lookup if identifier is a name of a typedef
     // for example:
     //     struct S {};
     //     typedef S S1;
     //     struct T<S1> foo(){}
     LookupResult LookupPreviousTypedef(Actions, CurName, CurNameLoc,
-                                       Sema::LookupOrdinaryName, Sema::NotForRedeclaration);
+                                       Sema::LookupOrdinaryName, RedeclarationKind::NotForRedeclaration);
     switch (LookAheadTok.getKind()) {
     case tok::less:
       if (PreTok.is(tok::identifier)) {

@@ -1458,7 +1458,11 @@ class DeclContext {
   friend class ASTWriter;
 
 protected:
+#if ENABLE_BSC
+  enum { NumOdrHashBits = 24 };
+#else
   enum { NumOdrHashBits = 25 };
+#endif
 
   // We use uint64_t in the bit-fields below since some bit-fields
   // cross the unsigned boundary and this breaks the packing.

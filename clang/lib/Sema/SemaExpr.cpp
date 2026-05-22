@@ -803,7 +803,7 @@ ExprResult Sema::DefaultLvalueConversion(Expr *E) {
     CK = CK_NoOp;
   if (getLangOpts().BSC && isa<AttributedType>(E->getType())) {
     auto *AT = dyn_cast<AttributedType>(E->getType());
-    Optional<NullabilityKind> Kind = AT->getNullability(Context);
+    std::optional<NullabilityKind> Kind = AT->getNullability();
     if (Kind && (*Kind == NullabilityKind::NonNull ||
                  *Kind == NullabilityKind::Nullable)) {
       T = Context.getAttributedType(AT->getAttrKind(), T, T);
@@ -6188,7 +6188,7 @@ Sema::ConvertArgumentsForCall(CallExpr *Call, Expr *Fn,
   unsigned MinArgs =
       FDecl ? FDecl->getMinRequiredArguments(
  #if ENABLE_BSC
-                            Fn->HasBSCScopeSpec
+                            Fn->hasBSCScopeSpec()
  #endif
                      ) : NumParams;
   unsigned FnKind = Fn->getType()->isBlockPointerType()
@@ -6198,13 +6198,13 @@ Sema::ConvertArgumentsForCall(CallExpr *Call, Expr *Fn,
 #if ENABLE_BSC
   bool IsBSCInstanceFunc = false;
   int ParamIndex = 0;
-  if (FDecl && !Fn->HasBSCScopeSpec) {
+  if (FDecl && !Fn->hasBSCScopeSpec()) {
     BSCMethodDecl* MD = dyn_cast_or_null<BSCMethodDecl>(FDecl);
     if (MD && MD->getHasThisParam()) {
       IsBSCInstanceFunc = true;
       ParamIndex = 1;
       // Flag IsDesugaredBSCMethodCall is to jugde if this func call has already desugared.
-      if (!Call->getCallee()->IsDesugaredBSCMethodCall)
+      if (!Call->getCallee()->isDesugaredBSCMethodCall())
         NumParams = NumParams - 1;
     }
   }
@@ -6509,7 +6509,7 @@ bool Sema::GatherArgumentsForCall(SourceLocation CallLoc, FunctionDecl *FDecl,
   // calling, So we need to build an ast for `this` parameter.
   // Flag IsDesugaredBSCMethodCall is to jugde if this func call has already desugared,
   // so that we don`t need to desugar again.
-  if (IsBSCInstanceFunc && !(Call->getCallee()->IsDesugaredBSCMethodCall)) {
+  if (IsBSCInstanceFunc && !(Call->getCallee()->isDesugaredBSCMethodCall())) {
     Expr *Callee = Call->getCallee();
     if (ImplicitCastExpr *ICE = dyn_cast<ImplicitCastExpr>(
             Callee)) { // Hack, if Callee is ImplicitCastExpr*
@@ -6560,7 +6560,7 @@ bool Sema::GatherArgumentsForCall(SourceLocation CallLoc, FunctionDecl *FDecl,
       } 
       AllArgs.push_back(ImplicitArg);
       // Set desugar flag true after push_back the arg.
-      Callee->IsDesugaredBSCMethodCall = true;
+      Callee->setIsDesugaredBSCMethodCall(true);
       FirstParam = FirstParam + 1;
     }
   }
@@ -7389,8 +7389,8 @@ ExprResult Sema::BuildCallExpr(Scope *Scope, Expr *Fn, SourceLocation LParenLoc,
                 DeclarationNameInfo(), nullptr, DesugaredFD->getType(),
                 ME->getValueKind(), ME->getObjectKind(), ME->isNonOdrUse());
           }
-          Fn->IsDesugaredBSCMethodCall = NakedFn->IsDesugaredBSCMethodCall;
-          Fn->HasBSCScopeSpec = NakedFn->HasBSCScopeSpec;
+          Fn->setIsDesugaredBSCMethodCall(NakedFn->isDesugaredBSCMethodCall());
+          Fn->setHasBSCScopeSpec(NakedFn->hasBSCScopeSpec());
         }
       }
     }
@@ -7536,8 +7536,8 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
                                        SourceLocation RParenLoc, Expr *Config,
                                        bool IsExecConfig, ADLCallKind UsesADL) {
 #if ENABLE_BSC
-  bool HasBSCScopeSpec = Fn->HasBSCScopeSpec;
-  bool IsDesugaredBSCMethodCall = Fn->IsDesugaredBSCMethodCall;
+  bool HasBSCScopeSpec = Fn->hasBSCScopeSpec();
+  bool IsDesugaredBSCMethodCall = Fn->isDesugaredBSCMethodCall();
 #endif
   FunctionDecl *FDecl = dyn_cast_or_null<FunctionDecl>(NDecl);
   unsigned BuiltinID = (FDecl ? FDecl->getBuiltinID() : 0);
@@ -7595,8 +7595,8 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
     return ExprError();
   Fn = Result.get();
 #if ENABLE_BSC
-  Fn->HasBSCScopeSpec = HasBSCScopeSpec;
-  Fn->IsDesugaredBSCMethodCall = IsDesugaredBSCMethodCall;
+  Fn->setHasBSCScopeSpec(HasBSCScopeSpec);
+  Fn->setIsDesugaredBSCMethodCall(IsDesugaredBSCMethodCall);
 #endif
 
   // Check for a valid function type, but only if it is not a builtin which
@@ -7651,8 +7651,8 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
 
 #if ENABLE_BSC
   // Keep flag unchanged in transformation.
-  TheCall->getCallee()->IsDesugaredBSCMethodCall = Fn->IsDesugaredBSCMethodCall;
-  TheCall->getCallee()->HasBSCScopeSpec = Fn->HasBSCScopeSpec;
+  TheCall->getCallee()->setIsDesugaredBSCMethodCall(Fn->isDesugaredBSCMethodCall());
+  TheCall->getCallee()->setHasBSCScopeSpec(Fn->hasBSCScopeSpec());
   if (getLangOpts().BSC) {
     // _Unsafe function call is forbidden in the safe zone
     if (IsInSafeZone() &&
@@ -10068,7 +10068,7 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
     QualType OrigRHSType = RHS.get()->getType();
 
     AssignConvertType Result = CheckBSCQualTypeAssignment(OrigLHSType, RHS);
-    if (Result != Compatible) {
+    if (Result != AssignConvertType::Compatible) {
       Kind = CK_NoOp;
       return Result;
     }
@@ -10077,7 +10077,7 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
         OrigRHSType->getAs<PointerType>()) {
       if (!CheckNullabilityQualTypeAssignment(OrigLHSType, RHS.get())) {
         Kind = CK_NoOp;
-        return IncompatiblePointer;
+        return AssignConvertType::IncompatiblePointer;
       }
     }
 
@@ -10085,7 +10085,7 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
         (OrigRHSType->isFunctionPointerType() ||
          OrigRHSType->isFunctionType())) {
       AssignConvertType Result = CheckBSCFunctionPointerType(OrigLHSType, RHS.get());
-      if (Result != Compatible) {
+      if (Result != AssignConvertType::Compatible) {
         Kind = CK_NoOp;
         return Result;
       }
@@ -10574,7 +10574,7 @@ AssignConvertType Sema::CheckSingleAssignmentConstraints(QualType LHSType,
   // BSC checks that emit diagnostics directly require the Diagnose guard.
   if (getLangOpts().BSC && Diagnose) {
     if (!IsSafeConversion(LHSType, RHS.get())) {
-      return IncompatibleBSCSafeZone;
+      return AssignConvertType::IncompatibleBSCSafeZone;
     }
 
     if (LHSType->isFunctionPointerType() &&
@@ -10648,7 +10648,7 @@ AssignConvertType Sema::CheckSingleAssignmentConstraints(QualType LHSType,
     if (getLangOpts().BSC) {
       RHS = MaybeDecayArrayToBorrowArrayElemPointer(RHS.get(), LHSType);
       if (RHS.isInvalid())
-        return Incompatible;
+        return AssignConvertType::Incompatible;
     }
 #endif
     RHS = DefaultFunctionArrayLvalueConversion(RHS.get(), Diagnose);
@@ -10683,7 +10683,7 @@ AssignConvertType Sema::CheckSingleAssignmentConstraints(QualType LHSType,
     // BSC: owned pointers only accept nullptr, not integer 0.
     if (getLangOpts().BSC && LHSType.isOwnedQualified() &&
         !isa<CXXNullPtrLiteralExpr>(RHS.get()->IgnoreParens()))
-      return IncompatibleOwnedPointer;
+      return AssignConvertType::IncompatibleOwnedPointer;
 #endif
     if (Diagnose || ConvertRHS) {
       CastKind Kind;
@@ -18484,7 +18484,7 @@ bool Sema::DiagnoseAssignmentResult(AssignConvertType ConvTy,
     MayHaveFunctionDiff = true;
     break;
 #if ENABLE_BSC
-  case IncompatibleOwnedPointer: {
+  case AssignConvertType::IncompatibleOwnedPointer: {
     bool outerOwnedDiffers =
         DstType.getCanonicalType().isOwnedQualified() !=
         SrcType.getCanonicalType().isOwnedQualified();
@@ -18500,7 +18500,7 @@ bool Sema::DiagnoseAssignmentResult(AssignConvertType ConvTy,
     }
     break;
   }
-  case IncompatibleBorrowPointer: {
+  case AssignConvertType::IncompatibleBorrowPointer: {
     if (DstType->isFunctionPointerType() || SrcType->isFunctionPointerType()) {
       DiagKind = diag::err_funcPtr_incompatible;
       BSCFirstType = SrcType;
@@ -18516,7 +18516,7 @@ bool Sema::DiagnoseAssignmentResult(AssignConvertType ConvTy,
     }
     break;
   }
-  case IncompatibleBSCSafeZone:
+  case AssignConvertType::IncompatibleBSCSafeZone:
     return true;
 #endif
   }
@@ -18542,8 +18542,8 @@ bool Sema::DiagnoseAssignmentResult(AssignConvertType ConvTy,
     break;
   }
 #if ENABLE_BSC
-  if (ConvTy == IncompatibleOwnedPointer ||
-      ConvTy == IncompatibleBorrowPointer) {
+  if (ConvTy == AssignConvertType::IncompatibleOwnedPointer ||
+      ConvTy == AssignConvertType::IncompatibleBorrowPointer) {
     FirstType = BSCFirstType;
     SecondType = BSCSecondType;
   }

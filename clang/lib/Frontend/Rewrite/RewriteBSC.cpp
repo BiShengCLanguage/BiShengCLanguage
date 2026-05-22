@@ -330,7 +330,7 @@ void RewriteBSC::HandleTranslationUnit(ASTContext &C) {
   InsertText(SM->getLocForStartOfFile(MainFileID), Buf.str());
 
   // Write the written string to OutFile.
-  if (const RewriteBuffer *RewriteBuf =
+  if (const llvm::RewriteBuffer *RewriteBuf =
           Rewrite.getRewriteBufferFor(MainFileID)) {
     *OutFile << std::string(RewriteBuf->begin(), RewriteBuf->end());
   } else {
@@ -487,12 +487,12 @@ void RewriteBSC::CollectIncludesInFile(FileID FID) {
             // Otherwise, we reserve it.
             bool NotFound = true;
             for (const FileID &fid : BSCFiles) {
-              const FileEntry *FE = SM->getFileEntryForID(fid);
+              auto FER = SM->getFileEntryRefForID(fid);
 
-              if (!FE)
+              if (!FER)
                 continue;
 
-              if (FE->getName().endswith(HeaderRef)) {
+              if (FER->getName().ends_with(HeaderRef)) {
                 NotFound = false;
                 break;
               }
@@ -560,16 +560,16 @@ void RewriteBSC::ResolveFileIDsFromIncludeStack(const Decl *D) {
     return;
 
   while (true) {
-    const FileEntry *CurFileEntry = SM->getFileEntryForID(CurFileID);
+    auto CurFileEntry = SM->getFileEntryRefForID(CurFileID);
     if (!CurFileEntry)
       break;
-    if (CurFileEntry->getName().endswith(".cbs") ||
-        CurFileEntry->getName().endswith(".c")) {
+    if (CurFileEntry->getName().ends_with(".cbs") ||
+        CurFileEntry->getName().ends_with(".c")) {
       FIDs.insert(CurFileID);
       break;
     }
-    if (CurFileEntry->getName().endswith(".hbs") ||
-        SM->getBufferData(CurFileID).startswith("#pragma bsc") || IsHBSFile) {
+    if (CurFileEntry->getName().ends_with(".hbs") ||
+        SM->getBufferData(CurFileID).starts_with("#pragma bsc") || IsHBSFile) {
       IsHBSFile |= true;
       FIDs.insert(CurFileID);
     }

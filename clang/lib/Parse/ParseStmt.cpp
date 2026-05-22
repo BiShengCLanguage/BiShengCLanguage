@@ -1347,7 +1347,7 @@ StmtResult Parser::ParseCompoundStatementBody(bool isStmtExpr) {
             DeclGroupRef DG(VD);
             DeclStmt *DataDS = new (Actions.Context)
                 DeclStmt(DG, VD->getBeginLoc(), VD->getEndLoc());
-            R.set(DataDS);
+            R = DataDS;
           }
         } else { // desugar for trait F *f = &a, *g = &a;
           SmallVector<Decl *, 8> Decls;

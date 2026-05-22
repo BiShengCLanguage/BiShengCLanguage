@@ -4091,15 +4091,15 @@ public:
   /// ActOnParamDeclarator - Called from Parser::ParseFunctionDeclarator()
   /// to introduce parameters into function prototype scope.
   // FIXME: Not good enough to add two extra args.
-  Decl *ActOnParamDeclarator(Scope *S, Declarator &D
+  Decl *ActOnParamDeclarator(Scope *S, Declarator &D,
+                             SourceLocation ExplicitThisLoc = {}
 #if ENABLE_BSC
                              ,
                              int ParamSize = 0,
                              QualType ExtendedType = QualType(),
                              bool isDestructor = false
 #endif
-                             ,
-                             SourceLocation ExplicitThisLoc = {});
+  );
 
   /// Synthesizes a variable for a parameter arising from a
   /// typedef.
@@ -8079,7 +8079,11 @@ public:
       const FunctionProtoType *Proto, unsigned FirstParam,
       ArrayRef<Expr *> Args, SmallVectorImpl<Expr *> &AllArgs,
       VariadicCallType CallType = VariadicCallType::DoesNotApply,
-      bool AllowExplicit = false, bool IsListInitialization = false);
+      bool AllowExplicit = false, bool IsListInitialization = false
+#if ENABLE_BSC
+      , bool IsBSCInstanceFunc = false, CallExpr *Call = nullptr
+#endif
+      );
 
   // DefaultVariadicArgumentPromotion - Like DefaultArgumentPromotion, but
   // will create a runtime trap if the resulting type is not a POD type.
@@ -8465,12 +8469,7 @@ public:
 
   /// Check an argument list for placeholders that we won't try to
   /// handle later.
-  bool CheckArgsForPlaceholders(MultiExprArg args
-                                #if ENABLE_BSC
-                                , bool IsBSCInstanceFunc = false,
-                                CallExpr *Call = nullptr
-                                #endif
-                                );
+  bool CheckArgsForPlaceholders(MultiExprArg args);
 
   /// The C++ "std::source_location::__impl" struct, defined in
   /// \<source_location>.
@@ -9940,12 +9939,7 @@ public:
                              DeclContext *MemberContext = nullptr,
                              bool EnteringContext = false,
                              const ObjCObjectPointerType *OPT = nullptr,
-                             bool RecordFailure = true
-                             #if ENABLE_BSC
-                             ,
-                             QualType ET = QualType()
-                             #endif
-                             );
+                             bool RecordFailure = true);
 
   /// Kinds of missing import. Note, the values of these enumerators correspond
   /// to %select values in diagnostics.

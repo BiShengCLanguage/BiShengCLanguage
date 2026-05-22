@@ -31,7 +31,7 @@ namespace {
 NamedDecl *findConflictingTraitDesugarTagDecl(Sema &S,
                                               const std::string &TraitName) {
   LookupResult R(S, &S.getASTContext().Idents.get(TraitName), SourceLocation(),
-                 Sema::LookupTagName, Sema::NotForRedeclaration);
+                 Sema::LookupTagName, RedeclarationKind::NotForRedeclaration);
   S.LookupName(R, S.TUScope);
   if (R.empty())
     return nullptr;
@@ -55,7 +55,7 @@ static RecordDecl *createTraitDesugarStructAndPush(Sema &S, TraitDecl *TD,
   if (TTD)
     TParams = TTD->getTemplateParameters();
 
-  RecordDecl *RD = RecordDecl::Create(Ctx, TTK_Struct, DC, StartLoc, NameLoc,
+  RecordDecl *RD = RecordDecl::Create(Ctx, TagTypeKind::Struct, DC, StartLoc, NameLoc,
                                       &II, nullptr, DelayTypeCreation);
   RD->setLexicalDeclContext(DC);
 
@@ -182,7 +182,8 @@ RecordDecl *Sema::ActOnDesugarTraitRecord(TraitDecl *TD,
   ClassTemplateDecl *CTD = TraitVtableRD->getDescribedClassTemplate();
   if (CTD)
     RecordTy = CTD->getInjectedClassNameSpecialization();
-  RecordTy = Context.getElaboratedType(ETK_Struct, nullptr, RecordTy);
+  RecordTy = Context.getElaboratedType(ElaboratedTypeKeyword::Struct, nullptr,
+                                       RecordTy);
   QualType VtablePT = Context.getPointerType(RecordTy);
   TypeSourceInfo *TInfo = Context.getTrivialTypeSourceInfo(VtablePT);
 
@@ -228,15 +229,16 @@ static std::string TypeAsString(QualType T) {
 ImplTraitDecl *Sema::BuildImplTraitDecl(Scope *S, Declarator &TypeDeclarator,
                                         Declarator &TraitDeclarator,
                                         TraitDecl *TD) {
-  TypeSourceInfo *TypeInfo = GetTypeForDeclarator(TypeDeclarator, S);
+  TypeSourceInfo *TypeInfo = GetTypeForDeclarator(TypeDeclarator);
   QualType ImplQT = TypeInfo->getType();
-  TypeSourceInfo *TraitInfo = GetTypeForDeclarator(TraitDeclarator, S);
+  TypeSourceInfo *TraitInfo = GetTypeForDeclarator(TraitDeclarator);
   QualType TraitQT =
       TraitInfo->getType()->getLocallyUnqualifiedSingleStepDesugaredType();
   std::string Name =
       GetNameForDeclarator(TraitDeclarator).getName().getAsString();
-  if (auto TST = dyn_cast<TemplateSpecializationType>(TraitQT)) {
-    for (auto it = TST->begin(); it != TST->end(); ++it) {
+  if (auto* TST = dyn_cast<TemplateSpecializationType>(TraitQT)) {
+    for (auto *it = TST->template_arguments().begin();
+         it != TST->template_arguments().end(); ++it) {
       if (!it->getAsType().isNull())
         Name += "_" + TypeAsString(it->getAsType());
     }
@@ -312,7 +314,7 @@ Expr *Sema::ConvertParmTraitToStructTrait(Expr *UO, QualType ProtoArgType,
                                VK_PRValue, FPOptionsOverride());
   Designation Desig;
   Desig.AddDesignator(
-      Designator::getField(&Context.Idents.get("data"), DSLoc, DSLoc));
+      Designator::CreateFieldDesignator(&Context.Idents.get("data"), DSLoc, DSLoc));
   TraitData = ActOnDesignatedInitializer(Desig, DSLoc, false, TraitData);
   DeclRefExpr *VtableRef =
       DeclRefExpr::Create(Context, NestedNameSpecifierLoc(), SourceLocation(),
@@ -322,7 +324,7 @@ Expr *Sema::ConvertParmTraitToStructTrait(Expr *UO, QualType ProtoArgType,
                             OK_Ordinary, DSLoc, false, FPOptionsOverride());
   Designation Desig1;
   Desig1.AddDesignator(
-      Designator::getField(&Context.Idents.get("vtable"), DSLoc, DSLoc));
+      Designator::CreateFieldDesignator(&Context.Idents.get("vtable"), DSLoc, DSLoc));
   UOVtable = ActOnDesignatedInitializer(Desig1, DSLoc, false, UOVtable);
   std::vector<Expr *> Exprs = {TraitData.get(), UOVtable.get()};
   MutableArrayRef<Expr *> initExprs = MutableArrayRef<Expr *>(Exprs);
@@ -359,11 +361,12 @@ static bool IsImplTraitDeclIllegal(Sema &S, QualType TraitQT, QualType &ImplQT,
     for (auto T : TST->template_arguments())
       Args.addArgument(TemplateArgumentLoc(
           T, S.Context.getTrivialTypeSourceInfo(T.getAsType(), TypeLoc)));
-    SmallVector<TemplateArgument, 4> Converted;
-    S.CheckTemplateArgumentList(CTD, CTD->getBeginLoc(), Args, false, Converted,
-                                /*UpdateArgsWithConversions=*/true);
+    Sema::CheckTemplateArgumentInfo CTAI;
+    S.CheckTemplateArgumentList(CTD, CTD->getBeginLoc(), Args,
+                                /*DefaultArgs=*/{}, /*PartialTemplateArgs=*/false,
+                                CTAI, /*UpdateArgsWithConversions=*/true);
     if (ClassTemplateSpecializationDecl *CTSD =
-            CTD->findSpecialization(Converted, InsertPos))
+            CTD->findSpecialization(CTAI.CanonicalConverted, InsertPos))
       VT = CTSD;
   }
 
@@ -441,7 +444,8 @@ QualType Sema::CompleteTraitType(QualType QT) {
           Context.getTrivialTypeSourceInfo(T.getAsType(), TTD->getBeginLoc())));
     TraitQT = CheckTemplateIdType(TemplateName(TTD), TTD->getBeginLoc(), Args);
     if (!TraitQT.isNull())
-      TraitQT = Context.getElaboratedType(ETK_Trait, nullptr, TraitQT);
+      TraitQT = Context.getElaboratedType(ElaboratedTypeKeyword::Trait, nullptr,
+                                          TraitQT);
   }
   for (int i = 0; i < PointerNum; i++)
     TraitQT = Context.getPointerType(TraitQT);
@@ -497,12 +501,11 @@ QualType Sema::CompleteRecordType(RecordDecl *RD, SourceLocation BL,
 VarDecl *Sema::DesugarImplTrait(ImplTraitDecl *ITD, Declarator &TypeDeclarator,
                                 Declarator &TraitDeclarator,
                                 SourceLocation TypeLoc) {
-  Scope *S = getCurScope();
   return DesugarImplTrait(
       ITD->getTraitDecl(), ITD->getLocation(), TraitDeclarator.getBeginLoc(),
       TraitDeclarator.getEndLoc(), ITD->getSourceRange(),
-      GetTypeForDeclarator(TypeDeclarator, S)->getType().getCanonicalType(),
-      GetTypeForDeclarator(TraitDeclarator, S)->getType(), TypeLoc, true);
+      GetTypeForDeclarator(TypeDeclarator)->getType().getCanonicalType(),
+      GetTypeForDeclarator(TraitDeclarator)->getType(), TypeLoc, true);
 }
 
 VarDecl *Sema::DesugarImplTrait(TraitDecl *TD, SourceLocation TraitLoc,
@@ -522,7 +525,8 @@ VarDecl *Sema::DesugarImplTrait(TraitDecl *TD, SourceLocation TraitLoc,
         CompleteRecordType(TraitVT, TraitLocBegin, TraitLocEnd, OriginTraitTy);
   if (TraitQT.isNull())
     return nullptr;
-  TraitQT = Context.getElaboratedType(ETK_Struct, nullptr, TraitQT);
+  TraitQT = Context.getElaboratedType(ElaboratedTypeKeyword::Struct, nullptr,
+                                      TraitQT);
   VarDecl *LookupVar = TD->getTypeImpledVarDecl(ImplQT);
   // If we have the same ImplTraitDecl before, return nullptr
   if (LookupVar)
@@ -588,17 +592,17 @@ VarDecl *Sema::DesugarImplTrait(TraitDecl *TD, SourceLocation TraitLoc,
         TypeSourceInfo *TInfo = Context.getTrivialTypeSourceInfo(PointerTy);
         ExprResult Res = BuildDeclRefExpr(MD, MD->getType(), VK_LValue,
                                           TraitImplRange.getBegin());
-        Res.get()->HasBSCScopeSpec = true;
+        Res.get()->setHasBSCScopeSpec(true);
         Res = ImplicitCastExpr::Create(
             Context, Context.getPointerType(Res.get()->getType()),
             CK_FunctionToPointerDecay, Res.get(), nullptr, VK_PRValue,
             FPOptionsOverride());
-        Res.get()->IsDesugaredCastExpr = true;
+        Res.get()->setIsDesugaredCastExpr(true);
         Res = BuildCStyleCastExpr(TraitImplRange.getBegin(), TInfo,
                                   TraitImplRange.getEnd(), Res.get())
                   .get();
         Designation Desig;
-        Desig.AddDesignator(Designator::getField(II, TraitImplRange.getBegin(),
+        Desig.AddDesignator(Designator::CreateFieldDesignator(II, TraitImplRange.getBegin(),
                                                  TraitImplRange.getBegin()));
         Res = ActOnDesignatedInitializer(Desig, TraitImplRange.getBegin(),
                                          false, Res);
@@ -666,7 +670,7 @@ QualType Sema::DesugarTraitToStructTrait(TraitDecl *TD, QualType T,
   if (RT.isNull()) {
     return T;
   }
-  RT = Context.getElaboratedType(ETK_Struct, nullptr, RT);
+  RT = Context.getElaboratedType(ElaboratedTypeKeyword::Struct, nullptr, RT);
   assert(T->isPointerType() && "Trait must be of pointer type");
   T = T->getPointeeType();
   while (T->isPointerType()) {
@@ -731,7 +735,7 @@ VarDecl *Sema::ActOnDesugarTraitInstance(Decl *D) {
     OriginQT = OriginQT->getPointeeType();
   }
   if (!QT.isNull())
-    QT = Context.getElaboratedType(ETK_Struct, nullptr, QT);
+    QT = Context.getElaboratedType(ElaboratedTypeKeyword::Struct, nullptr, QT);
   QualType TmpT = OriginQT.getCanonicalType();
   while (TmpT->isPointerType()) {
     if (QT.isNull())
@@ -834,7 +838,8 @@ VarDecl *Sema::ActOnDesugarTraitInstance(Decl *D) {
     QualType VtableTy = Context.getRecordType(LookupVtable);
     if (LookupVtable->getDescribedClassTemplate()) {
       VtableTy = CompleteRecordType(LookupVtable, VD->getTypeSourceInfo());
-      VtableTy = Context.getElaboratedType(ETK_Struct, nullptr, VtableTy);
+      VtableTy = Context.getElaboratedType(ElaboratedTypeKeyword::Struct,
+                                           nullptr, VtableTy);
     }
     QualType VtablePT = Context.getPointerType(VtableTy);
     ImplicitCastExpr *TraitVtable =
@@ -939,7 +944,8 @@ void Sema::ActOnDesugarTraitExprInStruct(InitListExpr *IList, Expr *expr,
     if (LookupVtable->getDescribedClassTemplate()) {
       VtableTy = CompleteRecordType(
           LookupVtable, Context.getTrivialTypeSourceInfo(ElemType, SL));
-      VtableTy = Context.getElaboratedType(ETK_Struct, nullptr, VtableTy);
+      VtableTy = Context.getElaboratedType(ElaboratedTypeKeyword::Struct,
+                                           nullptr, VtableTy);
     }
     QualType VtablePT = Context.getPointerType(VtableTy);
     ImplicitCastExpr *TraitVtable =
@@ -969,8 +975,8 @@ void Sema::ActOnDesugarTraitExprInStruct(InitListExpr *IList, Expr *expr,
   if (DIE && *DIE) {
     Designation Desig;
     for (unsigned i = 0; i < (*DIE)->size(); i++)
-      Desig.AddDesignator(Designator::getField(
-          (*DIE)->getDesignator(i)->getFieldName(), SL, SL));
+      Desig.AddDesignator(Designator::CreateFieldDesignator(
+          (*DIE)->getDesignator(i)->getFieldDecl()->getIdentifier(), SL, SL));
     TraitInit = ActOnDesignatedInitializer(Desig, SL, false, TraitInit);
     *DIE = dyn_cast<DesignatedInitExpr>(TraitInit.getAs<Expr>());
   }
@@ -1163,7 +1169,8 @@ ExprResult Sema::ActOnTraitReassign(Scope *S, SourceLocation TokLoc,
       if (LookupVtable->getDescribedClassTemplate())
         VtableTy =
             CompleteRecordType(LookupVtable, LookupVar->getTypeSourceInfo());
-      VtableTy = Context.getElaboratedType(ETK_Struct, nullptr, VtableTy);
+      VtableTy = Context.getElaboratedType(ElaboratedTypeKeyword::Struct,
+                                           nullptr, VtableTy);
       QualType VtablePT = Context.getPointerType(VtableTy);
       DeclRefExpr *VtableRef = BuildDeclRefExpr(LookupVar, VtableTy, VK_LValue,
                                                 LookupVar->getLocation());

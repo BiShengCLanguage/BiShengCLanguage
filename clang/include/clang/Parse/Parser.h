@@ -1688,6 +1688,9 @@ private:
     case DeclSpecContext::DSC_condition:
     case DeclSpecContext::DSC_type_specifier:
     case DeclSpecContext::DSC_association:
+#if ENABLE_BSC
+    case DeclSpecContext::DSC_BSC_scope_specifier:
+#endif
     case DeclSpecContext::DSC_conv_operator:
     case DeclSpecContext::DSC_new:
       return true;
@@ -1715,6 +1718,9 @@ private:
     case DeclSpecContext::DSC_new:
       return ImplicitTypenameContext::Yes;
 
+#if ENABLE_BSC
+    case DeclSpecContext::DSC_BSC_scope_specifier:
+#endif
     case DeclSpecContext::DSC_normal:
     case DeclSpecContext::DSC_objc_method_result:
     case DeclSpecContext::DSC_condition:
@@ -2004,7 +2010,7 @@ private:
 #if ENABLE_BSC
   DeclGroupPtrTy ParseImplTraitDeclaration();
   void ParseTraitSpecifier(SourceLocation StartLoc, DeclSpec &DS,
-                           const ParsedTemplateInfo &TemplateInfo,
+                           ParsedTemplateInfo &TemplateInfo,
                            bool EnteringContext, DeclSpecContext DSC,
                            ParsedAttributes &Attributes);
   void ParseTraitBody(SourceLocation StartLoc, SourceLocation AttrFixitLoc,
@@ -3565,7 +3571,7 @@ private:
                                                  LateParsedAttrList &LateAttrs);
   DeclGroupPtrTy ParseBSCClassMemberDeclaration(
       AccessSpecifier AS, ParsedAttributes &Attr,
-      const ParsedTemplateInfo &TemplateInfo = ParsedTemplateInfo(),
+      ParsedTemplateInfo &TemplateInfo,
       ParsingDeclRAIIObject *DiagsFromTParams = nullptr);
   DeclGroupPtrTy
   ParseBSCClassMemberDeclarationWithPragmas(AccessSpecifier &AS,
@@ -4727,7 +4733,7 @@ private:
       CXXScopeSpec &SS, ParsedType ObjectType, bool ObjectHasErrors,
       bool EnteringContext, bool IsTemplated,
       bool *MayBePseudoDestructor = nullptr, bool IsTypename = false,
-      IdentifierInfo **LastII = nullptr, bool OnlyNamespace = false,
+      const IdentifierInfo **LastII = nullptr, bool OnlyNamespace = false,
       bool InUsingDeclaration = false);
 #endif
 
@@ -8192,19 +8198,16 @@ private:
 
 #if ENABLE_BSC
   // BSC style ParseTemplateDeclarationOrSpecialization
-  Decl *ParseBSCGenericDeclaration(DeclaratorContext Context,
+  DeclGroupPtrTy ParseBSCGenericDeclaration(DeclaratorContext Context,
                                    SourceLocation &DeclEnd,
                                    ParsedAttributes &AccessAttrs,
                                    AccessSpecifier AS);
-  Decl *ParseBSCDeclarationAfterTemplateAngles(
-      DeclaratorContext Context, const ParsedTemplateInfo &TemplateInfo,
+  DeclGroupPtrTy ParseBSCDeclarationAfterTemplateAngles(
+      DeclaratorContext Context, ParsedTemplateInfo &TemplateInfo,
       ParsingDeclRAIIObject &ParsingTemplateParams, SourceLocation &DeclEnd,
       ParsedAttributes &AccessAttrs, AccessSpecifier AS,
       const SmallVectorImpl<Token> &PrefixToks,
       const SmallVectorImpl<Token> &AngleToks, const Token &SuffixTok);
-  Decl *ParseTemplateDeclarationOrSpecializationBSCCompact(
-      DeclaratorContext Context, SourceLocation &DeclEnd,
-      ParsedAttributes &AccessAttrs, AccessSpecifier AS);
 #endif
 
   /// Parse a single declaration that declares a template,

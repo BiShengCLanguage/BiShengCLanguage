@@ -628,7 +628,7 @@ void DeclPrinter::VisitTypedefDecl(TypedefDecl *D) {
   }
 #if ENABLE_BSC
   if (Policy.RewriteBSC) {
-    prettyPrintAttributes(D, true);
+    prettyPrintAttributes(D, AttrPosAsWritten::Left);
   }
 #endif
   QualType Ty = D->getTypeSourceInfo()->getType();
@@ -664,7 +664,7 @@ void DeclPrinter::VisitTypeAliasDecl(TypeAliasDecl *D) {
 #if ENABLE_BSC
   if (Policy.RewriteBSC && Context.getLangOpts().BSC) {
     Out << "typedef ";
-    prettyPrintAttributes(D, true);
+    prettyPrintAttributes(D, AttrPosAsWritten::Left);
     QualType Ty = D->getTypeSourceInfo()->getType();
     Out << Ty.getAsString(Policy);
     Out << " " << *D;

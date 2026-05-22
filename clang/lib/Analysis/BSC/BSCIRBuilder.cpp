@@ -926,7 +926,7 @@ Operand BSCIRBuilder::VisitUnaryOperator(UnaryOperator *UO) {
     // type's actual width so downstream analyses see consistent bit-widths.
     QualType OpTy = UO->getSubExpr()->getType();
     unsigned BitWidth = OpTy->isPointerType()
-        ? Ctx.getTargetInfo().getPointerWidth(static_cast<unsigned>(LangAS::Default))
+        ? Ctx.getTargetInfo().getPointerWidth(LangAS::Default)
         : Ctx.getTypeSize(OpTy);
     bool IsUnsigned = OpTy->isUnsignedIntegerType() || OpTy->isPointerType();
     Operand One = Operand::createConstant(
@@ -1007,7 +1007,7 @@ Operand BSCIRBuilder::VisitCallExpr(CallExpr *CE) {
   }
 
   SmallVector<Operand, 4> Args;
-  SmallVector<llvm::Optional<Place>, 4> ArgPlaces;
+  SmallVector<std::optional<Place>, 4> ArgPlaces;
   for (unsigned I = 0; I < CE->getNumArgs(); ++I) {
     Operand Arg = lowerToOperand(CE->getArg(I));
     if (shouldMove(CE->getArg(I)) && Arg.K == Operand::Copy) {
@@ -1022,7 +1022,7 @@ Operand BSCIRBuilder::VisitCallExpr(CallExpr *CE) {
         continue;
       }
     }
-    ArgPlaces.push_back(llvm::None);
+    ArgPlaces.push_back(std::nullopt);
     Args.push_back(std::move(Arg));
   }
 
@@ -1175,7 +1175,7 @@ Operand BSCIRBuilder::VisitAtomicExpr(AtomicExpr *E) {
   static const char *AtomicOpNames[] = {
 #define BUILTIN(ID, TYPE, ATTRS)
 #define ATOMIC_BUILTIN(ID, TYPE, ATTRS) #ID,
-#include "clang/Basic/Builtins.def"
+#include "clang/Basic/Builtins.inc"
   };
   std::string CalleeName = AtomicOpNames[E->getOp()];
 

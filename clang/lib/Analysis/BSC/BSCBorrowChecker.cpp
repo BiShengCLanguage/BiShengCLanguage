@@ -1228,9 +1228,9 @@ void LoansInScope::SimulateBlock(LoansFact &fact, const CFGBlock *Block,
     if (S) {
       const auto &actions = rc.getActionMap().at(point);
       for (const std::unique_ptr<Action> &action : actions) {
-        llvm::Optional<const Path *> overwritten = action->OverWrites();
-        if (overwritten.hasValue()) {
-          const Path *overwrittenPath = overwritten.getValue();
+        std::optional<const Path *> overwritten = action->OverWrites();
+        if (overwritten.has_value()) {
+          const Path *overwrittenPath = overwritten.value();
           for (unsigned loanIndex : LoansKilledByWriteTo(overwrittenPath)) {
             Kill(fact, loanIndex);
           }

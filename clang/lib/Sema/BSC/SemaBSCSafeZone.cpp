@@ -166,7 +166,7 @@ bool Sema::IsSafeConstantValueConversion(QualType DestType, Expr *E) {
     if (CstInt) {
       llvm::APSInt Result = EVResult.Val.getInt();
       unsigned NumBits = IntSigned
-                             ? (Result.isNegative() ? Result.getMinSignedBits()
+                             ? (Result.isNegative() ? Result.getSignificantBits()
                                                     : Result.getActiveBits())
                              : Result.getActiveBits();
 
@@ -492,7 +492,7 @@ bool Sema::IsSafeFunctionPointerTypeCast(QualType DestType, Expr *SrcExpr) {
     return true;
   }
   // bsc desugar cast expression is a safe conversion.
-  if (SrcExpr->IsDesugaredCastExpr) {
+  if (SrcExpr->isDesugaredCastExpr()) {
     return true;
   }
   const FunctionProtoType *LHSFuncType = DestType->getAs<PointerType>()

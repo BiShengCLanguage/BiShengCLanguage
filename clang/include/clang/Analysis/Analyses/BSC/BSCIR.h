@@ -797,7 +797,7 @@ struct Terminator {
     BasicBlockId Successor;
     bool Diverges;
     const FunctionDecl *Decl;
-    SmallVector<llvm::Optional<Place>, 4> ArgPlaces;
+    SmallVector<std::optional<Place>, 4> ArgPlaces;
     const FunctionProtoType *CalleeProtoType = nullptr;
     std::string CalleeName; // For builtins without a FunctionDecl (e.g. AtomicExpr)
   };
@@ -846,7 +846,7 @@ struct Terminator {
                                 const Stmt *Orig = nullptr,
                                 SourceLocation Loc = SourceLocation(),
                                 bool Diverges = false,
-                                SmallVector<llvm::Optional<Place>, 4> ArgPlaces = {},
+                                SmallVector<std::optional<Place>, 4> ArgPlaces = {},
                                 const FunctionProtoType *ProtoType = nullptr) {
     Terminator T(Call);
     T.Data.call.Callee = std::move(Callee);

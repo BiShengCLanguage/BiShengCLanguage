@@ -962,8 +962,7 @@ void ASTDeclReader::VisitRecordDecl(RecordDecl *RD) {
 }
 
 #if ENABLE_BSC
-ASTDeclReader::RedeclarableResult
-ASTDeclReader::VisitTraitDeclImpl(TraitDecl *TD) {
+RedeclarableResult ASTDeclReader::VisitTraitDeclImpl(TraitDecl *TD) {
   RedeclarableResult Redecl = VisitTagDecl(TD);
   TD->setTrait(readDeclAs<RecordDecl>());
   TD->setOwnedTrait(readDeclAs<RecordDecl>());
@@ -2381,12 +2380,19 @@ RedeclarableResult ASTDeclReader::VisitCXXRecordDeclImpl(CXXRecordDecl *D) {
     break;
   }
   }
-  #endif
+#endif
 
   bool WasDefinition = Record.readInt();
+#if ENABLE_BSC
+  // In the BSC path, LambdaContext/IndexInLambdaContext are handled
+  // within VisitRecordDeclImpl's CXXRecKind switch, so we use defaults.
+  if (WasDefinition)
+    ReadCXXRecordDefinition(D, /*Update=*/false);
+#else
   if (WasDefinition)
     ReadCXXRecordDefinition(D, /*Update=*/false, LambdaContext,
                             IndexInLambdaContext);
+#endif
   else
     // Propagate DefinitionData pointer from the canonical declaration.
     D->DefinitionData = D->getCanonicalDecl()->DefinitionData;
@@ -2614,9 +2620,8 @@ void ASTDeclReader::VisitTraitTemplateDecl(TraitTemplateDecl *D) {
   if (ThisDeclID == Redecl.getFirstID()) {
     // This TraitTemplateDecl owns a CommonPtr; read it to keep track of all of
     // the specializations.
-    SmallVector<serialization::DeclID, 32> SpecIDs;
-    readDeclIDList(SpecIDs);
-    ASTDeclReader::AddLazySpecializations(D, SpecIDs);
+    ReadSpecializations(*Loc.F, D, Loc.F->DeclsCursor, /*IsPartial=*/false);
+    ReadSpecializations(*Loc.F, D, Loc.F->DeclsCursor, /*IsPartial=*/true);
   }
 
   if (D->getTemplatedDecl()->TemplateOrInstantiation) {
@@ -2746,7 +2751,7 @@ void ASTDeclReader::VisitFunctionTemplateDecl(FunctionTemplateDecl *D) {
 }
 
 #if ENABLE_BSC
-ASTDeclReader::RedeclarableResult
+RedeclarableResult
 ASTDeclReader::VisitTraitTemplateSpecializationDeclImpl(
     TraitTemplateSpecializationDecl *D) {
   RedeclarableResult Redecl = VisitTraitDeclImpl(D);
@@ -2771,19 +2776,20 @@ ASTDeclReader::VisitTraitTemplateSpecializationDeclImpl(
       TraitTemplateSpecializationDecl *CanonSpec =
           CanonPattern->getCommonPtr()->Specializations.GetOrInsertNode(D);
       if (CanonSpec != D) {
-        mergeRedeclarable<TagDecl>(D, CanonSpec, Redecl);
+        MergeImpl.mergeRedeclarable<TagDecl>(D, CanonSpec, Redecl);
       }
     }
   }
 
-  // Explicit info.
-  if (TypeSourceInfo *TyInfo = readTypeSourceInfo()) {
-    auto *ExplicitInfo =
-        new (C) TraitTemplateSpecializationDecl::ExplicitSpecializationInfo;
-    ExplicitInfo->TypeAsWritten = TyInfo;
-    ExplicitInfo->ExternLoc = readSourceLocation();
+  // Explicit info — matches LLVM 21 ExplicitInstantiationInfo pattern.
+  if (Record.readBool()) {
+    auto *ExplicitInfo = new (C) ExplicitInstantiationInfo;
+    ExplicitInfo->ExternKeywordLoc = readSourceLocation();
     ExplicitInfo->TemplateKeywordLoc = readSourceLocation();
     D->ExplicitInfo = ExplicitInfo;
+  }
+  if (Record.readBool()) {
+    D->setTemplateArgsAsWritten(Record.readASTTemplateArgumentListInfo());
   }
 
   return Redecl;

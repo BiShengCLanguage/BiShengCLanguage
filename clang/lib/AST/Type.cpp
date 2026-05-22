@@ -2491,7 +2491,11 @@ bool Type::isIncompleteType(NamedDecl **Def) const {
     return !Rec->isCompleteDefinition();
   }
   case InjectedClassName: {
+#if ENABLE_BSC
+    RecordDecl *Rec = cast<InjectedClassNameType>(CanonicalType)->getDecl();
+#else
     CXXRecordDecl *Rec = cast<InjectedClassNameType>(CanonicalType)->getDecl();
+#endif
     if (!Rec->isBeingDefined())
       return false;
     if (Def)

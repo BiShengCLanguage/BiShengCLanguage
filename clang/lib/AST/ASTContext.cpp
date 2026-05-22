@@ -6593,7 +6593,7 @@ QualType ASTContext::getTypeOfType(QualType tofType, TypeOfKind Kind) const {
 }
 
 #if ENABLE_BSC
-QualType ASTContext::getConditionalType(llvm::Optional<bool> CondResult, Expr *CondExpr, 
+QualType ASTContext::getConditionalType(std::optional<bool> CondResult, Expr *CondExpr, 
                                         QualType CondType1, QualType CondType2) const {
   QualType Canonical;
   if (CondResult)

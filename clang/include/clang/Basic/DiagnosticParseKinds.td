@@ -1834,6 +1834,11 @@ def err_placeholder_expected_auto_or_decltype_auto : Error<
   "expected 'auto' or 'decltype(auto)' after concept name">;
 }
 
+// BSC Parser Diagnostics
+#ifdef BSC
+include "clang/Basic/BSC/DiagnosticBSCParseKinds.td"
+#endif
+
 def warn_max_tokens : Warning<
   "the number of preprocessor source tokens (%0) exceeds this token limit (%1)">,
   InGroup<MaxTokens>, DefaultIgnore;
@@ -1872,10 +1877,5 @@ def err_hlsl_number_literal_overflow : Error<
 def err_hlsl_number_literal_underflow : Error<
   "float literal has a magnitude that is too small to be represented as a float type">;
 def err_hlsl_rootsig_non_zero_flag : Error<"flag value is neither a literal 0 nor a named value">;
-
-// BSC Parser Diagnostics
-#ifdef BSC
-include "clang/Basic/BSC/DiagnosticBSCParseKinds.td"
-#endif
 
 } // end of Parser diagnostics

@@ -764,7 +764,11 @@ void ASTDeclWriter::VisitImplTraitDecl(ImplTraitDecl *D) {
 #endif
 
 void ASTDeclWriter::VisitRecordDecl(RecordDecl *D) {
+#if ENABLE_BSC
+  static_assert(DeclContext::NumRecordDeclBits == 65,
+#else
   static_assert(DeclContext::NumRecordDeclBits == 64,
+#endif
                 "You need to update the serializer after you change the "
                 "RecordDeclBits");
 
@@ -854,7 +858,11 @@ void ASTDeclWriter::VisitDeclaratorDecl(DeclaratorDecl *D) {
 }
 
 void ASTDeclWriter::VisitFunctionDecl(FunctionDecl *D) {
+#if ENABLE_BSC
+  static_assert(DeclContext::NumFunctionDeclBits == 48,
+#else
   static_assert(DeclContext::NumFunctionDeclBits == 45,
+#endif
                 "You need to update the serializer after you change the "
                 "FunctionDeclBits");
 
@@ -1869,7 +1877,11 @@ void ASTDeclWriter::VisitCXXMethodDecl(CXXMethodDecl *D) {
 }
 
 void ASTDeclWriter::VisitCXXConstructorDecl(CXXConstructorDecl *D) {
+#if ENABLE_BSC
+  static_assert(DeclContext::NumCXXConstructorDeclBits == 67,
+#else
   static_assert(DeclContext::NumCXXConstructorDeclBits == 64,
+#endif
                 "You need to update the serializer after you change the "
                 "CXXConstructorDeclBits");
 
@@ -2120,12 +2132,22 @@ void ASTDeclWriter::VisitTraitTemplateSpecializationDecl(
     Record.AddDeclRef(D->getSpecializedTemplate()->getCanonicalDecl());
   }
 
-  // Explicit info.
-  Record.AddTypeSourceInfo(D->getTypeAsWritten());
-  if (D->getTypeAsWritten()) {
-    Record.AddSourceLocation(D->getExternLoc());
+  // Explicit info — matches LLVM 21 ExplicitInstantiationInfo pattern.
+  bool ExplicitInstantiation =
+      D->getTemplateSpecializationKind() ==
+          TSK_ExplicitInstantiationDeclaration ||
+      D->getTemplateSpecializationKind() == TSK_ExplicitInstantiationDefinition;
+  Record.push_back(ExplicitInstantiation);
+  if (ExplicitInstantiation) {
+    Record.AddSourceLocation(D->getExternKeywordLoc());
     Record.AddSourceLocation(D->getTemplateKeywordLoc());
   }
+
+  const ASTTemplateArgumentListInfo *ArgsWritten =
+      D->getTemplateArgsAsWritten();
+  Record.push_back(!!ArgsWritten);
+  if (ArgsWritten)
+    Record.AddASTTemplateArgumentListInfo(ArgsWritten);
 
   Code = serialization::DECL_TRAIT_TEMPLATE_SPECIALIZATION;
 }

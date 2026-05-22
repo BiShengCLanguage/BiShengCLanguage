@@ -4858,6 +4858,9 @@ static bool isCodeGenAction(frontend::ActionKind Action) {
   case frontend::PluginAction:
   case frontend::RewriteObjC:
   case frontend::RewriteTest:
+#if ENABLE_BSC
+  case frontend::RewriteBSC:
+#endif
   case frontend::RunAnalysis:
   case frontend::TemplightDump:
   case frontend::DumpCompilerOptions:

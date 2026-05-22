@@ -460,9 +460,9 @@ bool Parser::ParseOptionalCXXScopeSpecifier(
       // lookup if identifier is a name of a function
       IdentifierInfo *CurName = Tok.getIdentifierInfo();
       SourceLocation CurNameLoc = Tok.getLocation();
-      LookupResult LookupPreviousFunction(Actions, CurName, CurNameLoc,
-                                          Sema::LookupOrdinaryName,
-                                          Sema::NotForRedeclaration);
+      LookupResult LookupPreviousFunction(
+          Actions, CurName, CurNameLoc, Sema::LookupOrdinaryName,
+          RedeclarationKind::NotForRedeclaration);
       Actions.LookupName(LookupPreviousFunction, getCurScope());
 
       if (getCurScope()->getDepth() <= 1 && (LookupPreviousFunction.empty() || InUsingDeclaration)) {
@@ -672,9 +672,9 @@ bool Parser::ParseOptionalCXXScopeSpecifier(
 // the original logic of C++.
 bool Parser::ParseOptionalBSCGenericSpecifier(
     CXXScopeSpec &SS, ParsedType ObjectType, bool ObjectHadErrors,
-    bool EnteringContext, bool IsTemplated,
-    bool *MayBePseudoDestructor, bool IsTypename, IdentifierInfo **LastII,
-    bool OnlyNamespace, bool InUsingDeclaration) {
+    bool EnteringContext, bool IsTemplated, bool *MayBePseudoDestructor,
+    bool IsTypename, const IdentifierInfo **LastII, bool OnlyNamespace,
+    bool InUsingDeclaration) {
   assert(getLangOpts().BSC &&
          "Call sites of this function should be guarded by checking for BSC");
 
@@ -727,9 +727,9 @@ bool Parser::ParseOptionalBSCGenericSpecifier(
       if (Tok.is(tok::code_completion)) {
         // Code completion for a nested-name-specifier, where the code
         // completion token follows the '::'.
-        Actions.CodeCompleteQualifiedId(getCurScope(), SS, EnteringContext,
-                                        InUsingDeclaration, ObjectType.get(),
-                                        SavedType.get(SS.getBeginLoc()));
+        Actions.CodeCompletion().CodeCompleteQualifiedId(
+            getCurScope(), SS, EnteringContext, InUsingDeclaration,
+            ObjectType.get(), SavedType.get(SS.getBeginLoc()));
         // Include code completion token into the range of the scope otherwise
         // when we try to annotate the scope tokens the dangling code completion
         // token will cause assertion in

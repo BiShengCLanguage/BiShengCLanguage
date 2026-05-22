@@ -44,7 +44,7 @@ Parser::ParseDeclarationStartingWithTemplate(DeclaratorContext Context,
   // Parse BSC template declaration
   // TODO: change if statement entrance condition, abandon isBSCTemplateDecl()
   if (isBSCTemplateDecl()) {
-    return ParseBSCGenericDeclaration(Context, DeclEnd, AccessAttrs, AS);
+    return ParseBSCGenericDeclaration(Context, DeclEnd, AccessAttrs, AccessSpecifier::AS_none);
   }
 #endif
   return ParseTemplateDeclarationOrSpecialization(Context, DeclEnd, AccessAttrs,

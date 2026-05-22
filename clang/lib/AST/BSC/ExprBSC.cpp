@@ -47,7 +47,7 @@ bool Expr::isNullExpr(ASTContext &Ctx) const {
         }
       }
     }
-  } else if (Optional<llvm::APSInt> I = this->getIntegerConstantExpr(Ctx)) {
+  } else if (std::optional<llvm::APSInt> I = this->getIntegerConstantExpr(Ctx)) {
     if (*I == 0)
       return true;
   }

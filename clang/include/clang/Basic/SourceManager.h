@@ -1538,7 +1538,7 @@ public:
     if (Presumed.isInvalid())
       return false;
     StringRef Filename(Presumed.getFilename());
-    return Filename.endswith(".hbs");
+    return Filename.ends_with(".hbs");
   }
 #endif
 

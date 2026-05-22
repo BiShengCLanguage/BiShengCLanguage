@@ -16863,7 +16863,7 @@ ExprResult Sema::BuildOverloadedArrowExpr(Scope *S, Expr *Base,
     UnresolvedSet<16> Functions;
     LookupOverloadedOperatorName(OO_Arrow, S, Functions);
     AddNonMemberOperatorCandidates(Functions, Base, CandidateSet);
-  } else {
+  }
 #endif
 
   LookupResult R(*this, OpName, OpLoc, LookupOrdinaryName);
@@ -16877,9 +16877,6 @@ ExprResult Sema::BuildOverloadedArrowExpr(Scope *S, Expr *Base,
                        /*SuppressUserConversion=*/false);
   }
 
-#if ENABLE_BSC
-  }
-#endif
 
   bool HadMultipleCandidates = (CandidateSet.size() > 1);
 

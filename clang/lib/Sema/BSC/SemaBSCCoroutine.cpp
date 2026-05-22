@@ -514,7 +514,7 @@ static QualType lookupGenericType(Sema &S, SourceLocation SLoc, QualType T,
                                   std::string GenericDeclName) {
   LookupResult Previous(S, &S.Context.Idents.get(GenericDeclName),
                         SourceLocation(), S.LookupTagName,
-                        S.NotForRedeclaration);
+                        RedeclarationKind::NotForRedeclaration);
   S.LookupName(Previous, S.TUScope);
   ClassTemplateDecl *CTD = nullptr;
   for (LookupResult::iterator I = Previous.begin(), E = Previous.end(); I != E;
@@ -552,7 +552,7 @@ static RecordDecl *buildOpaqueFutureRecordDecl(Sema &S, FunctionDecl *FD) {
 
   const std::string Recordname = "_Future" + funcName.getAsString();
   RecordDecl *RD = buildAsyncDataRecord(S.Context, Recordname, SLoc, ELoc,
-                                        clang::TagDecl::TagKind::TTK_Struct);
+                                        TagTypeKind::Struct);
   S.PushOnScopeChains(RD, S.getCurScope(), true);
   return RD;
 }
@@ -568,7 +568,7 @@ static RecordDecl *buildFutureRecordDecl(
   // Create Record declaration
   const std::string Recordname = "_Future" + funcName.getAsString();
   RecordDecl *RD = buildAsyncDataRecord(S.Context, Recordname, SLoc, ELoc,
-                                        clang::TagDecl::TagKind::TTK_Struct);
+                                        TagTypeKind::Struct);
   RD->startDefinition();
 
   // Gather Function parameters
@@ -642,7 +642,8 @@ generateVoidStruct(Sema &S, SourceLocation BLoc, SourceLocation ELoc) {
   RecordDecl *VoidRD = nullptr;
   bool IsExisted = false;
   LookupResult Previous(S, &S.Context.Idents.get(Recordname), SourceLocation(),
-                        S.LookupTagName, S.NotForRedeclaration);
+                        S.LookupTagName,
+                        RedeclarationKind::NotForRedeclaration);
   S.LookupName(Previous, S.TUScope);
   for (LookupResult::iterator I = Previous.begin(), E = Previous.end(); I != E;
        ++I) {
@@ -653,7 +654,7 @@ generateVoidStruct(Sema &S, SourceLocation BLoc, SourceLocation ELoc) {
   }
   if (!IsExisted) {
     VoidRD = buildAsyncDataRecord(S.Context, Recordname, BLoc, ELoc,
-                                  clang::TagDecl::TagKind::TTK_Struct);
+                                  TagTypeKind::Struct);
     VoidRD->startDefinition();
     VoidRD->completeDefinition();
     S.PushOnScopeChains(VoidRD, S.getCurScope(), true);
@@ -670,7 +671,8 @@ static VarDecl *buildVtableInitDecl(Sema &S, FunctionDecl *FD,
   auto ELoc = FD->getEndLoc();
 
   LookupResult Previous(S, &S.Context.Idents.get("Future"), SourceLocation(),
-                        S.LookupTagName, S.NotForRedeclaration);
+                        S.LookupTagName,
+                        RedeclarationKind::NotForRedeclaration);
   S.LookupName(Previous, S.TUScope);
 
   TraitTemplateDecl *TTD = nullptr;
@@ -698,8 +700,9 @@ static VarDecl *buildVtableInitDecl(Sema &S, FunctionDecl *FD,
   auto x = S.DesugarImplTrait(
       TTD->getTemplatedDecl(), SLoc, SLoc, ELoc, SourceRange(SLoc, ELoc),
       RecordType,
-      S.Context.getElaboratedType(ETK_Trait, nullptr, InstantiatedTrait), SLoc,
-      Initialize);
+      S.Context.getElaboratedType(ElaboratedTypeKeyword::Trait, nullptr,
+                                  InstantiatedTrait),
+      SLoc, Initialize);
 
   return x;
 }
@@ -758,7 +761,8 @@ static FunctionDecl *buildFutureInitFunctionDefinition(Sema &S, RecordDecl *RD,
 
   std::string CallocName = "calloc";
   LookupResult Previous(S, &S.Context.Idents.get(CallocName), SourceLocation(),
-                        S.LookupOrdinaryName, S.NotForRedeclaration);
+                        S.LookupOrdinaryName,
+                        RedeclarationKind::NotForRedeclaration);
   S.LookupName(Previous, S.TUScope);
   FunctionDecl *CallocFunc = nullptr;
   for (LookupResult::iterator I = Previous.begin(), E = Previous.end(); I != E;
@@ -819,7 +823,7 @@ static FunctionDecl *buildFutureInitFunctionDefinition(Sema &S, RecordDecl *RD,
   std::string ExitName = "exit";
   LookupResult ExitPrevious(S, &S.Context.Idents.get(ExitName),
                             SourceLocation(), S.LookupOrdinaryName,
-                            S.NotForRedeclaration);
+                            RedeclarationKind::NotForRedeclaration);
   S.LookupName(ExitPrevious, S.TUScope);
   FunctionDecl *ExitFunc = nullptr;
   for (LookupResult::iterator I = ExitPrevious.begin(), E = ExitPrevious.end();
@@ -1139,7 +1143,7 @@ static IfStmt *processAwaitExprStatus(Sema &S, int AwaitCount, RecordDecl *RD,
   if (IsCompletedFD) {
     Expr *IsCompletedFDRef = S.BuildDeclRefExpr(
         IsCompletedFD, IsCompletedFD->getType(), VK_LValue, BLoc);
-    IsCompletedFDRef->HasBSCScopeSpec = true;
+    IsCompletedFDRef->setHasBSCScopeSpec(true);
     IsCompletedFDRef = S.ImpCastExprToType(IsCompletedFDRef,
                                            S.Context.getPointerType(
                                                IsCompletedFDRef->getType()),
@@ -1172,7 +1176,7 @@ static IfStmt *processAwaitExprStatus(Sema &S, int AwaitCount, RecordDecl *RD,
   if (PendingFD) {
     Expr *PendingFDRef =
         S.BuildDeclRefExpr(PendingFD, PendingFD->getType(), VK_LValue, BLoc);
-    PendingFDRef->HasBSCScopeSpec = true;
+    PendingFDRef->setHasBSCScopeSpec(true);
     PendingFDRef =
         S.ImpCastExprToType(PendingFDRef,
                             S.Context.getPointerType(PendingFDRef->getType()),
@@ -1243,7 +1247,7 @@ public:
     if (D->getReturnType()->isVoidType()) {
       LookupResult ExitPrevious(SemaRef, &SemaRef.Context.Idents.get("Void"),
                                 SourceLocation(), SemaRef.LookupTagName,
-                                SemaRef.NotForRedeclaration);
+                                RedeclarationKind::NotForRedeclaration);
       SemaRef.LookupName(ExitPrevious, SemaRef.TUScope);
       RecordDecl *ReturnDecl = nullptr;
       for (LookupResult::iterator I = ExitPrevious.begin(),
@@ -1322,8 +1326,8 @@ public:
     assert(!S->getRetValue() && "void function should not return a value");
     InitListExpr *ILE = new (SemaRef.Context)
         InitListExpr(SemaRef.Context, SourceLocation(), {}, SourceLocation());
-    QualType Ty = SemaRef.Context.getElaboratedType(ETK_Struct, nullptr,
-                                                    ReturnTy, nullptr);
+    QualType Ty = SemaRef.Context.getElaboratedType(
+        ElaboratedTypeKeyword::Struct, nullptr, ReturnTy, nullptr);
     ILE->setType(Ty);
     TypeSourceInfo *superTInfo = SemaRef.Context.getTrivialTypeSourceInfo(Ty);
     CompoundLiteralExpr *CLE = new (SemaRef.Context) CompoundLiteralExpr(
@@ -1984,7 +1988,7 @@ public:
 
     Expr *CompletedRef = SemaRef.BuildDeclRefExpr(
         CompletedFD, CompletedFD->getType(), VK_LValue, BLoc);
-    CompletedRef->HasBSCScopeSpec = true;
+    CompletedRef->setHasBSCScopeSpec(true);
     CompletedRef =
         SemaRef
             .ImpCastExprToType(
@@ -2136,14 +2140,14 @@ public:
       PollFuncExpr = SemaRef.BuildDeclRefExpr(
           PollFD, PollFD->getType().getNonReferenceType(), VK_LValue,
           PollFD->getLocation());
-      PollFuncExpr->HasBSCScopeSpec = true;
+      PollFuncExpr->setHasBSCScopeSpec(true);
       PollFuncExpr = SemaRef
                          .ImpCastExprToType(
                              PollFuncExpr,
                              SemaRef.Context.getPointerType(PollFD->getType()),
                              CK_FunctionToPointerDecay)
                          .get();
-      PollFuncExpr->HasBSCScopeSpec = true;
+      PollFuncExpr->setHasBSCScopeSpec(true);
 
       BSCMethodDecl *FreeFD =
           lookupBSCMethodInRecord(SemaRef, "free", FutureStructRD);
@@ -2152,7 +2156,7 @@ public:
       Expr *FreeFuncExpr = SemaRef.BuildDeclRefExpr(
           FreeFD, FreeFD->getType().getNonReferenceType(), VK_LValue,
           E->getBeginLoc());
-      FreeFuncExpr->HasBSCScopeSpec = true;
+      FreeFuncExpr->setHasBSCScopeSpec(true);
       std::vector<Expr *> FreeArgs{FtExpr};
       Expr *FreeFuncCall =
           SemaRef
@@ -2587,7 +2591,7 @@ static BSCMethodDecl *buildFreeFunctionDefinition(Sema &S, RecordDecl *RD,
       FreeFuncExpr = S.BuildDeclRefExpr(
           FreeFD, FreeFD->getType().getNonReferenceType(), VK_LValue, SLoc);
 
-      FreeFuncExpr->HasBSCScopeSpec = true;
+      FreeFuncExpr->setHasBSCScopeSpec(true);
 
       Expr *DRE =
           S.BuildDeclRefExpr(PVD, ParamType, VK_LValue, SourceLocation());
@@ -2612,7 +2616,7 @@ static BSCMethodDecl *buildFreeFunctionDefinition(Sema &S, RecordDecl *RD,
     std::string FreeName = "free";
     LookupResult ExitPrevious(S, &S.Context.Idents.get(FreeName),
                               SourceLocation(), S.LookupOrdinaryName,
-                              S.NotForRedeclaration);
+                              RedeclarationKind::NotForRedeclaration);
     S.LookupName(ExitPrevious, S.TUScope);
     FunctionDecl *FreeFunc = nullptr;
     for (LookupResult::iterator I = ExitPrevious.begin(),
@@ -2969,13 +2973,6 @@ ExprResult Sema::ActOnAwaitExpr(SourceLocation AwaitLoc, Expr *E) {
     Diag(AwaitLoc, diag::err_await_invalid_scope) << "this scope";
     return ExprError();
   }
-
-  // Correct typos for await expr.
-  ExprResult CorrectVal =
-      CorrectDelayedTyposInExpr(E, nullptr, /*RecoverUncorrectedTypos=*/true);
-  if (CorrectVal.isInvalid())
-    return ExprError();
-  E = CorrectVal.get();
   return BuildAwaitExpr(AwaitLoc, E);
 }
 

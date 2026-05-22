@@ -117,6 +117,19 @@ public:
   Expr &operator=(const Expr&) = delete;
   Expr &operator=(Expr&&) = delete;
 
+#if ENABLE_BSC
+  // BSC bitfields are stored in ExprBitfields (Stmt.h) via the union.
+  // Accessors defined in public section below.
+  bool hasBSCScopeSpec() const { return ExprBits.HasBSCScopeSpec; }
+  void setHasBSCScopeSpec(bool V) { ExprBits.HasBSCScopeSpec = V; }
+  bool isDesugaredCastExpr() const { return ExprBits.IsDesugaredCastExpr; }
+  void setIsDesugaredCastExpr(bool V) { ExprBits.IsDesugaredCastExpr = V; }
+  bool isDesugaredBSCMethodCall() const { return ExprBits.IsDesugaredBSCMethodCall; }
+  void setIsDesugaredBSCMethodCall(bool V) { ExprBits.IsDesugaredBSCMethodCall = V; }
+  SourceLocation getExtendedTypeBeginLoc() { return SourceLocation(); }
+  void setExtendedTypeBeginLoc(SourceLocation L) { /* no-op */ }
+#endif
+
 protected:
   Expr(StmtClass SC, QualType T, ExprValueKind VK, ExprObjectKind OK)
       : ValueStmt(SC) {
@@ -138,21 +151,7 @@ protected:
   friend class ASTImporter;   // Sets dependence directly.
   friend class ASTStmtReader; // Sets dependence directly.
 
-#if ENABLE_BSC
-  SourceLocation EBLoc;
-#endif
-
 public:
-#if ENABLE_BSC
-  bool HasBSCScopeSpec = false;
-  // Safety cast expression flag.
-  bool IsDesugaredCastExpr = false;
-  // Add BSC Member func desugar flag.
-  bool IsDesugaredBSCMethodCall = false;
-
-  SourceLocation getExtendedTypeBeginLoc() { return EBLoc; }
-  void setExtendedTypeBeginLoc(SourceLocation L) { EBLoc = L; }
-#endif
   QualType getType() const { return TR; }
   void setType(QualType t) {
     // In C++, the type of an expression is always adjusted so that it

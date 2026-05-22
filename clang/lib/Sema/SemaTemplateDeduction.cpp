@@ -712,14 +712,6 @@ static bool IsPossiblyOpaquelyQualifiedTypeInternal(const Type *T) {
   assert(T->isCanonicalUnqualified());
 
   switch (T->getTypeClass()) {
-#if ENABLE_BSC
-  case Type::Conditional:
-    if (!OnlyDeduced)
-      MarkUsedTemplateParameters(Ctx,
-                                 cast<ConditionalType>(T)->getUnderlyingType(),
-                                 OnlyDeduced, Depth, Used);
-    break;
-#endif
   case Type::TypeOfExpr:
   case Type::TypeOf:
   case Type::DependentName:
@@ -6935,11 +6927,11 @@ MarkUsedTemplateParameters(ASTContext &Ctx, QualType T,
     break;
   }
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Type::InjectedTraitName:
     T = cast<InjectedTraitNameType>(T)->getInjectedSpecializationType();
     break;
-  #endif
+#endif
 
   case Type::Complex:
     if (!OnlyDeduced)
@@ -6986,6 +6978,15 @@ MarkUsedTemplateParameters(ASTContext &Ctx, QualType T,
       MarkUsedTemplateParameters(Ctx, Arg, OnlyDeduced, Depth, Used);
     break;
   }
+
+#if ENABLE_BSC
+  case Type::Conditional:
+    if (!OnlyDeduced)
+      MarkUsedTemplateParameters(Ctx,
+                                 cast<ConditionalType>(T)->getUnderlyingType(),
+                                 OnlyDeduced, Depth, Used);
+    break;
+#endif
 
   case Type::TypeOf:
     if (!OnlyDeduced)

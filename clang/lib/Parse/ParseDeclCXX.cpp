@@ -729,7 +729,7 @@ Parser::DeclGroupPtrTy Parser::ParseUsingDeclaration(
   
   // BSC generic typealias can not be declared within a function.
 #if ENABLE_BSC
-  if (getLangOpts().BSC && TemplateInfo.Kind == ParsedTemplateInfo::Template &&
+  if (getLangOpts().BSC && TemplateInfo.Kind == ParsedTemplateKind::Template &&
       Context == DeclaratorContext::Block) {
     Diag(UsingLoc, diag::err_generic_typealias_not_within_function);
     SkipUntil(tok::semi);
@@ -1992,7 +1992,7 @@ void Parser::ParseClassSpecifier(tok::TokenKind TagTokKind,
 #if ENABLE_BSC
     /* Distinguish `struct S;` with `impl trait T for struct S;` */
     if (Tok.is(tok::semi) && DS.getImplTrait()) {
-      TUK = Sema::TUK_Reference;
+      TUK = TagUseKind::Reference;
     }
 #endif
     if (Tok.isNot(tok::semi)) {
@@ -2311,7 +2311,7 @@ void Parser::ParseClassSpecifier(tok::TokenKind TagTokKind,
     }
   }
 #if ENABLE_BSC
-  if (getLangOpts().BSC && TUK == Sema::TUK_Declaration &&
+  if (getLangOpts().BSC && TUK == TagUseKind::Declaration &&
       TagType == DeclSpec::TST_struct && TagOrTempResult.get()) {
     Decl *D = TagOrTempResult.get();
     if (isa<RecordDecl>(D) && (DS.getTypeQualifiers() & DeclSpec::TQ_owned)) {
@@ -2320,7 +2320,7 @@ void Parser::ParseClassSpecifier(tok::TokenKind TagTokKind,
     }
   }
   if (getLangOpts().BSC &&
-      (TUK == Sema::TUK_Declaration || TUK == Sema::TUK_Definition) &&
+      (TUK == TagUseKind::Declaration || TUK == TagUseKind::Definition) &&
       TagType == DeclSpec::TST_struct && TagOrTempResult.get()) {
     Decl *D = TagOrTempResult.get();
     if (RecordDecl *RD = dyn_cast<RecordDecl>(D)) {
@@ -2344,8 +2344,8 @@ void Parser::ParseClassSpecifier(tok::TokenKind TagTokKind,
       }
     }
   }
-  if (getLangOpts().BSC && TUK != Sema::TUK_Definition &&
-      TUK != Sema::TUK_Declaration && TagType == DeclSpec::TST_struct &&
+  if (getLangOpts().BSC && TUK != TagUseKind::Definition &&
+      TUK != TagUseKind::Declaration && TagType == DeclSpec::TST_struct &&
       TagOrTempResult.get()) {
     Decl *D = TagOrTempResult.get();
     if (RecordDecl *RD = dyn_cast<RecordDecl>(D))

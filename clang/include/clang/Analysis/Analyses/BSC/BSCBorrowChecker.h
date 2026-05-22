@@ -253,7 +253,7 @@ struct Action {
 
   ActionKind getKind() const { return Kind; }
 
-  virtual llvm::Optional<const Path *> OverWrites() const { return llvm::None; }
+  virtual std::optional<const Path *> OverWrites() const { return std::nullopt; }
 
   virtual std::string print() const = 0;
 
@@ -291,8 +291,8 @@ struct ActionInit : public Action {
 
   ~ActionInit() override = default;
 
-  virtual llvm::Optional<const Path *> OverWrites() const override {
-    return llvm::Optional<const Path *>(Dest.get());
+  virtual std::optional<const Path *> OverWrites() const override {
+    return std::optional<const Path *>(Dest.get());
   }
 
   std::string print() const override {
@@ -330,8 +330,8 @@ struct ActionBorrow : public Action {
 
   ~ActionBorrow() override = default;
 
-  virtual llvm::Optional<const Path *> OverWrites() const override {
-    return llvm::Optional<const Path *>(Dest.get());
+  virtual std::optional<const Path *> OverWrites() const override {
+    return std::optional<const Path *>(Dest.get());
   }
 
   std::string print() const override {
@@ -372,8 +372,8 @@ struct ActionAssign : public Action {
 
   ~ActionAssign() override = default;
 
-  virtual llvm::Optional<const Path *> OverWrites() const override {
-    return llvm::Optional<const Path *>(Dest.get());
+  virtual std::optional<const Path *> OverWrites() const override {
+    return std::optional<const Path *>(Dest.get());
   }
 
   std::string print() const override {
