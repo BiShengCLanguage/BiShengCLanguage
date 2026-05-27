@@ -1,0 +1,21 @@
+
+// RUN: %clang %s -o %test.output
+// RUN: %test.output
+
+_Owned struct A {  
+_Public:
+ _Owned struct B{
+  _Public:
+  ~B(B this){
+  }
+  int foo(B *this){return 1;}
+ } xx;
+   ~A(A this){
+   }
+};
+
+int main(void) {
+    A a= {};
+    int x= a.xx.foo();
+    return x-1;
+}

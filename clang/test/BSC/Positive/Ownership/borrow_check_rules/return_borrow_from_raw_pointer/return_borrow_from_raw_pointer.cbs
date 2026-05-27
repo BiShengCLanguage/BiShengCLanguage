@@ -1,0 +1,144 @@
+// RUN: %clang %s -o %test.output
+// RUN: %test.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// expected-no-diagnostics
+
+struct P {
+  int *b;
+};
+
+struct Q {
+  struct P g;
+};
+
+int *_Borrow test1(struct P *_Borrow p) {
+  return &_Mut *p->b;
+}
+
+int *_Borrow test2(struct P *p, int *_Borrow p1) {
+  return &_Mut *p->b;
+}
+
+int *_Borrow test3(struct P p, int *_Borrow p1) {
+  return &_Mut *p.b;
+}
+
+int *_Borrow test4(struct Q *_Borrow q) {
+  return &_Mut *q->g.b;
+}
+
+int *_Borrow test5(struct Q *q, int *_Borrow p) {
+  return &_Mut *q->g.b;
+}
+
+int *_Borrow test6(struct Q q, int *_Borrow p) {
+  return &_Mut *q.g.b;
+}
+
+int *_Borrow test7(int *_Borrow p) {
+  struct Q q;
+  int *_Borrow r = &_Mut *q.g.b;
+  return r;
+}
+
+int *_Borrow test8(int *_Borrow p) {
+  struct Q q;
+  struct Q *q1 = &q;
+  int *_Borrow r = &_Mut *q1->g.b;
+  return r;
+}
+
+int *_Borrow test10(struct P *_Borrow p, int index) {
+  return &_Mut p->b[index];
+}
+
+int *_Borrow test11(struct P *p, int index, int *_Borrow p1) {
+  return &_Mut p->b[index];
+}
+
+// int *_Borrow test12(struct P p, int index, int *_Borrow p1) {
+//   return &_Mut p.b[index];
+// }
+
+int *_Borrow test13(struct Q *_Borrow q, int index) {
+  return &_Mut q->g.b[index];
+}
+
+int *_Borrow test14(struct Q *q, int index, int *_Borrow p) {
+  return &_Mut q->g.b[index];
+}
+
+// int *_Borrow test15(struct Q q, int index, int *_Borrow p) {
+//   return &_Mut q.g.b[index];
+// }
+
+struct M {
+  int *_Owned a;
+};
+
+struct N {
+  struct M *m;
+};
+
+int *_Borrow test16(struct N n, int *_Borrow p) {
+  return &_Mut *n.m->a;
+}
+
+int *_Owned *_Borrow test17(struct N n, int *_Borrow p) {
+  return &_Mut n.m->a;
+}
+
+int *_Borrow struct N::test18(This* _Borrow this) {
+  return &_Mut *this->m->a;
+}
+
+int *_Borrow struct N::test19(This* this, int* _Borrow p) {
+  return &_Mut *this->m->a;
+}
+
+_Owned struct S {
+_Public:
+  int *_Owned *_Borrow a;
+  int *_Owned *_Borrow test20(S *this) {
+    int *_Owned *_Borrow a = this->a;
+    return a;
+  }
+};
+
+int *_Owned *_Borrow S::test21(This* this) {
+  return this->a;
+}
+
+int main() {
+  int local = 5;
+  struct P p = { .b = &local };
+  struct Q q = { .g = p };
+  test1(&_Mut p);
+  test2(&p, &_Mut local);
+  test3(p, &_Mut local);
+  test4(&_Mut q);
+  test5(&q, &_Mut local);
+  test6(q, &_Mut local);
+  test7(&_Mut local);
+  test8(&_Mut local);
+  test10(&_Mut p, 5);
+  test11(&p, 5, &_Mut local);
+  // test12(p, 5, &_Mut local);
+  test13(&_Mut q, 5);
+  test14(&q, 5, &_Mut local);
+  // test15(q, 5, &_Mut local);
+  int *_Owned c = __take_from_raw(&local);
+  struct M m = { .a = c };
+  struct N n = { .m = &m };
+  test16(n, &_Mut local);
+  test17(n, &_Mut local);
+  n.test18();
+  n.test19(&_Mut local);
+  S s = { .a = &_Mut m.a };
+  s.test20();
+  s.test21();
+  int *d = __move_to_raw(m.a);
+  return 0;
+}

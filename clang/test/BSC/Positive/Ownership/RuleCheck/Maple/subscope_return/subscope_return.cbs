@@ -1,0 +1,33 @@
+// RUN: %clang_cc1 -verify %s
+// expected-no-diagnostics
+// RUN: %clang %s -o %t.output
+// RUN: %t.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+
+struct A {
+    int a;
+};
+
+void eat(struct A *_Owned a) {
+    struct A *b = __move_to_raw(a);
+}
+
+void f() {
+    struct A a = { .a = 0 };
+    if (a.a) {
+        if(a.a) {
+            int b;
+            if (b) {
+                int c;
+                return;
+            } else {
+                int d;
+                return;
+            }
+        }
+    }
+}
+
+int main() { return 0; }

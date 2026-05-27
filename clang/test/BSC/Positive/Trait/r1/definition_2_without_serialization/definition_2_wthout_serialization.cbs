@@ -1,0 +1,78 @@
+// RUN: %clang %s -o %t.output
+// RUN: %t.output
+// expected-no-diagnostics
+
+// Test without serialization:
+// RUN: %clang_cc1 -triple x86_64-unknown-unknown -ast-dump %s \
+// RUN: | FileCheck --strict-whitespace %s
+
+_Trait F {
+  int foo(This* this, int a);
+};
+// CHECK: TraitDecl 0x{{[^ ]*}} <{{.*}}:[[@LINE-3]]:1, line:[[@LINE-1]]:1> line:[[@LINE-3]]:8
+// CHECK-NEXT: FunctionDecl 0x{{[^ ]*}} <line:[[@LINE-3]]:3, col:28> col:7 foo 'int (This *, int)'
+// CHECK-NEXT: ParmVarDecl 0x{{[^ ]*}} <col:11, col:17> col:17 this 'This *'
+// CHECK-NEXT: ParmVarDecl 0x{{[^ ]*}} <col:23, col:27> col:27 a 'int'
+// CHECK-NEXT: RecordDecl 0x{{[^ ]*}} <line:[[@LINE-7]]:1, col:8> col:8 struct __Trait_F_Vtable definition
+// CHECK-NEXT: FieldDecl 0x{{[^ ]*}} <line:[[@LINE-7]]:3, col:28> col:28 foo 'int (*)(void *, int)'
+// CHECK-NEXT: RecordDecl 0x{{[^ ]*}} <line:[[@LINE-9]]:1, col:8> col:8 struct __Trait_F definition
+// CHECK-NEXT: FieldDecl 0x{{[^ ]*}} <col:1, col:8> col:8 data 'void *'
+// CHECK-NEXT: FieldDecl 0x{{[^ ]*}} <col:1, col:8> col:8 vtable 'struct __Trait_F_Vtable *
+
+union S_2 {
+  int x;
+};
+// CHECK: RecordDecl 0x{{[^ ]*}} <line:[[@LINE-3]]:1, line:[[@LINE-1]]:1> line:[[@LINE-3]]:7 union S_2 definition
+// CHECK-NEXT: FieldDecl 0x{{[^ ]*}} <line:[[@LINE-3]]:3, col:7> col:7 x 'int'
+
+int union S_2::foo(union S_2* this, int a) {
+  return a;
+}
+// CHECK: BSCMethodDecl 0x{{[^ ]*}} parent 0x{{[^ ]*}} <line:[[@LINE-3]]:1, line:[[@LINE-1]]:1> line:[[@LINE-3]]:16 used foo 'int (union S_2 *, int)'
+// CHECK-NEXT: ParmVarDecl 0x{{[^ ]*}} <col:20, col:31> col:31 this 'union S_2 *'
+// CHECK-NEXT: ParmVarDecl 0x{{[^ ]*}} <col:37, col:41> col:41 used a 'int'
+// CHECK-NEXT: CompoundStmt 0x{{[^ ]*}} <col:44, line:[[@LINE-4]]:1>
+// CHECK-NEXT: ReturnStmt 0x{{[^ ]*}} <line:[[@LINE-6]]:3, col:10>
+// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:10> 'int' <LValueToRValue>
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:10> 'int' lvalue ParmVar 0x{{[^ ]*}} 'a' 'int'
+
+_Impl _Trait F for union S_2;
+// CHECK: ImplTraitDecl 0x{{[^ ]*}} <line:[[@LINE-1]]:7, col:20> col:20 F 'union S_2':'union S_2'
+// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:7, col:20> col:20 __union_S_2_trait_F 'struct __Trait_F_Vtable':'struct __Trait_F_Vtable' cinit
+// CHECK-NEXT: InitListExpr 0x{{[^ ]*}} <col:7, col:20> 'struct __Trait_F_Vtable'
+// CHECK-NEXT: CStyleCastExpr 0x{{[^ ]*}} <col:7> 'int (*)(void *, int)' <BitCast>
+// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:7> 'int (*)(union S_2 *, int)' <FunctionToPointerDecay> part_of_explicit_cast
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:7> 'int (union S_2 *, int)' lvalue BSCMethod 0x{{[^ ]*}} 'foo' 'int (union S_2 *, int)'
+
+int main() {
+  union S_2 s_2;
+  int a = s_2.foo(1);
+  _Trait F* f = &s_2;
+  return a - 1;
+}
+// CHECK: FunctionDecl 0x{{[^ ]*}} <line:[[@LINE-6]]:1, line:[[@LINE-1]]:1> line:[[@LINE-6]]:5 main 'int (void)'
+// CHECK-NEXT: CompoundStmt 0x{{[^ ]*}} <col:12, line:[[@LINE-2]]:1>
+// CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-7]]:3, col:16>
+// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:3, col:13> col:13 used s_2 'union S_2':'union S_2'
+// CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-8]]:3, col:21>
+// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:3, col:20> col:7 used a 'int' cinit
+// CHECK-NEXT: CallExpr 0x{{[^ ]*}} <col:11, col:20> 'int'
+// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:11, col:15> 'int (*)(union S_2 *, int)' <FunctionToPointerDecay>
+// CHECK-NEXT: MemberExpr 0x{{[^ ]*}} <col:11, col:15> 'int (union S_2 *, int)' lvalue .foo 0x{{[^ ]*}}
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:11> 'union S_2':'union S_2' lvalue Var 0x{{[^ ]*}} 's_2' 'union S_2':'union S_2'
+// CHECK-NEXT: UnaryOperator 0x{{[^ ]*}} <<invalid sloc>, col:11> 'union S_2 *' prefix '&' cannot overflow
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:11> 'union S_2':'union S_2' lvalue Var 0x{{[^ ]*}} 's_2' 'union S_2':'union S_2'
+// CHECK-NEXT: IntegerLiteral 0x{{[^ ]*}} <col:19> 'int' 1
+// CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-16]]:3, col:13>
+// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:3, col:13> col:13 f 'struct __Trait_F':'struct __Trait_F' cinit
+// CHECK-NEXT: InitListExpr 0x{{[^ ]*}} <col:17, <invalid sloc>> 'struct __Trait_F'
+// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:17, col:18> 'void *' <BitCast>
+// CHECK-NEXT: UnaryOperator 0x{{[^ ]*}} <col:17, col:18> 'union S_2 *' prefix '&' cannot overflow
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:18> 'union S_2':'union S_2' lvalue Var 0x{{[^ ]*}} 's_2' 'union S_2':'union S_2'
+// CHECK-NEXT: UnaryOperator 0x{{[^ ]*}} <<invalid sloc>> 'struct __Trait_F_Vtable *' prefix '&' cannot overflow
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <<invalid sloc>> 'struct __Trait_F_Vtable':'struct __Trait_F_Vtable' lvalue Var 0x{{[^ ]*}} '__union_S_2_trait_F' 'struct __Trait_F_Vtable':'struct __Trait_F_Vtable'
+// CHECK-NEXT: ReturnStmt 0x{{[^ ]*}} <line:[[@LINE-23]]:3, col:14>
+// CHECK-NEXT: BinaryOperator 0x{{[^ ]*}} <col:10, col:14> 'int' '-'
+// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:10> 'int' <LValueToRValue>
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:10> 'int' lvalue Var 0x{{[^ ]*}} 'a' 'int'
+// CHECK-NEXT: IntegerLiteral 0x{{[^ ]*}} <col:14> 'int' 1

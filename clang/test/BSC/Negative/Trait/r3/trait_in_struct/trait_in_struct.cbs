@@ -1,0 +1,31 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+_Trait F {
+  int f(This* this);
+};
+
+int int::f(int* this) {
+  return 1;
+}
+
+struct S {
+    _Trait F* future;
+};
+
+int main() {
+  int x = 1;
+  _Trait F *r = &x; // expected-warning {{incompatible pointer types initializing '_Trait F *' with an expression of type 'int *'}}
+                        // expected-error@-1 {{expected a pointer type which has implemented '_Trait F', found 'int'}}
+  struct S s = { .future = &x }; // expected-error {{expected a pointer type which has implemented '_Trait F', found 'int'}}
+  struct S s1 = { .future = (_Trait F*)&x }; // expected-error {{expected a pointer type which has implemented '_Trait F', found 'int'}}
+  struct S s2 = { &x }; // expected-error {{expected a pointer type which has implemented '_Trait F', found 'int'}}
+  struct S s3 = { .future = r };
+  struct S s4;
+  s4.future = &x; // expected-error {{expected a pointer type which has implemented '_Trait F', found 'int'}}
+  int a = s.future->f();
+  int a1 = s1.future->f();
+  int a2 = s2.future->f();
+  int a3 = s3.future->f();
+  int a4 = s4.future->f();
+  return a + a1 + a2 + a3 + a4 - 5;
+}

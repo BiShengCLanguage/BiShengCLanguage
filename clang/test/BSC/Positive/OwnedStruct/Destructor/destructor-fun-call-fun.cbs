@@ -1,0 +1,38 @@
+// RUN: %clang %s -o %test.output
+// RUN: %test.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+
+int g_flag1 = 0x10;
+int g_flag2 = 0x10;
+int g_temp = 1;
+_Owned struct S1 {
+_Public:
+    ~S1(S1 this) {
+        g_flag1--;
+    }
+};
+_Owned struct S2 {
+_Public:
+    S1 s1;
+    ~S2(S2 this) {
+        g_flag2--;
+    }
+};
+int foo(){
+    int i = 0x10;
+    while (i--) {
+        S1 s1 = {};
+        S2 s2 = {s1};
+    }
+    g_temp = g_flag2;
+    return 0;
+}
+int main() {
+    foo();
+    if (g_temp == 0 && g_flag1 == 0 && g_flag2 == 0) {
+        return 0;
+    }
+    return 1;
+}

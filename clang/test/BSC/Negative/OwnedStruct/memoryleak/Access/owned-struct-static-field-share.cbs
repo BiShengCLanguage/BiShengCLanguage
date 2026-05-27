@@ -1,0 +1,67 @@
+// RUN: %clang_cc1 -verify %s
+
+_Owned struct A {
+  _Public:
+    static int a;
+};
+int A::a;
+
+_Owned struct B {
+  _Public:
+   static A aa;
+};
+A B::aa;
+
+int goo() {
+    A a = {};
+    a.a = 1;
+    A::a = 2;
+    return a.a; // expected-error {{memory leak because temporary variable 'a' is _Owned or indirect _Owned type, please fix it}}
+}
+
+int foo() {
+    A a = {};
+    a.a = 1;
+    A::a = 2;
+    B b = {};
+    b.aa= a;
+    return b.aa.a; // expected-error {{memory leak because temporary variable 'b' is _Owned or indirect _Owned type, please fix it}}
+}
+int koo() {
+    A a = {};
+    a.a = 1;
+    A::a = 2;
+    B b = {};
+    b.aa= a;
+    return -b.aa.a; // expected-error {{memory leak because temporary variable 'b' is _Owned or indirect _Owned type, please fix it}}
+}
+
+A zoo() {
+  A a = {};
+  a.a = 1;
+  return a; 
+}
+
+_Owned struct C<T>{
+  _Public:
+    static int a;
+};
+int C<T>::a;
+
+_Owned struct D<T> {
+  _Public:
+   static C<int> aa;
+};
+C<int> D<T>::aa;
+
+int foo_G() {
+    C<int> a = {};
+    a.a = 1;
+    C<int>::a = 2;
+    D<int> b = {};
+    b.aa= a;
+    return b.aa.a; // expected-error {{memory leak because temporary variable 'b' is _Owned or indirect _Owned type, please fix it}}
+}
+int main() {
+    return 0; 
+}

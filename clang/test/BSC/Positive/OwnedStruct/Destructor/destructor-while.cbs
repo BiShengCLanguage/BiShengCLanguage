@@ -1,0 +1,39 @@
+// RUN: %clang %s -o %test.output
+// RUN: %test.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+
+int y = 0;
+_Owned struct A {  
+ _Public:
+     int x;
+     ~A(A this) {
+        y++;
+    }
+  };      
+  
+int test_while() {
+    int n = 1;
+    while (n < 7) {
+      A aaa = {};
+      if (n == 6) {
+        break;
+      }
+      n++;
+      continue;
+    }
+}
+int test_while_single() {
+     A aaa = {};
+    _Bool c_p2 = 0;
+    while (!c_p2)
+      return 11;
+    return 11;
+}
+int main() {
+  test_while();
+  test_while_single();
+
+  return y-7;
+}

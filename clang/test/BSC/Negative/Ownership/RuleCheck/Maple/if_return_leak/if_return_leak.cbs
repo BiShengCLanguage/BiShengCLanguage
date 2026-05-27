@@ -1,0 +1,22 @@
+// RUN: %clang_cc1 -verify %s
+
+struct A {
+    int a;
+};
+
+void eat(struct A * _Owned a) {
+    struct A b = (struct A)*a;
+} // expected-error {{memory leak of value: `a`}}
+
+void f() {
+    struct A a = { .a = 0 };
+    if (a.a) {
+        struct A * _Owned b = __take_from_raw(&a);
+        if (a.a) {
+            return; // expected-error {{memory leak of value: `b`}}
+        }
+        eat(b);
+    }
+}
+
+int main() { return 0; }

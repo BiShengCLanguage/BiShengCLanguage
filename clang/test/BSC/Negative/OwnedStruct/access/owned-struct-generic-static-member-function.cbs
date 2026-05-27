@@ -1,0 +1,16 @@
+// RUN: %clang_cc1 -verify %s
+
+_Owned struct A{
+_Public:
+    int foo<T>(){ // expected-error {{expected ';' at end of declaration list}}
+       return 5;
+    }
+};
+
+int A::goo<T>(){
+// expected-error@-1 {{expected ';' at end of declaration}}
+// expected-error@-2 {{expected identifier or '('}}
+       return 6;
+}
+
+

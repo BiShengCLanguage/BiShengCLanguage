@@ -1,0 +1,5 @@
+// %RUN: %clang_cc1 -verify %s
+
+void param(int * _Owned x) {
+	int * _Owned a = x;
+} // expected-error {{memory leak of value: `a`}}

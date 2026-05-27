@@ -1,0 +1,64 @@
+// RUN: %clang_cc1 -verify %s
+typedef NullableBorrowInt = int *_Borrow _Nullable;
+typedef NonnullBorrowInt = int *_Borrow _Nonnull;
+typedef NullableOwnedInt = int *_Owned _Nullable;
+typedef NonnullOwnedInt = int *_Owned _Nonnull;
+
+_Safe void foo1(NonnullBorrowInt a);
+_Safe void test1(void) {
+    int a = 10;
+    NonnullBorrowInt p1 = &_Mut a;
+    foo1(p1);
+    NullableBorrowInt p2 = &_Mut a;
+    foo1(p2);
+    NullableBorrowInt p3 = nullptr;
+    foo1(p3);  // expected-error {{cannot pass nullable pointer argument}}
+    foo1(&_Mut a);
+    foo1(nullptr); // expected-error {{cannot pass nullable pointer argument}}
+}
+
+_Safe NonnullOwnedInt safe_malloc(int a);
+_Safe void foo2(NonnullOwnedInt a);  
+_Safe void test2(void) {
+    NonnullOwnedInt p1 = safe_malloc(5);
+    foo2(p1);
+    NullableOwnedInt p2 = safe_malloc(5); 
+    foo2(p2);
+    NullableOwnedInt p3 = nullptr; 
+    foo2(p3);   // expected-error {{cannot pass nullable pointer argument}}
+    foo2(safe_malloc(5));
+    foo2(nullptr); // expected-error {{cannot pass nullable pointer argument}}
+}
+
+_Safe void foo3(NullableBorrowInt a);   
+_Safe void test3(void) {
+    int a = 10;
+    NonnullBorrowInt p1 = &_Mut a;
+    foo3(p1);
+    NullableBorrowInt p2 = &_Mut a;
+    foo3(p2);
+    NullableBorrowInt p3 = nullptr; 
+    foo3(p3);
+    foo3(nullptr);
+}
+
+_Safe void foo4(NullableOwnedInt a);  
+_Safe void test4(void) {
+    NonnullOwnedInt p1 = safe_malloc(5);
+    foo4(p1);
+    NullableOwnedInt p2 = safe_malloc(5);
+    foo4(p2);
+    NullableOwnedInt p3 = nullptr; 
+    foo4(p3);
+    foo4(nullptr);
+}
+
+_Safe void test5(void) {
+    NullableBorrowInt p = nullptr;
+    if (p != nullptr) {
+        *p = 10;
+    } else {
+        *p = 20; // expected-error {{nullable pointer cannot be dereferenced}}
+    }
+    *p = 30;  // expected-error {{nullable pointer cannot be dereferenced}}
+}

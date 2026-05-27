@@ -1,0 +1,22 @@
+// RUN: %clang_cc1 -verify %s
+
+_Trait T {
+    void f(This* this);
+};
+
+void int::f(int* this) {};
+
+_Impl _Trait T for int;
+
+struct S { // expected-error{{expected ';' at end of declaration list}}
+    _Impl x; // expected-error{{type name requires a specifier or qualifier}} expected-error{{expected member name or ';' after declaration specifiers}}
+};
+
+struct S2<_Impl> {}; // expected-error{{expected expression}} expected-error{{explicit specialization of undeclared template struct 'S2'}}
+
+int a;
+_Impl a; // expected-error{{unexpected token for ImplTraitDecl}}
+
+int main() {
+    int _Impl = 1; // expected-error{{expected identifier or '('}}
+}

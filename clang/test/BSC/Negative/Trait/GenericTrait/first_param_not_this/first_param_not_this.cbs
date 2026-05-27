@@ -1,0 +1,5 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+_Trait F<T> {
+  T foo(T a); // expected-error {{the first parameter of _Trait member function must be 'This* this'}}
+};

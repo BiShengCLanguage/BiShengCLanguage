@@ -1,0 +1,18 @@
+// RUN: %clang %s -o %test.output
+// RUN: %test.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// expected-no-diagnostics
+
+#define NULL (void *)0
+
+void bug(const int *_Borrow p) {
+  if (p == (const int *_Borrow)NULL) {
+    return;
+  }
+}
+
+int main(void) {
+  return 0;
+}

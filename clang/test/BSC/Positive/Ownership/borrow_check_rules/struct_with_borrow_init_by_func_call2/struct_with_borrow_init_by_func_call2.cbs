@@ -1,0 +1,42 @@
+// RUN: %clang %s -o %test.output
+// RUN: %test.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// expected-no-diagnostics
+
+#include <stdlib.h>
+
+_Owned struct Option<T> {
+_Public:
+  T *_Owned inner;
+  ~Option(This this) {
+    free(__move_to_raw(this.inner));
+  }
+};
+
+_Owned struct OptionRefMut<T> {
+_Public:
+  T *_Borrow p;
+};
+
+_Safe OptionRefMut<T> OptionRefMut<T>::Some(T *_Borrow p) {
+  OptionRefMut<T> rm = { .p = p };
+  return rm;
+};
+
+_Safe OptionRefMut<T> Option<T>::as_mut_1(Option<T> *_Borrow this) {
+  OptionRefMut<T> r = OptionRefMut<T>::Some(&_Mut *this->inner);
+  return r;
+}
+
+_Safe OptionRefMut<T> Option<T>::as_mut_2(Option<T> *_Borrow this) {
+  return OptionRefMut<T>::Some(&_Mut *this->inner);
+}
+
+int main() {
+  Option<int> op = { .inner = __take_from_raw((int *)malloc(sizeof(int))) };
+  OptionRefMut<int> rm1 = op.as_mut_1();
+  OptionRefMut<int> rm2 = op.as_mut_2();
+  return 0;
+}

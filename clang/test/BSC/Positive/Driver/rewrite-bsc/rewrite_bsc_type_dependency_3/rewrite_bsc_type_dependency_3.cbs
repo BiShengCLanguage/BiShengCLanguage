@@ -1,0 +1,78 @@
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: FileCheck --input-file=%t-rw.c %s
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+
+#define NULL (void *)0
+
+struct _BSC_ListNode<T> {
+  _BSC_ListNode<T>* next;
+  _BSC_ListNode<T>* prev;
+  T element;
+};
+
+_Owned struct LinkedList<T> {
+_Private:
+    _BSC_ListNode<T> *head;
+    _BSC_ListNode<T> *tail;
+    int len;
+};
+
+_Owned struct RawVec<T> {
+_Public:
+  T* ptr;
+  int cap;
+};
+
+_Owned struct Vec<T> {
+_Public:
+  RawVec<T> buf;
+  int len;
+};
+
+_Safe LinkedList<T> LinkedList<T>::new(void){
+  _Unsafe {
+    LinkedList<T> rv = {NULL, NULL, 0};
+    return rv;
+  }
+}
+
+_Safe RawVec<T> RawVec<T>::new(void) {
+  _Unsafe {
+    RawVec<T> rv = { .ptr = NULL, .cap = 0 };
+    return rv;
+  }
+}
+
+_Safe Vec<T> Vec<T>::new(void) {
+  _Unsafe {
+    RawVec<T> buf = RawVec<T>::new();
+    Vec<T> v = { .buf = buf, .len = 0 };
+    return v;
+  }
+}
+
+int main() {
+    Vec<int> v1 = Vec<int>::new();
+    Vec<int> v2 = Vec<int>::new();
+    Vec<int> v3 = Vec<int>::new();
+    LinkedList<Vec<int>> l = LinkedList<Vec<int>>::new();
+    return 0;
+}
+
+// CHECK: struct LinkedList_struct_Vec_int {
+// CHECK-NEXT:   struct _BSC_ListNode_struct_Vec_int *head;
+// CHECK-NEXT:   struct _BSC_ListNode_struct_Vec_int *tail;
+// CHECK-NEXT:   int len;
+// CHECK-NEXT: };
+// CHECK-EMPTY:
+// CHECK-NEXT: struct RawVec_int {
+// CHECK-NEXT:   int *ptr;
+// CHECK-NEXT:   int cap;
+// CHECK-NEXT: };
+// CHECK-EMPTY:
+// CHECK-NEXT: struct Vec_int {
+// CHECK-NEXT:   struct RawVec_int buf;
+// CHECK-NEXT:   int len;
+// CHECK-NEXT: };
+

@@ -1,0 +1,10 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+_Trait F<T> {
+  T foo(This* this);
+};
+
+int main() {
+  _Trait S<int> *a; // expected-error {{explicit specialization of undeclared template _Trait 'S'}}
+  return 0;
+}

@@ -1,0 +1,42 @@
+// RUN: %clang_cc1 -verify %s
+// expected-no-diagnostics
+// RUN: %clang %s -o %t.output
+// RUN: %t.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+
+struct B {
+    int * a;
+};
+
+struct B SafeMalloc(int *arg) {
+    struct B aaa = { .a = arg };
+    return aaa;
+}
+
+void SafeMalloc1(int *arg) {
+    struct B aaa = { .a = arg };
+    struct B * _Owned bbb = __take_from_raw(&aaa);
+    struct B *ccc = __move_to_raw(bbb);
+}
+
+typedef struct AAA {
+    volatile int lock;
+} T;
+
+static struct AAAA {
+    T a;
+} g_t = {0};
+
+struct C {
+    T * latch;
+};
+
+void SafeMalloc2() {
+    struct C aaa = { .latch = &g_t.a };
+    struct C * _Owned local = __take_from_raw(&aaa);
+    struct C *ccc = __move_to_raw(local);
+}
+
+int main() { return 0; }

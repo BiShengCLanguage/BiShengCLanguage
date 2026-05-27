@@ -1,0 +1,42 @@
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: FileCheck --input-file=%t-rw.c %s
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+
+struct PollResult<T> {
+
+};
+
+
+struct A {
+struct PollResult<int> a;
+
+};
+
+struct B {
+
+};
+
+
+struct C {
+    struct PollResult<int> a;
+};
+
+int main() {};
+
+// CHECK:      struct PollResult_int {
+// CHECK-NEXT:  };
+// CHECK-EMPTY:
+// CHECK-NEXT: struct A {
+// CHECK-NEXT:   struct PollResult_int a;
+// CHECK-NEXT: };
+// CHECK-EMPTY:
+// CHECK-NEXT: struct B {
+// CHECK-EMPTY:    
+// CHECK-NEXT:  };
+// CHECK-EMPTY:
+// CHECK-NEXT: struct C {
+// CHECK-NEXT:   struct PollResult_int a;
+// CHECK-NEXT: };
+// CHECK-EMPTY:
+// CHECK-NEXT: int main() {}

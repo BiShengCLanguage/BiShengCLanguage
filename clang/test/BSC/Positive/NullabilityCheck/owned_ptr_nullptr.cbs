@@ -1,0 +1,138 @@
+// RUN: %clang %s -o %t.output
+// RUN: %t.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// expected-no-diagnostics
+
+#include <stdlib.h>
+_Safe T *_Owned safe_malloc<T>(T t) {
+    _Unsafe {
+        T *addr = (T *)malloc(sizeof(T));
+        if (!addr) {
+            addr = &t;
+            T* forget = &t;
+            *forget = t;
+            exit(EXIT_FAILURE);
+        } else {
+            *addr = t;
+        }
+        return __take_from_raw(addr);
+	}
+}
+
+_Safe void safe_free(void *_Owned p) {
+    _Unsafe {
+        free(__move_to_raw(p));
+    }
+}
+
+_Safe void test1(void) {
+    int *_Owned _Nullable p = nullptr;
+    int cond = 1;
+    if (cond) {
+        p = safe_malloc<int>(10);
+        *p = 10;
+    }
+    if (p != nullptr) {
+        *p = 10;
+        safe_free((void *_Owned)p);
+    }
+}
+
+_Safe void test2(void) {
+    int *_Owned _Nullable p = nullptr;
+    p = nullptr;
+}
+
+struct S {
+    int *_Owned _Nullable p;
+};
+_Safe void test3(void) {
+    struct S s = { nullptr };
+    int cond = 1;
+    if (cond) {
+        s.p = safe_malloc<int>(10);
+    }
+    if (s.p != nullptr) {
+        *s.p = 10;
+        safe_free((void *_Owned)s.p);
+    }
+}
+
+_Safe void test4(void) {
+    struct S s = { nullptr };
+    struct S *_Owned _Nullable p = safe_malloc<struct S>(s);
+    if (p->p != nullptr)
+        safe_free((void *_Owned)p->p);
+    safe_free((void *_Owned)p);
+}
+
+long * _Owned return_nonnull() {
+    long * _Owned p = safe_malloc<long>(10);
+    return p;
+}
+
+_Safe int test6(void) {
+    _Unsafe {
+        const long * _Owned a = return_nonnull();
+        if (a != 0) {
+            free(__move_to_raw(a));
+            return 1;
+        }
+        return 0;
+    }
+}
+
+_Owned struct K {
+_Public:
+    int *_Owned _Nullable p;
+    ~K(This this) {
+        if (this.p != nullptr) {
+            safe_free((void *_Owned)this.p);
+        }
+    }
+};
+_Safe void test7(void) {
+    K k = { nullptr };
+    int cond = 1;
+    if (cond) {
+        k.p = safe_malloc<int>(10);
+    }
+    if (k.p != nullptr) {
+        *k.p = 10;
+    }
+}
+
+struct S2 {
+    int *_Owned _Nullable p;
+    int *_Borrow _Nullable q;
+};
+
+_Safe void test8(void) {
+    int a = 1;
+    struct S2 s = {
+        .p = _Unsafe(safe_malloc<int>(a)),
+        .q = _Unsafe(&_Mut a)
+    };
+    safe_free((void *_Owned)s.p);
+}
+
+_Safe void test9(void) {
+    int a = 1;
+    struct S2 s = {
+        .p = (safe_malloc<int>(a)),
+        .q = (&_Mut a)
+    };
+    safe_free((void *_Owned)s.p);
+}
+
+int main() {
+    test1();
+    test2();
+    test3();
+    test4();
+    test6();
+    test7();
+    return 0;
+}

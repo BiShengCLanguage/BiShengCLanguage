@@ -1,0 +1,9 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+;a<b[c>(
+// expected-error@-1 {{unknown type name 'b'}}
+// expected-error@-2 {{use of undeclared identifier 'c'}}
+
+// expected-error@+2 {{expected expression}}
+// expected-error@+1 {{expected ',' or '>' in template-parameter-list}}
+// expected-error@+0 {{expected '>'}}

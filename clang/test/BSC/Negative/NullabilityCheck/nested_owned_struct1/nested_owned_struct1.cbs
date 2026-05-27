@@ -1,0 +1,50 @@
+// RUN: %clang_cc1 -nullability-check=all -verify %s
+
+_Safe T *_Owned safe_malloc<T>(T t);
+_Safe void safe_free(void *_Owned p);
+
+_Owned struct B{
+    _Public:
+    int * _Owned p;
+    int pp;
+    ~B(B this){
+        safe_free((void*_Owned)this.p);
+    }
+};
+
+_Owned struct A{
+    _Public:
+    B b;
+    int * _Owned p;
+    int * q;
+    int * _Nullable nq;
+    ~A(A this){
+        safe_free((void* _Owned)this.p);
+    }
+};
+
+void test1(){
+    A a = {};// #1
+    B b = {};// expected-error {{type contains nonnull pointer must be properly initialized}}
+}
+// expected-error@#1 {{type contains nonnull pointer must be properly initialized}}
+
+void test2(){
+    B b ={};// expected-error {{type contains nonnull pointer must be properly initialized}}
+    A a = {.b=b};// expected-error {{type contains nonnull pointer must be properly initialized}}
+    A c = {};// expected-error {{type contains nonnull pointer must be properly initialized}}
+}
+
+void test3(){
+    B b = {.p=nullptr};// expected-error {{nonnull pointer cannot be assigned by nullable pointer}}
+    A a = {.b=b};// expected-error {{type contains nonnull pointer must be properly initialized}}
+}
+
+void test4(){
+    B b = {.p=safe_malloc(42)};
+    A a = {.b=b};// expected-error {{type contains nonnull pointer must be properly initialized}}
+}
+
+void test5(){
+    A a ={.b={safe_malloc(42)},.p=safe_malloc(420)};
+}

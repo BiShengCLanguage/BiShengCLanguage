@@ -1,0 +1,13 @@
+// RUN: %clang_cc1 -verify %s
+
+int rand();
+
+void func(int *_Owned argA, int *_Owned argB) {
+  int *_Owned a;
+  int *_Owned b;
+label1:
+  if (rand()) {
+    a = argA;
+    goto label1; // expected-error {{invalid code structure, jumping back to previous labels is not allowed}}
+  }
+}

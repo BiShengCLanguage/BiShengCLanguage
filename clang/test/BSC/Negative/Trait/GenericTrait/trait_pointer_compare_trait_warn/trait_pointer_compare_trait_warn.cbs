@@ -1,0 +1,84 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+// RUN: %clang %s -o %t.output
+// RUN: %t.output
+
+_Trait F<T> {
+    T foo(This* this);
+};
+
+_Trait G<T> {
+    T goo(This* this);
+};
+
+_Trait H<T> {
+    T hoo(This* this);
+};
+
+int int::foo(int *this) {
+    return 2;
+};
+
+int int::goo(int *this) {
+    return 1;
+};
+
+double double::hoo(double *this) {
+    return 1.0;
+};
+
+_Impl _Trait F<int> for int;
+_Impl _Trait G<int> for int;
+_Impl _Trait H<double> for double;
+
+int diffTraitCompareOnlyDataEqual() {
+    int a = 1;
+    int b = 1;
+    _Trait F<int>* f = &a;
+    _Trait G<int>* g = &b;
+    if (f == g) { // expected-warning {{comparison of distinct pointer types ('_Trait F<int> *' and '_Trait G<int> *')}}
+        return 1;
+    }
+    if (f != g) { // expected-warning {{comparison of distinct pointer types ('_Trait F<int> *' and '_Trait G<int> *')}}
+        return 0;
+    }
+    return 1;
+}
+
+int diffTraitCompareNotEqual() {
+    int a = 1;
+    double b = 1.0;
+    _Trait F<int>* f = &a;
+    _Trait H<double>* h = &b;
+    if (f == h) { // expected-warning {{comparison of distinct pointer types ('_Trait F<int> *' and '_Trait H<double> *')}}
+        return 1;
+    }
+    if (f != h) { // expected-warning {{comparison of distinct pointer types ('_Trait F<int> *' and '_Trait H<double> *')}}
+        return 0;
+    }
+    return 1;
+}
+
+int diffTraitCompareEqual() {
+    _Trait F<int>* f = ((void *)0);
+    _Trait H<double>* h = ((void *)0);
+    if (f != h) { // expected-warning {{comparison of distinct pointer types ('_Trait F<int> *' and '_Trait H<double> *')}}
+        return 1;
+    }
+    if (f == h) { // expected-warning {{comparison of distinct pointer types ('_Trait F<int> *' and '_Trait H<double> *')}}
+       return 0;
+    }
+    return 1;
+}
+
+int main() {
+    if (diffTraitCompareOnlyDataEqual()) {
+        return 1;
+    }
+    if (diffTraitCompareNotEqual()) {
+        return 1;
+    }
+    if (diffTraitCompareEqual()) {
+        return 1;
+    }
+    return 0;
+}

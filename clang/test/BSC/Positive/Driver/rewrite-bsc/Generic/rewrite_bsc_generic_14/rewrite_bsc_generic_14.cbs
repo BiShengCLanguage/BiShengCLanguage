@@ -1,0 +1,28 @@
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: FileCheck --input-file=%t-rw.c %s
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+
+_Safe void foo<T1, T2>(T1 a, T2 b)
+{
+    int c = a + b;
+}
+
+_Safe void foo<T1, T2>(T1 a, T2 b);
+
+int main()
+{
+    foo<int, int>(1, 2);
+    return 0;
+}
+
+// CHECK: static void foo_int_int(int a, int b);
+// CHECK-EMPTY:
+// CHECK-NEXT: int main(void) {
+// CHECK-NEXT:     foo_int_int(1, 2);
+// CHECK-NEXT:     return 0;
+// CHECK-NEXT: }
+// CHECK-EMPTY:
+// CHECK-NEXT: static void foo_int_int(int a, int b) {
+// CHECK-NEXT:     int c = a + b;
+// CHECK-NEXT: }

@@ -1,0 +1,95 @@
+// RUN: %clang %s -o %t.output
+// RUN: %t.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// expected-no-diagnostics
+
+_Trait F {
+  int foo(This *this);
+};
+_Trait G {};
+
+struct S {};
+
+int struct S::foo(This *this) {
+  return 1;
+}
+
+_Impl _Trait F for struct S;
+
+_Trait F *f(_Trait F *a) {
+    return a;
+}
+
+_Trait F **f1(_Trait F **a) {
+    return a;
+}
+
+_Trait F ***f2(_Trait F ***a) {
+    return a;
+}
+
+struct R {
+    _Trait F* f1;
+    _Trait F** f2;
+    _Trait F*** f3;
+};
+
+int main() {
+  struct S s;
+  _Trait F *p = &s;
+
+  // assign
+  _Trait F **q = &p;
+  _Trait F **q1 = (_Trait F **)&p;
+  _Trait F **qq = q;
+  _Trait F **qq1 = (_Trait F **)q;
+  _Trait F **q2 = (void*)0;
+  _Trait F **tmpq1 = &p, **tmpq2 = &p;
+  // ressign
+  qq = &p;
+  qq = (_Trait F **)&p;
+  qq = q;
+  qq = (_Trait F **)q;
+  q2 = (void*)0;
+  tmpq1 = &p, tmpq2 = &p;
+  // function call
+  (*q)->foo();
+  // compare with Null
+  if ((*q) == (void*)0 || (*q) != (void*)0) {}
+  // as parameter
+  p = f((*q));
+  p->foo();
+  (*f1(q))->foo();
+
+  // assign
+  _Trait F ***t = &q;
+  _Trait F ***t1 = (_Trait F ***)&q;
+  _Trait F ***tt = t;
+  _Trait F ***tt1 = (_Trait F ***)t;
+  _Trait F ***t2 = (void*)0;
+  _Trait F ***tmpt1 = &q, ***tmpt2 = &q;
+  // ressign
+  tt = &q;
+  tt = (_Trait F ***)&q;
+  tt = t;
+  tt = (_Trait F ***)t;
+  t2 = (void*)0;
+  tmpt1 = &q, tmpt2 = &q;
+  // function call
+  (**t)->foo();
+  // compare with Null
+  if ((**t) == (void*)0 || (**t) != (void*)0) {}
+  // as parameter
+  p = f((**t));
+  p->foo();
+  (**f2(t))->foo();
+
+  // _Trait in struct
+  struct R r1 = {.f1 = p, .f2 = q, .f3= t};
+  struct R r2 = { p, q, t };
+  struct R r3 = { .f1 = (_Trait F*)p, .f2 = (_Trait F**)q};
+  struct R r4 = { .f2 = (_Trait F**)&p };
+  r1.f3 = &q;
+}

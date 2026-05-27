@@ -1,0 +1,5 @@
+// RUN: %clang_cc1 -verify %s
+
+void test(int *_Owned _Nullable _Nonnull p) { // expected-error {{nullability specifier '_Nonnull' conflicts with existing specifier '_Nullable'}}
+  int *_Owned  _Nullable _Nonnull q = p; // expected-error {{nullability specifier '_Nonnull' conflicts with existing specifier '_Nullable'}}
+}

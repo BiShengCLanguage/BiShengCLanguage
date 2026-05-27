@@ -1,0 +1,44 @@
+// RUN: %clang %s -o %test.output
+// RUN: %test.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// expected-no-diagnostics
+
+#include <stdlib.h>
+
+struct S {
+  int *_Borrow p1;
+  const int *_Borrow p2;
+};
+
+struct S struct S::new(int *_Borrow p1, const int *_Borrow p2) {
+  struct S s = { .p1 = p1, .p2 = p2 };
+  return s;
+}
+
+void use(struct S s) {}
+
+int main() {
+  int a = 5;
+  int b = 10;
+  int *p1 = &a;
+  int *p2 = &b;
+  int *_Owned p3 = __take_from_raw((int *)malloc(sizeof(int)));
+  int *_Owned p4 = __take_from_raw((int *)malloc(sizeof(int)));
+  struct S s1 = struct S::new(&_Mut a, &_Const b);
+  struct S s2 = struct S::new(&_Mut *p1, &_Const *p2);
+  struct S s3 = struct S::new(&_Mut *p3, &_Const *p4);
+  use(s1);
+  use(s2);
+  use(s3);
+  s1 = struct S::new(&_Mut a, &_Const b);
+  s2 = struct S::new(&_Mut *p1, &_Const *p2);
+  s3 = struct S::new(&_Mut *p3, &_Const *p4);
+  use(s1);
+  use(s2);
+  use(s3);
+  free(__move_to_raw(p3));
+  free(__move_to_raw(p4));
+  return 0;
+}

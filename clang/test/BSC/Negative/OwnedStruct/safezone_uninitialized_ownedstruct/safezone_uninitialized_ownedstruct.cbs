@@ -1,0 +1,21 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+_Owned struct B {
+_Public:
+    int x;
+};
+
+_Safe void test(void) {
+    B b1;   // expected-error {{uninitialized declarator is forbidden in the safe zone}}
+
+    b1.x = 0;
+
+    B b2 = { .x = 10 };
+
+    b2.x = 1;
+}
+
+int main(){
+
+    return 0;
+}

@@ -1,0 +1,25 @@
+// RUN: %clang %s -o %test.output
+// RUN: %clang -rewrite-bsc %S/../../../../../../lib/Headers/bsc_include/future.hbs -o %T/future.h
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// expected-no-diagnostics
+
+#include "future.hbs"
+#include <stdlib.h>
+
+_Async volatile int g(int x) {
+    int a = _Await g(1);
+    return 0;
+    if(1) {
+        if (3)
+            return _Await g(3);
+        return _Await g(2);
+    }
+}
+
+int main()
+{
+    _Trait Future<volatile int>* this = g(1);
+    this->poll();
+    return 0;
+}

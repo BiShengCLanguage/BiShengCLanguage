@@ -1,0 +1,36 @@
+// RUN: %clang %s -o %t.output
+// RUN: %t.output
+// expected-no-diagnostics
+
+#define NULL (void *)(0)
+
+int test1() {
+  int tmp = 0;
+  int *_Borrow p = &_Mut tmp;
+	int a = 1;
+	int *b = &a;
+  if (b == NULL) {
+    goto FAIL;
+  }
+  int v = 3;
+	return 0;
+FAIL:
+  return 1;
+}
+
+int g_a = 1;
+int test2() {
+  int tmp = 0;
+  int *_Borrow p = &_Mut tmp;
+  if (g_a) {
+    goto next;
+  }
+  int v = 3;
+  return 1;
+next:
+  return 0;
+}
+
+int main() {
+  return test1() || test2();
+}

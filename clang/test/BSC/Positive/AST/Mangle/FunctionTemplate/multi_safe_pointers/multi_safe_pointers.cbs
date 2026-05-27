@@ -1,0 +1,113 @@
+// RUN: %clang_cc1 -emit-llvm -o - %s | FileCheck %s
+// RUN: %clang -rewrite-bsc  %s -o %t-rw.c
+// RUN: FileCheck --input-file=%t-rw.c %s --check-prefix=CHECK_REWRITE
+
+void forget<T>(T t) {
+        T* forget = &t;
+        *forget = t;
+}
+
+T *_Owned safe_malloc<T>(T t) {
+    T *addr = (T *)malloc(sizeof(T));
+    *addr = t;
+    return __take_from_raw(addr);
+}
+
+void safe_free(void * _Nullable _Owned p) {
+	void *raw = __move_to_raw(p);
+	free(raw);
+}
+
+void foo<T1,T2>(T1 t1, T2 t2) {
+    safe_free((void *_Owned)t2);
+    return;
+}
+
+_Owned struct Bar {
+_Public:
+  int a;
+  int m;
+};
+
+// CHECK: call {{.*}} @foo_struct_Bar_int_P_Owned
+void test_owned_struct_and_owned_pointer() {
+  int *_Owned q = safe_malloc(1);
+  Bar bar = {.a = 1, .m = 2};
+  foo<Bar, int *_Owned>(bar, q);
+}
+
+// CHECK: call {{.*}} @safe_malloc_int_P
+// CHECK: call {{.*}} @safe_malloc_int_P_Owned
+void test_raw_and_owned_pointer(void) {
+    int a = 0;
+    int * p1 = &a;
+    int *_Owned p2 = safe_malloc(1);
+    int * *_Owned p3 = safe_malloc(p1);        // safe_malloc<int *>
+    int *_Owned *_Owned p4 = safe_malloc(p2);   // safe_malloc<int *_Owned>
+
+    safe_free((void *_Owned)p3);
+    safe_free((void *_Owned)*p4);
+    safe_free((void *_Owned)p4);
+}
+
+void test_pointers<T>(T t) {
+   free((void *)t);
+}
+
+// CHECK: call {{.*}} @test_pointers_int_P
+// CHECK: call {{.*}} @test_pointers_int_P_Borrow
+// CHECK: call {{.*}} @test_pointers_int_P
+void test_owned_and_borrow_pointer(void) {
+    int a = 0;
+    int * p1 = &a;
+    int *_Borrow p2 = &_Mut a;
+    int *_Owned p3 = safe_malloc(1);
+    test_pointers<int*>(p1);
+    test_pointers<int* _Borrow>(p2);
+    test_pointers<int*>(__move_to_raw(p3));
+}
+
+// CHECK_REWRITE: static int * safe_malloc_int(int t);
+
+// CHECK_REWRITE: static int ** safe_malloc_int_P(int *t);
+
+// CHECK_REWRITE: static int * * safe_malloc_int_P_Owned(int * t);
+
+// CHECK_REWRITE: static void foo_struct_Bar_int_P_Owned( struct Bar t1, int * t2);
+
+// CHECK_REWRITE: void struct_Bar_D( struct Bar this);
+
+// CHECK_REWRITE: static void test_pointers_int_P(int *t);
+
+// CHECK_REWRITE: static void test_pointers_int_P_Borrow(int * t);
+
+// CHECK_REWRITE: void test_owned_struct_and_owned_pointer(void) {
+// CHECK_REWRITE-NEXT:     int * q = safe_malloc_int(1);
+// CHECK_REWRITE-NEXT:      struct Bar bar = {.a = 1, .m = 2};
+// CHECK_REWRITE-NEXT:     _Bool bar_is_moved = 0;
+// CHECK_REWRITE-NEXT:     foo_struct_Bar_int_P_Owned(bar, q);
+// CHECK_REWRITE-NEXT:     bar_is_moved = 1;
+// CHECK_REWRITE-NEXT:     if (!bar_is_moved)
+// CHECK_REWRITE-NEXT:         struct_Bar_D(bar);
+// CHECK_REWRITE-NEXT: }
+
+// CHECK_REWRITE: void test_raw_and_owned_pointer(void) {
+// CHECK_REWRITE-NEXT:     int a = 0;
+// CHECK_REWRITE-NEXT:     int *p1 = &a;
+// CHECK_REWRITE-NEXT:     int * p2 = safe_malloc_int(1);
+// CHECK_REWRITE-NEXT:     int ** p3 = safe_malloc_int_P(p1);
+// CHECK_REWRITE-NEXT:     int * * p4 = safe_malloc_int_P_Owned(p2);
+// CHECK_REWRITE-NEXT:     safe_free((void *)p3);
+// CHECK_REWRITE-NEXT:     safe_free((void *)*p4);
+// CHECK_REWRITE-NEXT:     safe_free((void *)p4);
+// CHECK_REWRITE-NEXT: }
+
+// CHECK_REWRITE: void test_owned_and_borrow_pointer(void) {
+// CHECK_REWRITE-NEXT:     int a = 0;
+// CHECK_REWRITE-NEXT:     int *p1 = &a;
+// CHECK_REWRITE-NEXT:     int * p2 = &a;
+// CHECK_REWRITE-NEXT:     int * p3 = safe_malloc_int(1);
+// CHECK_REWRITE-NEXT:     test_pointers_int_P(p1);
+// CHECK_REWRITE-NEXT:     test_pointers_int_P_Borrow(p2);
+// CHECK_REWRITE-NEXT:     test_pointers_int_P((int *)p3);
+// CHECK_REWRITE-NEXT: }

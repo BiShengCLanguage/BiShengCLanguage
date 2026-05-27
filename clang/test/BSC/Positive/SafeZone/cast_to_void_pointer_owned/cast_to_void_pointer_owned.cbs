@@ -1,0 +1,50 @@
+// RUN: %clang %s -o %t.output
+// RUN: %t.output
+// expected-no-diagnostics
+
+#include <stdlib.h>
+
+_Safe T *_Owned safe_malloc<T>(T t) {
+  _Unsafe {
+    T *addr = (T *)malloc(sizeof(T));
+    if (!addr) {
+      addr = &t;
+      T* forget = &t;
+      *forget = t;
+      exit(EXIT_FAILURE);
+    } else {
+      *addr = t;
+    }
+    return __take_from_raw(addr);
+  }
+}
+
+_Safe void safe_free(void* _Owned p) {
+  _Unsafe {
+    free(__move_to_raw(p));
+  }
+}
+
+_Safe void cast1(int* _Owned a) {
+  void* _Owned p = (void* _Owned)a;
+  safe_free(p);
+}
+
+struct S {
+  int* _Owned p;
+  int* _Owned q;
+};
+ 
+_Safe void cast2(struct S* _Owned s) {
+  safe_free((void* _Owned)s->p);
+  safe_free((void* _Owned)s->q);
+  safe_free((void* _Owned)s);
+}
+
+int main() {
+   int* _Owned a = safe_malloc(5);
+   cast1(a);
+   struct S s = { .p = safe_malloc(1), .q = safe_malloc(2) };
+   struct S* _Owned sp = safe_malloc(s);
+   cast2(sp);
+}

@@ -1,0 +1,5 @@
+// RUN: %clang_cc1 -verify %s
+
+struct Container {
+    int *_Owned _Borrow data; // expected-error {{cannot combine '_Owned' and '_Borrow' qualifiers on the same type}}
+};

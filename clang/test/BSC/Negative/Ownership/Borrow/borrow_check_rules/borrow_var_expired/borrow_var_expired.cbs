@@ -1,0 +1,147 @@
+// RUN: %clang_cc1 -verify %s
+
+struct S {
+  int a;
+  int b;
+};
+
+void use_mut(int *_Borrow p);
+void use_immut(const int *_Borrow p);
+void use_S_mut(struct S *_Borrow a);
+void use_S_immut(const struct S *_Borrow a);
+
+void test1() {
+  int a = 1;
+  int *_Borrow p1 = &_Mut a; // expected-note {{first mut borrow occurs here}}
+  int *_Borrow p2 = &_Mut a; // expected-error {{cannot borrow `a` as mutable more than once at a time}}
+  int b = *p2;
+  int c = *p1;
+}
+
+void test2() {
+  int a = 1;
+  int *_Borrow p1 = &_Mut a; // expected-note {{mutable borrow occurs here}}
+  const int *_Borrow p2 = &_Const a; // expected-error {{cannot borrow `a` as immutable because it is also borrowed as mutable}}
+  int b = *p2;
+  int c = *p1;
+}
+
+void test3() {
+  int a = 1;
+  const int *_Borrow p1 = &_Const a; // expected-note {{immutable borrow occurs here}}
+  int *_Borrow p2 = &_Mut a; // expected-error {{cannot borrow `a` as mutable because it is also borrowed as immutable}}
+  int b = *p2;
+  int c = *p1;
+}
+
+void test4() {
+  int a = 1;
+  const int *_Borrow p1 = &_Const a;
+  const int *_Borrow p2 = &_Const a;
+  int b = *p2;
+  int c = *p1;
+}
+
+void test5() {
+  struct S s = { 1, 1 };
+  int *_Borrow p1 = &_Mut s.a;
+  int *_Borrow p2 = &_Mut s.b;
+  int b = *p2;
+  int c = *p1;
+}
+
+void test6() {
+  struct S s = { 1, 1 };
+  int *_Borrow p1 = &_Mut s.a;
+  const int *_Borrow p2 = &_Const s.b;
+  int b = *p2;
+  int c = *p1;
+}
+
+void test7() {
+  struct S s = { 1, 1 };
+  const int *_Borrow p1 = &_Const s.a;
+  int *_Borrow p2 = &_Mut s.b;
+  int b = *p2;
+  int c = *p1;
+}
+
+void test8() {
+  struct S s = { 1, 1 };
+  const int *_Borrow p1 = &_Const s.a;
+  const int *_Borrow p2 = &_Const s.b;
+  int b = *p2;
+  int c = *p1;
+}
+
+void test9() {
+  struct S s = { 1, 1 };
+  struct S *_Borrow p1 = &_Mut s; // expected-note {{first mut borrow occurs here}}
+  int *_Borrow p2 = &_Mut s.b; // expected-error {{cannot borrow `s.b` as mutable more than once at a time}}
+  int b = *p2;
+  use_S_mut(p1);
+}
+
+void test10() {
+  struct S s = {1, 1};
+  struct S *_Borrow p1 = &_Mut s; // expected-note {{mutable borrow occurs here}}
+  const int *_Borrow p2 = &_Const s.b; // expected-error {{cannot borrow `s.b` as immutable because it is also borrowed as mutable}}
+  int b = *p2;
+  use_S_mut(p1);
+}
+
+void test11() {
+  struct S s = {1, 1};
+  const struct S *_Borrow p1 = &_Const s; // expected-note {{immutable borrow occurs here}}
+  int *_Borrow p2 = &_Mut s.b; // expected-error {{cannot borrow `s.b` as mutable because it is also borrowed as immutable}}
+  int b = *p2;
+  use_S_immut(p1);
+}
+
+void test12() {
+  struct S s = { 1, 1 };
+  const struct S *_Borrow p1 = &_Const s;
+  const int *_Borrow p2 = &_Const s.b;
+  int b = *p2;
+  use_S_immut(p1);
+}
+
+void test13() {
+  struct S s = { 1, 1 };
+  int *_Borrow p1 = &_Mut s.b; // expected-note {{first mut borrow occurs here}}
+  struct S *_Borrow p2 = &_Mut s; // expected-error {{cannot borrow `s` as mutable more than once at a time}}
+  use_S_mut(p2);
+  int b = *p1;
+}
+
+void test14() {
+  struct S s = { 1, 1 };
+  const int *_Borrow p1 = &_Const s.b; // expected-note {{immutable borrow occurs here}}
+  struct S *_Borrow p2 = &_Mut s; // expected-error {{cannot borrow `s` as mutable because it is also borrowed as immutable}}
+  use_S_mut(p2);
+  int b = *p1;
+}
+
+void test15() {
+  struct S s = { 1, 1 };
+  int *_Borrow p1 = &_Mut s.b; // expected-note {{mutable borrow occurs here}}
+  const struct S *_Borrow p2 = &_Const s; // expected-error {{cannot borrow `s` as immutable because it is also borrowed as mutable}}
+  use_S_immut(p2);
+  int b = *p1;
+}
+
+void test16() {
+  struct S s = { 1, 1 };
+  const int *_Borrow p1 = &_Const s.b;
+  const struct S *_Borrow p2 = &_Const s;
+  use_S_immut(p2);
+  int b = *p1;
+}
+
+void test17() {
+  int local = 5;
+  int *_Borrow p = &_Mut local;
+  int *_Borrow p1 = &_Mut *p;
+  use_mut(p1);
+  use_mut(&_Mut *p);
+}

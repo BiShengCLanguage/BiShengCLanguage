@@ -1,0 +1,81 @@
+// RUN: %clang %s -o %test.output
+// RUN: %test.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+
+#include <stdio.h>
+
+_Owned struct Person{
+_Public:
+    int age;
+    ~Person(Person this) {
+    }
+};
+
+// nested _Owned struct
+_Owned struct Student{
+_Public:
+    int score;
+    Person p;
+    ~Student(This this) {
+    }
+};
+
+// generic case
+_Owned struct Person2<T>{
+_Public:
+    T age;
+    ~Person2(This this) {
+        printf("P2 age = %d\n", this.age); // print P2 age = **
+    }
+};
+
+// nested _Owned struct and generic case 1
+_Owned struct Student2<T>{
+_Public:
+    T score;
+    Person p;
+    ~Student2(This this) {
+        printf("S2 score = %d, S2 age = %d\n", this.score, this.p.age); // print S2 score = 80, S2 age = 22
+    }
+};
+
+// nested _Owned struct and generic case 2
+_Owned struct Student3<T1, T2>{
+_Public:
+    T1 score;
+    Person2<T2> p;
+    ~Student3(This this) {
+        printf("S3 score = %d, S3 age = %d\n", this.score, this.p.age); // print S3 score = 90, S3 age = 23
+    }
+};
+
+// Constant generic
+_Owned struct Student4<T, int N>{
+_Public:
+    T scores[N];
+    Person p;
+    ~Student4(This this) {
+        printf("S4 score = %d, S4 age = %d\n", this.scores[0], this.p.age); // print S4 score = 100, S4 age = 25
+    }
+};
+
+
+int main() {
+    Person per = {.age = 20};
+
+    Student stu = {.score = 100, .p = per};
+    stu.p.age = 25;
+
+    Person2<int> per2 = {.age = 21};
+
+    // .p cannot use per again, because per is released in stu
+    Student2<int> stu2 = {.score = 80, .p = {22}};
+
+    Student3<int, int> stu3 = {.score = 90, .p = {23}};
+    
+    Student4<int, 3> stu4 = {.scores = {100, 20, 30}, .p = {25}};
+
+    return 0;
+}

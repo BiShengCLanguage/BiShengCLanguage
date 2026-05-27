@@ -1,0 +1,6 @@
+#include "future.hbs"
+#include "stdlib.h"
+
+_Async int f(int n) {
+  return 42 + n;
+}

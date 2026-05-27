@@ -1,0 +1,15 @@
+// RUN: %clang %s -o %t.output
+// RUN: %t.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// expected-no-diagnostics
+
+_Trait F {
+
+};
+_Trait F* t1;
+
+int main() {
+    return 0;
+}

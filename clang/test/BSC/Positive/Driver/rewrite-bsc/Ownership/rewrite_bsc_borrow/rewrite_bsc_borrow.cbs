@@ -1,0 +1,79 @@
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: FileCheck --input-file=%t-rw.c %s
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// RUN: %clang -S -emit-llvm -o - %s | FileCheck %s --check-prefix=CHECK_MANGLE
+
+struct R {
+    int * _Borrow p1;
+    const int * _Borrow p2;
+};
+
+// CHECK_MANGLE: define {{.*}} @int_foo
+void int::foo(This * _Borrow this) {}
+
+typedef int * _Borrow myInt;
+typedef int* _Borrow (*PF2)(struct R);
+
+void test1() {
+    int x1 = 0;
+    int x = 0;
+    float y = 1.0;
+    const int * _Borrow p2 = &_Const x;
+    const int * _Borrow p4= (const int * _Borrow)&x;
+    int * _Borrow p7 = &_Mut *(&x);
+    int * _Borrow p = &_Mut x;
+    float * _Borrow p1 = &_Mut y;
+    myInt p3 = p;
+
+    int * _Owned p5 = __take_from_raw(&x1);
+    const int * _Borrow b6 = &_Const *p3;
+    p7 = &_Mut *p;
+    int * p8 = __move_to_raw(p5);
+}
+
+void test2() {
+    int x = 0;
+    int y = 1;
+    struct R r1 = { &_Mut x, &_Const y };
+    struct R r2 = { .p1 = &_Mut x, .p2 = &_Const y };    
+}
+
+int main() {
+    return 0;
+}
+
+// CHECK:      typedef int * myInt;
+// CHECK-EMPTY:
+// CHECK-NEXT: typedef int * (*PF2)(struct R);
+// CHECK-EMPTY:
+// CHECK-NEXT: struct R {
+// CHECK-NEXT:     int * p1;
+// CHECK-NEXT:     const int * p2;
+// CHECK-NEXT: };
+// CHECK-EMPTY:
+// CHECK-NEXT: void int_foo(int * this) {
+// CHECK-NEXT: }
+// CHECK-EMPTY:
+// CHECK-NEXT: void test1(void) {
+// CHECK-NEXT:     int x1 = 0;
+// CHECK-NEXT:     int x = 0;
+// CHECK-NEXT:     float y = 1.;
+// CHECK-NEXT:     const int * p2 = &x;
+// CHECK-NEXT:     const int * p4 = (const int *)&x;
+// CHECK-NEXT:     int * p7 = &*(&x);
+// CHECK-NEXT:     int * p = &x;
+// CHECK-NEXT:     float * p1 = &y;
+// CHECK-NEXT:     myInt p3 = p;
+// CHECK-NEXT:     int * p5 = (int *)&x1;
+// CHECK-NEXT:     const int * b6 = &*p3;
+// CHECK-NEXT:     p7 = &*p;
+// CHECK-NEXT:     int *p8 = (int *)p5;
+// CHECK-NEXT: }
+// CHECK-EMPTY:
+// CHECK-NEXT: void test2(void) {
+// CHECK-NEXT:     int x = 0;
+// CHECK-NEXT:     int y = 1;
+// CHECK-NEXT:     struct R r1 = {&x, &y};
+// CHECK-NEXT:     struct R r2 = {.p1 = &x, .p2 = &y};
+// CHECK-NEXT: }

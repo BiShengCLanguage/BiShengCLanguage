@@ -1,0 +1,17 @@
+// RUN: %clang_cc1 -verify %s
+_Owned struct A {  
+   _Public:
+   int x;
+   int y ;
+  ~A(A this){
+  }
+};                       
+A foo(){
+   A a;
+   a.x = 1; // expected-error {{assign to part of uninitialized value: `a`}}
+   return a; // expected-error {{use of uninitialized value: `a`}}
+}
+
+int main() {
+   return 0;
+}

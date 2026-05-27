@@ -1,0 +1,62 @@
+// RUN: %clang_cc1 -ast-dump -verify %s
+// expected-no-diagnostics
+
+struct S {};
+struct G<T> {};
+
+void struct S::foo1(This* _Borrow this) {}
+void struct S::foo2(const This* _Borrow this) {}
+void struct S::foo3(This* _Owned this) {
+    struct S* a = __move_to_raw(this);
+}
+void struct S::foo4(struct S* _Borrow this) {}
+void struct S::foo5(const struct S* _Borrow this) {}
+void struct S::foo6(struct S* _Owned this) {
+    struct S* a = __move_to_raw(this);
+}
+
+void struct G<T>::foo1(This* _Borrow this) {}
+void struct G<T>::foo2(const This* _Borrow this) {}
+void struct G<T>::foo3(This* _Owned this) {
+    struct G<T>* a = __move_to_raw(this);
+}
+void struct G<T>::foo4(struct G<T>* _Borrow this) {}
+void struct G<T>::foo5(const struct G<T>* _Borrow this) {}
+void struct G<T>::foo6(struct G<T>* _Owned this) {
+    struct G<T>* a = __move_to_raw(this);
+}
+
+void int::foo1(This* _Borrow this) {}
+void int::foo2(const This* _Borrow this) {}
+void int::foo3(This* _Owned this) {
+    int* a = __move_to_raw(this);
+}
+void int::foo4(int* _Borrow this) {}
+void int::foo5(const int* _Borrow this) {}
+void int::foo6(int* _Owned this) {
+    int* a = __move_to_raw(this);
+}
+
+int main() {
+    struct S s1;
+    s1.foo1();
+    s1.foo2();
+    struct S s2;
+    s2.foo4();
+    s2.foo5();
+
+    struct G<int> g1;
+    g1.foo1();
+    g1.foo2();
+    struct G<int> g2;
+    g2.foo4();
+    g2.foo5();
+
+    int a1 = 5;
+    a1.foo1();
+    a1.foo2();
+    int a2 = 5;
+    a2.foo4();
+    a2.foo5();
+    return 0;
+}

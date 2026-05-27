@@ -1,0 +1,31 @@
+// RUN: %clang_cc1 -verify %s
+// expected-no-diagnostics
+// RUN: %clang %s -o %t.output
+// RUN: %t.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+
+struct A {};
+
+int * _Owned func1(int * _Owned a) {
+	return a;
+}
+
+int * _Owned func3() {
+	int num = 1;
+	int * _Owned p = __take_from_raw(&num);
+	return p;
+}
+
+struct A func7(struct A a) {
+	return a;
+}
+
+struct A * _Owned func8(struct A * _Owned a) {
+	return a;
+}
+
+int main() {
+	return 0;
+}

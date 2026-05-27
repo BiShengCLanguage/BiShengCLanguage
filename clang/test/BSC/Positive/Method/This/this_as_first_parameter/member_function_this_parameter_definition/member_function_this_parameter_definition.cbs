@@ -1,0 +1,107 @@
+// RUN: %clang_cc1 -verify %s
+// expected-no-diagnostics
+
+struct Foo {
+  int a;
+};
+_Owned struct Bar {
+_Public:
+  int a;
+};
+
+//ok member functions definition for struct
+int struct Foo::getA(This this) {
+  return this.a;
+}
+int struct Foo::getA_2(struct Foo this) {
+  return this.a;
+}
+int struct Foo::getB(This* this) {
+  return this->a;
+}
+int struct Foo::getB_2(struct Foo* this) {
+  return this->a;
+}
+int struct Foo::getC(const This* this) {
+  return this->a;
+}
+int struct Foo::getC_2(const struct Foo* this) {
+  return this->a;
+}
+int struct Foo::getD(This* _Borrow this) {
+  return this->a;
+}
+int struct Foo::getD_2(struct Foo* _Borrow this) {
+  return this->a;
+}
+int struct Foo::getE(const This* _Borrow this) {
+  return this->a;
+}
+int struct Foo::getE_2(const struct Foo* _Borrow this) {
+  return this->a;
+}
+struct Foo* _Owned struct Foo::getF(This* _Owned this) {
+  return this;
+}
+struct Foo* _Owned struct Foo::getF_2(struct Foo* _Owned this) {
+  return this;
+}
+
+int struct Foo::getG(const This this) {
+  return this.a;
+}
+struct Foo* const struct Foo::getG_2(This* const this) { 
+  return this;
+}
+const struct Foo* _Owned struct Foo::getH(const This* _Owned this) { 
+  return this;
+}
+
+Bar Bar::getA_0(const This this) {
+  return this;
+}
+
+const Bar* _Owned Bar::getD_0(const This* _Owned this) {
+  return this;
+}
+Bar* const Bar::getE_0(This* const this) {
+  return this;
+}
+
+// ok member functions definition for _Owned struct
+Bar Bar::getA(This this) {
+  return this;
+}
+Bar Bar::getA_2(Bar this) {
+  return this;
+}
+int Bar::getB(This* this) {
+  return this->a;
+}
+int Bar::getB_2(Bar* this) {
+  return this->a;
+}
+int Bar::getC(const This* this) {
+  return this->a;
+}
+int Bar::getC_2(const Bar* this) {
+  return this->a;
+}
+int Bar::getD(This* _Borrow this) {
+  return this->a;
+}
+int Bar::getD_2(Bar* _Borrow this) {
+  return this->a;
+}
+int Bar::getE(const This* _Borrow this) {
+  return this->a;
+}
+int Bar::getE_2(const Bar* _Borrow this) {
+  return this->a;
+}
+Bar* _Owned Bar::getF(This* _Owned this) {
+  return this;
+}
+Bar* _Owned Bar::getF_2(Bar* _Owned this) {
+  return this;
+}

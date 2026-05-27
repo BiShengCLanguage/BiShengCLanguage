@@ -1,0 +1,60 @@
+// RUN: %clang %s -o %t.output
+// RUN: %t.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: FileCheck --input-file=%t-rw.c %s
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// expected-no-diagnostics
+
+#include <stdio.h>
+
+struct PollResult<T> {
+    int c;
+};
+
+_Trait Future<T> {
+    struct PollResult<T> poll(This* this, T a);
+};
+
+struct PollResult<int> int::poll(int* this, int a) {
+    struct PollResult<int> p;
+    p.c = a;
+    return p;
+}
+
+_Impl _Trait Future<int> for int;
+
+int main() {
+    int m = 0;
+    _Trait Future<int> *a = &m;
+    a = NULL;
+    return 0;
+}
+
+// CHECK:      struct PollResult_int {
+// CHECK-NEXT:   int c;
+// CHECK-NEXT: };
+// CHECK-EMPTY:
+// CHECK-NEXT: struct __Trait_Future_Vtable_int {
+// CHECK-NEXT:   struct PollResult_int (*poll)(void *, int);
+// CHECK-NEXT: };
+// CHECK-EMPTY:
+// CHECK-NEXT: struct __Trait_Future_int {
+// CHECK-NEXT:   void *data;
+// CHECK-NEXT:   struct __Trait_Future_Vtable_int *vtable;
+// CHECK-NEXT: };
+// CHECK-EMPTY:
+// CHECK-NEXT: struct PollResult_int int_poll(int *this, int a) {
+// CHECK-NEXT:   struct PollResult_int p;
+// CHECK-NEXT:   p.c = a;
+// CHECK-NEXT:   return p;
+// CHECK-NEXT: }
+// CHECK-EMPTY:
+// CHECK-NEXT: struct __Trait_Future_Vtable_int __int_trait_Future = {.poll = (struct PollResult_int (*)(void *, int))int_poll};
+// CHECK-EMPTY:
+// CHECK-NEXT: int main(void) {
+// CHECK-NEXT:   int m = 0;
+// CHECK-NEXT:   struct __Trait_Future_int a = {&m, &__int_trait_Future};
+// CHECK-NEXT:   a.data = ((void *)0) , a.vtable = ((void *)0);
+// CHECK-NEXT:   return 0;
+// CHECK-NEXT: }

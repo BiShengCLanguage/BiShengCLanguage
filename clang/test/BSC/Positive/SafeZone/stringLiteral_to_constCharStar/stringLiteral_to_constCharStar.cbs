@@ -1,0 +1,77 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+// expected-no-diagnostics
+
+typedef struct Msg {
+    int id;
+    const char* content;
+} Msg;
+
+_Safe void test_string_literal_pass(void) {
+    const char* null_ptr1 = nullptr;
+
+    const char* p1 = "hello world"; 
+
+    const char* p2 = ("nested parens");
+    
+    const char* p3 = ((("deeply nested")));
+
+    const char p4[] = "array decay test";
+    const char *p44 = p4;
+
+    char p5[6] = "abcde";
+    const char *p55 = p5;
+
+    const char* ptr_source = "original";
+    const char* ptr_copy = ptr_source;
+    
+    const char* p_char = (const char*)("hello");
+
+    Msg m1 = { 1, "success" };
+
+    Msg m3 = { .id = 2, .content = ("success with parens")};
+
+    const char* status = 1 ? "Active" : "Inactive";
+
+    const char* complex = (1 ? ("Option A") : (("Option B")));
+
+    char local_char1[4]={0};
+
+    char * charP = "hello";
+
+    const char local_char2[] = {"hello"}; 
+    
+}
+
+typedef struct {
+  unsigned int isDir;
+  const char *fileName;
+} ClrFileRegInfo1;
+
+_Safe void foo1(void) {
+  const char *p = "hello";
+  ClrFileRegInfo1 initNotDeleteInfos[] = {
+    {1, "f1"},
+    {1, "f2"},
+    {0, "f3"},
+    {0, "f4"},
+  };
+}
+
+typedef struct {
+  unsigned int isDir;
+  char *fileName;
+} ClrFileRegInfo2;
+
+_Safe void foo2(void) {
+  ClrFileRegInfo2 initNotDeleteInfos[] = {
+    {1, "f1"},
+    {1, "f2"},
+    {0, "f3"},
+    {0, "f4"},
+  };
+}
+
+int main(){
+
+    return 0;
+}

@@ -1,0 +1,23 @@
+// RUN: %clang %s -o %test.output
+// RUN: %test.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+int y  = 0;
+_Owned struct B{
+    ~B(B this){
+       y++;
+    }
+};
+_Owned struct A {
+_Public:
+  static B b;
+  ~A( A this) {
+    y++;
+  }
+};
+int main() {
+    B b ={};
+    A a ={b};
+   return y-1;
+}

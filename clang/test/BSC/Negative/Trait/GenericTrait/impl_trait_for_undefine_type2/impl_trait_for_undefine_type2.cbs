@@ -1,0 +1,11 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+_Trait F<T> {
+  T foo(This* this);
+};
+
+int int::foo(int* this) {
+  return 10;
+}
+
+_Impl _Trait F<int> for struct S; // expected-error {{function 'foo' in '_Trait F<int>' is not implemented for 'struct S'}}

@@ -1,0 +1,47 @@
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: FileCheck --input-file=%t-rw.c %s
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+
+struct S3<T> {
+  T t;
+};
+
+struct S4<U> {
+  U u;
+};
+
+struct S1 {
+};
+
+struct S2 {
+};
+
+void test(S4<S3<struct S1 *>> s) {
+}
+
+int main() {
+    return 0;
+}
+
+
+// CHECK: struct S3_struct_S1_P {
+// CHECK-NEXT:   struct S1 *t;
+// CHECK-NEXT: };
+// CHECK-EMPTY:
+// CHECK-NEXT: struct S4_struct_S3_struct_S1_P {
+// CHECK-NEXT:   struct S3_struct_S1_P u;
+// CHECK-NEXT: };
+// CHECK-EMPTY:
+// CHECK-NEXT: struct S1 {
+// CHECK-NEXT: };
+// CHECK-EMPTY:
+// CHECK-NEXT: struct S2 {
+// CHECK-NEXT: };
+// CHECK-EMPTY:
+// CHECK-NEXT: void test(struct S4_struct_S3_struct_S1_P s) {
+// CHECK-NEXT: }
+// CHECK-EMPTY:
+// CHECK-NEXT: int main() {
+// CHECK-NEXT:   return 0;
+// CHECK-NEXT: }

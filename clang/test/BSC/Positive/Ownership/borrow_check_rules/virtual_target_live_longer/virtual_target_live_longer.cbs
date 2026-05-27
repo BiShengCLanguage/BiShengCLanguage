@@ -1,0 +1,65 @@
+// RUN: %clang %s -o %test.output
+// RUN: %test.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// expected-no-diagnostics
+
+#include <stdlib.h>
+
+struct S {
+  int a;
+  int *_Borrow p1;
+  int *_Owned p2;
+};
+
+void use_mut(int *_Borrow p) {}
+
+T *_Owned safe_malloc<T>(T value) {
+  T *p = (T *) malloc( sizeof(T) );
+  *p = value;
+  return __take_from_raw(p);
+}
+
+void free_owned<T>(T *_Owned p) {
+  free( __move_to_raw(p) );
+}
+
+void test1() {
+  int *a = (int *)malloc(sizeof(int));
+  int *_Borrow p = &_Mut *a;
+  use_mut(p);
+  free(a);
+}
+
+void test2(int *a) {
+  int *_Borrow p = &_Mut *a;
+  use_mut(p);
+  free(a);
+}
+
+void test3(int *_Borrow p) {
+  int *_Borrow p1 = &_Mut *p;
+  use_mut(p1);
+}
+
+void test4(struct S s) {
+  int *_Borrow p3 = &_Mut s.a;
+  use_mut(p3);
+  int *_Borrow p4 = s.p1;
+  use_mut(p4);
+  int *_Borrow p5 = &_Mut *s.p2;
+  use_mut(p5); 
+  free_owned<int>(s.p2);
+}
+
+int main() {
+  int local = 5;
+  int *a = (int *)malloc(sizeof(int));
+  test1();
+  test2(a);
+  test3(&_Mut local);
+  struct S s = { .a = 5, .p1 = &_Mut local, .p2 = safe_malloc<int>(5) };
+  test4(s);
+  return 0;
+}

@@ -1,0 +1,58 @@
+// RUN: %clang %s -o %t.output
+// RUN: %t.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: FileCheck --input-file=%t-rw.c %s
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// RUN: %clang -rewrite-bsc -line %s -o %t-rwline.c
+// RUN: FileCheck --input-file=%t-rwline.c %s --check-prefix=CHECK
+// RUN: FileCheck --input-file=%t-rwline.c %s --check-prefix=CHECK-L
+// expected-no-diagnostics
+
+_Trait F {
+  int foo(This* this);
+};
+
+// CHECK-L: #line 17 "{{.*}}.cbs"
+int int::foo(int* this) {
+  return 0;
+}
+
+_Impl _Trait F for int;
+
+// CHECK-L: #line 24 "{{.*}}.cbs"
+_Trait F* get() {
+  int a = 1;
+  return &a;
+};
+
+// CHECK-L: #line 30 "{{.*}}.cbs"
+int main() {
+  _Trait F* f = get();
+  return 0;
+}
+
+// CHECK:      struct __Trait_F_Vtable {
+// CHECK-NEXT:   int (*foo)(void *);
+// CHECK-NEXT: };
+
+// CHECK:      struct __Trait_F {
+// CHECK-NEXT:   void *data;
+// CHECK-NEXT:   struct __Trait_F_Vtable *vtable;
+// CHECK-NEXT: };
+
+// CHECK:      int int_foo(int *this) {
+// CHECK-NEXT:   return 0;
+// CHECK-NEXT: }
+
+// CHECK:      struct __Trait_F_Vtable __int_trait_F = {.foo = (int (*)(void *))int_foo};
+
+// CHECK:      struct __Trait_F get(void) {
+// CHECK-NEXT:   int a = 1;
+// CHECK-NEXT:   return (struct __Trait_F){.data = &a, .vtable = &__int_trait_F};
+// CHECK-NEXT: }
+
+// CHECK:      int main(void) {
+// CHECK-NEXT:   struct __Trait_F f = get();
+// CHECK-NEXT:   return 0;
+// CHECK-NEXT: }

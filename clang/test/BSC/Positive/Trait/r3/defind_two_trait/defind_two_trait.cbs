@@ -1,0 +1,113 @@
+// RUN: %clang %s -o %t.output
+// RUN: %t.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: FileCheck --input-file=%t-rw.c %s
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// expected-no-diagnostics
+
+#include <stdlib.h>
+#include <stdio.h>
+_Trait F {
+  int foo(This* this);
+};
+
+_Trait T {
+  int too(This* this);
+};
+
+int int::foo(int* this) {
+  return 0;
+}
+
+int int::too(int* this) {
+  return *this * 10;
+}
+
+_Impl _Trait F for int;
+_Impl _Trait T for int;
+
+_Trait F* get(_Trait T* t) {
+  int* c = malloc(sizeof(int));
+  *c = 3;
+  return c;
+}
+
+int main() {
+  int a = 3;
+  _Trait T* t = &a;
+  int b = t->too();
+
+  _Trait F* f = get(&b);
+  int c = f->foo();
+
+  return 0;
+}
+
+// CHECK:      #include <stdio.h>
+// CHECK:      #include <stdlib.h>
+
+// CHECK:      struct __Trait_F_Vtable {
+// CHECK-NEXT:   int (*foo)(void *);
+// CHECK-NEXT: };
+
+// CHECK:      struct __Trait_F {
+// CHECK-NEXT:     void *data;
+// CHECK-NEXT:     struct __Trait_F_Vtable *vtable;
+// CHECK-NEXT: };
+
+// CHECK:      struct __Trait_F_Owned {
+// CHECK-NEXT:     void * data;
+// CHECK-NEXT:     struct __Trait_F_Vtable *vtable;
+// CHECK-NEXT: };
+
+// CHECK:      struct __Trait_F_Borrow {
+// CHECK-NEXT:     void * data;
+// CHECK-NEXT:     struct __Trait_F_Vtable *vtable;
+// CHECK-NEXT: };
+
+// CHECK:      struct __Trait_T_Vtable {
+// CHECK-NEXT:   int (*too)(void *);
+// CHECK-NEXT: };
+
+// CHECK:      struct __Trait_T {
+// CHECK-NEXT:   void *data;
+// CHECK-NEXT:   struct __Trait_T_Vtable *vtable;
+// CHECK-NEXT: };
+
+// CHECK:      struct __Trait_T_Owned {
+// CHECK-NEXT:     void * data;
+// CHECK-NEXT:     struct __Trait_T_Vtable *vtable;
+// CHECK-NEXT: };
+
+// CHECK:      struct __Trait_T_Borrow {
+// CHECK-NEXT:     void * data;
+// CHECK-NEXT:     struct __Trait_T_Vtable *vtable;
+// CHECK-NEXT: };
+
+// CHECK:      int int_foo(int *this) {
+// CHECK-NEXT:   return 0;
+// CHECK-NEXT: }
+
+// CHECK:      int int_too(int *this) {
+// CHECK-NEXT:   return *this * 10;
+// CHECK-NEXT: }
+
+// CHECK:      struct __Trait_F_Vtable __int_trait_F = {.foo = (int (*)(void *))int_foo};
+
+// CHECK:      struct __Trait_T_Vtable __int_trait_T = {.too = (int (*)(void *))int_too};
+
+// CHECK:      struct __Trait_F get(struct __Trait_T t) {
+// CHECK-NEXT:   int *c = malloc(sizeof(int));
+// CHECK-NEXT:   *c = 3;
+// CHECK-NEXT:   return (struct __Trait_F){.data = c, .vtable = &__int_trait_F};
+// CHECK-NEXT: }
+
+// CHECK:      int main(void) {
+// CHECK-NEXT:   int a = 3;
+// CHECK-NEXT:   struct __Trait_T t = {&a, &__int_trait_T};
+// CHECK-NEXT:   int b = t.vtable->too(t.data);
+// CHECK-NEXT:   struct __Trait_F f = get((struct __Trait_T){.data = &b, .vtable = &__int_trait_T});
+// CHECK-NEXT:   int c = f.vtable->foo(f.data);
+// CHECK-NEXT:   return 0;
+// CHECK-NEXT: }

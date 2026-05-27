@@ -1,0 +1,98 @@
+// RUN: %clang %s -o %t.output
+// RUN: %t.output
+// expected-no-diagnostics
+
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+
+// Test with serialization:
+// RUN: %clang_cc1 -triple x86_64-unknown-unknown -emit-pch -o %t %s
+// RUN: %clang_cc1 -x bsc -triple x86_64-unknown-unknown -include-pch %t -ast-dump-all /dev/null \
+// RUN: | sed -e "s/ <undeserialized declarations>//" -e "s/ imported//" \
+// RUN: | FileCheck --strict-whitespace %s
+
+struct R {
+  int *_Borrow p1;
+  const int *_Borrow p2;
+};
+
+void int::foo(This *_Borrow this) {}
+
+typedef int *_Borrow myInt;
+typedef int *_Borrow (*PF2)(struct R);
+
+void test() {
+  int x1 = 0;
+  int x = 0;
+  float y = 1.0;
+  const int *_Borrow p4= (const int *_Borrow)&x;
+  const int *_Borrow p2 = &_Const x;
+  int *_Borrow p7 = &_Mut *(&x);
+  int *_Borrow p = &_Mut x;
+  float *_Borrow p1 = &_Mut y;
+  myInt p3 = p;
+
+  int *_Owned p5 = __take_from_raw(&x1);
+  const int *_Borrow b6 = &_Const *p3;
+  p7 = &_Mut *p;
+  int *p8 = __move_to_raw(p5);
+}
+
+int main() {
+    return 0;
+}
+
+// CHECK: FunctionDecl 0x{{[^ ]*}} <line:[[@LINE-21]]:1, line:[[@LINE-6]]:1> line:[[@LINE-21]]:6 test 'void (void)'
+// CHECK-NEXT: CompoundStmt 0x{{[^ ]*}} <col:{{[0-9]+}}, line:[[@LINE-7]]:1>
+// CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-22]]:3, col:{{[0-9]+}}>
+// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:{{[0-9]+}}, col:{{[0-9]+}}> col:{{[0-9]+}} used x1 'int' cinit
+// CHECK-NEXT: IntegerLiteral 0x{{[^ ]*}} <col:{{[0-9]+}}> 'int' 0
+// CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-24]]:3, col:{{[0-9]+}}>
+// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:{{[0-9]+}}, col:{{[0-9]+}}> col:{{[0-9]+}} used x 'int' cinit
+// CHECK-NEXT: IntegerLiteral 0x{{[^ ]*}} <col:{{[0-9]+}}> 'int' 0
+// CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-26]]:3, col:{{[0-9]+}}>
+// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:{{[0-9]+}}, col:{{[0-9]+}}> col:{{[0-9]+}} used y 'float' cinit
+// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:{{[0-9]+}}> 'float' <FloatingCast>
+// CHECK-NEXT: FloatingLiteral 0x{{[^ ]*}} <col:{{[0-9]+}}> 'double' 1.000000e+00
+// CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-29]]:3, col:{{[0-9]+}}>
+// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:{{[0-9]+}}, col:{{[0-9]+}}> col:{{[0-9]+}} p4 'const int *_Borrow' cinit
+// CHECK-NEXT: CStyleCastExpr 0x{{[^ ]*}} <col:{{[0-9]+}}, col:{{[0-9]+}}> 'const int *_Borrow' <NoOp>
+// CHECK-NEXT: UnaryOperator 0x{{[^ ]*}} <col:{{[0-9]+}}, col:{{[0-9]+}}> 'int *' prefix '&' cannot overflow
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:{{[0-9]+}}> 'int' lvalue Var 0x{{[^ ]*}} 'x' 'int'
+// CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-33]]:3, col:{{[0-9]+}}>
+// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:{{[0-9]+}}, col:{{[0-9]+}}> col:{{[0-9]+}} p2 'const int *_Borrow' cinit
+// CHECK-NEXT: UnaryOperator 0x{{[^ ]*}} <col:{{[0-9]+}}, col:{{[0-9]+}}> 'const int *_Borrow' prefix '&' cannot overflow
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:{{[0-9]+}}> 'int' lvalue Var 0x{{[^ ]*}} 'x' 'int'
+// CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-36]]:3, col:{{[0-9]+}}>
+// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:{{[0-9]+}}, col:{{[0-9]+}}> col:{{[0-9]+}} used p7 'int *_Borrow' cinit
+// CHECK-NEXT: ParenExpr 0x{{[^ ]*}} <col:{{[0-9]+}}, col:{{[0-9]+}}> 'int *'
+// CHECK-NEXT: UnaryOperator 0x{{[^ ]*}} <col:{{[0-9]+}}, col:{{[0-9]+}}> 'int *' prefix '&' cannot overflow
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:{{[0-9]+}}> 'int' lvalue Var 0x{{[^ ]*}} 'x' 'int'
+// CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-40]]:3, col:{{[0-9]+}}>
+// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:{{[0-9]+}}, col:{{[0-9]+}}> col:{{[0-9]+}} used p 'int *_Borrow' cinit
+// CHECK-NEXT: UnaryOperator 0x{{[^ ]*}} <col:{{[0-9]+}}, col:{{[0-9]+}}> 'int *_Borrow' prefix '&' cannot overflow
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:{{[0-9]+}}> 'int' lvalue Var 0x{{[^ ]*}} 'x' 'int'
+// CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-43]]:3, col:{{[0-9]+}}>
+// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:{{[0-9]+}}, col:{{[0-9]+}}> col:{{[0-9]+}} p1 'float *_Borrow' cinit
+// CHECK-NEXT: UnaryOperator 0x{{[^ ]*}} <col:{{[0-9]+}}, col:{{[0-9]+}}> 'float *_Borrow' prefix '&' cannot overflow
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:{{[0-9]+}}> 'float' lvalue Var 0x{{[^ ]*}} 'y' 'float'
+// CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-46]]:3, col:{{[0-9]+}}>
+// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:{{[0-9]+}}, col:{{[0-9]+}}> col:{{[0-9]+}} used p3 'myInt':'int *_Borrow' cinit
+// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:{{[0-9]+}}> 'int *_Borrow' <LValueToRValue>
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:{{[0-9]+}}> 'int *_Borrow' lvalue Var 0x{{[^ ]*}} 'p' 'int *_Borrow'
+// CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-48]]:3, col:{{[0-9]+}}>
+// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:{{[0-9]+}}, col:{{[0-9]+}}> col:{{[0-9]+}} used p5 'int *_Owned' cinit
+// CHECK-NEXT: CallExpr 0x{{[^ ]*}} <col:{{[0-9]+}}, col:{{[0-9]+}}> 'int *_Owned _Nullable':'int *_Owned'
+// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:{{[0-9]+}}> 'void (*)()' <BuiltinFnToFnPtr>
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:{{[0-9]+}}> '<builtin fn type>' Function 0x{{[^ ]*}} '__take_from_raw' 'void ()'
+// CHECK-NEXT: UnaryOperator 0x{{[^ ]*}} <col:{{[0-9]+}}, col:{{[0-9]+}}> 'int *' prefix '&' cannot overflow
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:{{[0-9]+}}> 'int' lvalue Var 0x{{[^ ]*}} 'x1' 'int'
+// CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-54]]:3, col:{{[0-9]+}}>
+// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:{{[0-9]+}}, col:{{[0-9]+}}> col:{{[0-9]+}} b6 'const int *_Borrow' cinit
+// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:{{[0-9]+}}> 'int *_Borrow' <LValueToRValue>
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:{{[0-9]+}}> 'myInt':'int *_Borrow' lvalue Var 0x{{[^ ]*}} 'p3' 'myInt':'int *_Borrow'
+// CHECK-NEXT: BinaryOperator 0x{{[^ ]*}} <line:[[@LINE-57]]:3, col:{{[0-9]+}}> 'int *_Borrow' '='
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:{{[0-9]+}}> 'int *_Borrow' lvalue Var 0x{{[^ ]*}} 'p7' 'int *_Borrow'
+// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:{{[0-9]+}}> 'int *_Borrow' <LValueToRValue>
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:{{[0-9]+}}> 'int *_Borrow' lvalue Var 0x{{[^ ]*}} 'p' 'int *_Borrow'

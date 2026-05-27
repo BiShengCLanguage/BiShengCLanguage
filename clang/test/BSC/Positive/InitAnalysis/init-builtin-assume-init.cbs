@@ -1,0 +1,101 @@
+// RUN: %clang_cc1 -fsyntax-only -uninit-check=all -verify %s
+// expected-no-diagnostics
+
+// Test __assume_initialized: marks a variable as initialized at
+// this program point (path-sensitive). Only allowed in _Unsafe zones.
+
+_Safe void use_int(int x);
+
+struct Pair { int a; int b; };
+_Safe void use_pair(struct Pair p);
+
+// Basic: scalar.
+_Safe void test_basic(void) {
+    int x;
+    _Unsafe { __assume_initialized(&x); }
+    use_int(x); // ok
+}
+
+// Struct: all fields treated as initialized.
+_Safe void test_struct(void) {
+    struct Pair s;
+    _Unsafe { __assume_initialized(&s); }
+    use_pair(s); // ok
+    use_int(s.a); // ok
+    use_int(s.b); // ok
+}
+
+// In branch: both paths call builtin → OK at merge.
+_Safe void test_branch_both(int cond) {
+    int x;
+    if (cond) {
+        _Unsafe { __assume_initialized(&x); }
+    } else {
+        _Unsafe { __assume_initialized(&x); }
+    }
+    use_int(x); // ok — initialized on both paths
+}
+
+// After assignment + builtin: still OK.
+_Safe void test_after_assign(void) {
+    int x;
+    x = 10;
+    _Unsafe { __assume_initialized(&x); }
+    use_int(x); // ok
+}
+
+// Multiple variables: each independently.
+_Safe void test_multiple(void) {
+    int a, b;
+    _Unsafe { __assume_initialized(&a); }
+    b = 2;
+    use_int(a); // ok
+    use_int(b); // ok
+}
+
+// Pointer variable: builtin marks the pointer itself as initialized.
+// Uses -uninit-check=all style (raw pointer) since _Borrow requires init at decl.
+void use_raw_ptr(int *p);
+
+void test_pointer(void) {
+    int *p;
+    _Unsafe { __assume_initialized(&p); }
+    use_raw_ptr(p); // ok
+}
+
+// Pointer to initialized value, deref ok.
+_Safe void test_ptr_deref(void) {
+    int x = 42;
+    int *_Borrow p = &_Mut x;
+    use_int(*p); // ok
+}
+
+// Array: &arr marks array as initialized.
+void test_array(void) {
+    int arr[3];
+    _Unsafe { __assume_initialized(&arr); }
+    use_int(arr[0]); // ok
+}
+
+// Whole-array field as leaf: &x.arr addresses the array as a whole (no
+// subscript), so it's accepted and marks the array field initialized.
+struct WithArr { int arr[3]; };
+_Safe void use_with_arr(struct WithArr w);
+
+_Safe void test_whole_array_field(void) {
+    struct WithArr w;
+    _Unsafe { __assume_initialized(&w.arr); }
+    use_with_arr(w); // ok — sole field covered, struct promoted
+}
+
+// Nested struct field: &x.inner.f is accepted (pure Field path).
+struct Leaf { int x; };
+struct Nest { struct Leaf l; int y; };
+_Safe void use_nest(struct Nest n);
+
+_Safe void test_nested_field(void) {
+    struct Nest n;
+    _Unsafe { __assume_initialized(&n.l.x); }
+    n.y = 0;
+    use_nest(n); // ok — l.x + y → promotes l → promotes n
+}

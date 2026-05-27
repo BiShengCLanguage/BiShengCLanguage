@@ -1,0 +1,5 @@
+// RUN: %clang_cc1 -verify %s
+
+void test<T switch>() { }
+// expected-error@-1 {{unknown type name 'T'}}
+// expected-error@-2 {{expected ',' or '>' in template-parameter-list}}

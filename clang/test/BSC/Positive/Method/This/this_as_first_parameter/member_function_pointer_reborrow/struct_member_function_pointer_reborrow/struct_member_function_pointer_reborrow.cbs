@@ -1,0 +1,206 @@
+// RUN: %clang %s -o %t.output
+// RUN: %t.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: FileCheck --input-file=%t-rw.c %s
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// expected-no-diagnostics
+
+#include <stdlib.h>
+#include <stdio.h>
+
+struct Foo {
+  int a;
+};
+
+T* _Owned safe_malloc<T>(T value);
+_Safe void free_owned<T>(T* _Owned p);
+
+T* _Owned safe_malloc<T>(T value) {
+  T * p = (T *) malloc( sizeof(T) );
+  *p = value;
+  return __take_from_raw(p);
+}
+
+_Safe void free_owned<T>(T* _Owned p) {
+  _Unsafe free( __move_to_raw(p) );
+}
+
+int struct Foo::getB(This* this) {
+  this->a = 3;
+  printf("this->a in getB: %d\n", this->a);
+  return this->a;
+}
+
+int struct Foo::getB_2(const This* this) {
+  printf("this->a in getB_2: %d\n", this->a);
+  return this->a;
+}
+
+_Safe int struct Foo::getC(This* _Borrow this) {
+  this->a = 2;
+  _Unsafe {
+    printf("this->a in getC: %d\n", this->a);
+  }
+  return this->a;
+}
+
+_Safe int struct Foo::getC_2(const This* _Borrow this) {
+  _Unsafe {
+    printf("this->a in getC_2: %d\n", this->a);
+  }
+  return this->a;
+}
+
+_Safe void struct Foo::getD(This* _Owned this) {
+  free_owned<struct Foo>(this);
+}
+
+void test_non_pointer_This_call_reborrow() {
+  printf("test_non_pointer_This_call_reborrow:\n");
+  struct Foo foo = {.a = 1};
+  int b = foo.getB();
+  int b_2 = foo.getB_2();
+  _Safe {
+    int c = foo.getC();
+    int c_2 = foo.getC_2();
+  }
+  printf("this->a in test: %d\n", foo.a);
+}
+
+void test_raw_pointer_call_reborrow() {
+  printf("test_raw_pointer_call_reborrow:\n");
+  struct Foo foo = {.a = 1};
+  struct Foo * foo_p = &foo;
+  int b = foo_p->getB();
+  int b_2 = foo_p->getB_2();
+  int c = foo_p->getC();
+  int c_2 = foo_p->getC_2();
+  printf("this->a in test: %d\n", foo.a);
+}
+
+void test_const_raw_pointer_call_reborrow() {
+  printf("test_const_raw_pointer_call_reborrow:\n");
+  struct Foo foo = {.a = 1};
+  const struct Foo* c_foo_p = &foo;
+  int b_2 = c_foo_p->getB_2();
+  int c_2 = c_foo_p->getC_2();
+  printf("this->a in test: %d\n", foo.a);
+}
+
+void test_borrow_pointer_call_reborrow() {
+  printf("test_borrow_pointer_call_reborrow:\n");
+  struct Foo foo = {.a = 1};
+  struct Foo* _Borrow c_foo_mut = &_Mut foo;
+  int b_2 = c_foo_mut->getB();
+  int c_2 = c_foo_mut->getC();
+  printf("this->a in test: %d\n", foo.a);
+}
+
+void test_owned_pointer_call_reborrow() {
+  printf("test_owned_pointer_call_reborrow:\n");
+  struct Foo foo = {.a = 1};
+  struct Foo * _Owned foo_owned = safe_malloc<struct Foo>(foo);
+  int b = foo_owned->getB();
+  int b_2 = foo_owned->getB_2();
+  _Safe {
+    int c = foo_owned->getC();
+    int c_2 = foo_owned->getC_2();
+    foo_owned->getD();
+  }
+  printf("this->a in test: %d\n", foo.a);
+}
+
+int main() {
+  test_non_pointer_This_call_reborrow();
+  test_raw_pointer_call_reborrow();
+  test_const_raw_pointer_call_reborrow();
+  test_borrow_pointer_call_reborrow();
+  test_owned_pointer_call_reborrow();
+  return 0;
+}
+
+// CHECK: int struct_Foo_getB(struct Foo *this) {
+// CHECK-NEXT:     this->a = 3;
+// CHECK-NEXT:     printf("this->a in getB: %d\n", this->a);
+// CHECK-NEXT:     return this->a;
+// CHECK-NEXT: }
+
+// CHECK: int struct_Foo_getB_2(const struct Foo *this) {
+// CHECK-NEXT:     printf("this->a in getB_2: %d\n", this->a);
+// CHECK-NEXT:     return this->a;
+// CHECK-NEXT: }
+
+// CHECK: int struct_Foo_getC(struct Foo * this) {
+// CHECK-NEXT:     this->a = 2;
+// CHECK-NEXT:     {
+// CHECK-NEXT:         printf("this->a in getC: %d\n", this->a);
+// CHECK-NEXT:     }
+// CHECK-NEXT:     return this->a;
+// CHECK-NEXT: }
+
+// CHECK: int struct_Foo_getC_2(const struct Foo * this) {
+// CHECK-NEXT:     {
+// CHECK-NEXT:         printf("this->a in getC_2: %d\n", this->a);
+// CHECK-NEXT:     }
+// CHECK-NEXT:     return this->a;
+// CHECK-NEXT: }
+
+// CHECK: void struct_Foo_getD(struct Foo * this) {
+// CHECK-NEXT:     free_owned_struct_Foo(this);
+// CHECK-NEXT: }
+
+// CHECK: void test_non_pointer_This_call_reborrow(void) {
+// CHECK-NEXT:     printf("test_non_pointer_This_call_reborrow:\n");
+// CHECK-NEXT:     struct Foo foo = {.a = 1};
+// CHECK-NEXT:     int b = struct_Foo_getB(&foo);
+// CHECK-NEXT:     int b_2 = struct_Foo_getB_2(&foo);
+// CHECK-NEXT:     {
+// CHECK-NEXT:         int c = struct_Foo_getC(&foo);
+// CHECK-NEXT:         int c_2 = struct_Foo_getC_2(&foo);
+// CHECK-NEXT:     }
+// CHECK-NEXT:     printf("this->a in test: %d\n", foo.a);
+// CHECK-NEXT: }
+
+// CHECK: void test_raw_pointer_call_reborrow(void) {
+// CHECK-NEXT:     printf("test_raw_pointer_call_reborrow:\n");
+// CHECK-NEXT:     struct Foo foo = {.a = 1};
+// CHECK-NEXT:     struct Foo *foo_p = &foo;
+// CHECK-NEXT:     int b = struct_Foo_getB(foo_p);
+// CHECK-NEXT:     int b_2 = struct_Foo_getB_2(foo_p);
+// CHECK-NEXT:     int c = struct_Foo_getC(&*foo_p);
+// CHECK-NEXT:     int c_2 = struct_Foo_getC_2(&*foo_p);
+// CHECK-NEXT:     printf("this->a in test: %d\n", foo.a);
+// CHECK-NEXT: }
+
+// CHECK: void test_const_raw_pointer_call_reborrow(void) {
+// CHECK-NEXT:     printf("test_const_raw_pointer_call_reborrow:\n");
+// CHECK-NEXT:     struct Foo foo = {.a = 1};
+// CHECK-NEXT:     const struct Foo *c_foo_p = &foo;
+// CHECK-NEXT:     int b_2 = struct_Foo_getB_2(c_foo_p);
+// CHECK-NEXT:     int c_2 = struct_Foo_getC_2(&*c_foo_p);
+// CHECK-NEXT:     printf("this->a in test: %d\n", foo.a);
+// CHECK-NEXT: }
+
+// CHECK: void test_borrow_pointer_call_reborrow(void) {
+// CHECK-NEXT:     printf("test_borrow_pointer_call_reborrow:\n");
+// CHECK-NEXT:     struct Foo foo = {.a = 1};
+// CHECK-NEXT:     struct Foo * c_foo_mut = &foo;
+// CHECK-NEXT:     int b_2 = struct_Foo_getB(c_foo_mut);
+// CHECK-NEXT:     int c_2 = struct_Foo_getC(c_foo_mut);
+// CHECK-NEXT:     printf("this->a in test: %d\n", foo.a);
+// CHECK-NEXT: }
+
+// CHECK: void test_owned_pointer_call_reborrow(void) {
+// CHECK-NEXT:     printf("test_owned_pointer_call_reborrow:\n");
+// CHECK-NEXT:     struct Foo foo = {.a = 1};
+// CHECK-NEXT:     struct Foo * foo_owned = safe_malloc_struct_Foo(foo);
+// CHECK-NEXT:     int b = struct_Foo_getB(&*foo_owned);
+// CHECK-NEXT:     int b_2 = struct_Foo_getB_2(&*foo_owned);
+// CHECK-NEXT:     {
+// CHECK-NEXT:         int c = struct_Foo_getC(&*foo_owned);
+// CHECK-NEXT:         int c_2 = struct_Foo_getC_2(&*foo_owned);
+// CHECK-NEXT:         struct_Foo_getD(foo_owned);
+// CHECK-NEXT:     }
+// CHECK-NEXT:     printf("this->a in test: %d\n", foo.a);
+// CHECK-NEXT: }

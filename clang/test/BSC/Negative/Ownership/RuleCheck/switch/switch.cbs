@@ -1,0 +1,237 @@
+// RUN: %clang_cc1 -verify %s
+
+void func1(int n) {
+    int num = 5;
+    int * _Owned a = __take_from_raw(&num);
+    int * _Owned b;
+    switch (n) {
+        case 0:
+            break;
+        case 1:
+            b = a;
+            break;
+        case 4:
+            b = a;
+            break;
+        case 5:
+            break;
+        default:
+            break;
+    }
+    b = __take_from_raw(&num); // expected-error {{assign to _Owned value: `b`}}
+} // expected-error {{memory leak of value: `a`}} expected-error {{memory leak of value: `b`}}
+
+void func2(int n) {
+    int num = 5;
+    int * _Owned a = __take_from_raw(&num);
+    int * _Owned b;
+    switch (n) {
+        case 0: {
+            num = 1;
+            break;
+        }
+        case 1: {
+            b = a;
+            break;
+        }
+        case 4: {
+            b = a;
+            break;
+        }
+        case 5: {
+            break;
+        }
+        default: {
+            break;
+        }
+    }
+    b = __take_from_raw(&num); // expected-error {{assign to _Owned value: `b`}}
+} // expected-error {{memory leak of value: `a`}} expected-error {{memory leak of value: `b`}}
+
+void func3(int n) {
+    int num = 5;
+    int * _Owned a;
+    switch (n) {
+        case 0:
+            if (num > 0) {
+                a = __take_from_raw(&num);
+            }
+            break;
+        case 1:
+            break;
+        case 4:
+            break;
+        case 5:
+            break;
+        default:
+            break;
+    }
+}  // expected-error {{memory leak of value: `a`}}
+
+void func4(int n) {
+    int num = 5;
+    int * _Owned a;
+    switch (n) {
+        case 0:
+            if (num > 0) {
+                a = __take_from_raw(&num);
+            }
+            break;
+        case 1: {
+            a = __take_from_raw(&num);
+            break;
+        }
+        case 2:
+            a = __take_from_raw(&num);
+        case 4: {
+            a = __take_from_raw(&num); // expected-error {{assign to _Owned value: `a`}}
+        }
+            break;
+        case 5:
+            break;
+        default:
+            break;
+    }
+    int * b = __move_to_raw(a); // expected-error {{use of possibly uninitialized value: `a`}}
+}
+
+void func5(int n) {
+    int num = 5;
+    int * _Owned a;
+    switch (n) {
+        case 0:
+            for (int i = 0; i < 10; i++) {
+                if (n > 4) {
+                    a = __take_from_raw(&num);
+                    break;
+                }
+            }
+        case 1:
+            a = __take_from_raw(&num); // expected-error {{assign to _Owned value: `a`}}
+            break;
+        case 4:
+            for (int i = 0; i < 10; i++)
+                break;
+        case 5:
+            break;
+        default:
+            break;
+    }
+} // expected-error {{memory leak of value: `a`}}
+
+void func6(int n) {
+    int num = 5;
+    int * _Owned a;
+    switch (n) {
+        case 1:
+            a = __take_from_raw(&num);
+            for (int i = 0; i < 10; i++)
+                break;
+        case 2:
+            a = __take_from_raw(&num); // expected-error {{assign to _Owned value: `a`}}
+            break;
+        default:
+            break;
+    }
+} // expected-error {{memory leak of value: `a`}}
+
+void func7(int n) {
+    int num = 5;
+    int * _Owned a = __take_from_raw(&num);
+    int * _Owned b;
+    switch (n) {
+        case 0 : {
+            if (num > 0)
+                b = a;
+
+            if (num < 5)
+                b = a; // expected-error {{assign to _Owned value: `b`}} expected-error {{use of moved value: `a`}}
+            break;
+        }
+        case 1:
+            b = a;
+            {
+                b = a; // expected-error {{assign to _Owned value: `b`}} expected-error {{use of moved value: `a`}}
+                break;
+            }
+        case 4:
+            b = a;
+            for (int i = 0; i < 10; i++)
+                break;
+        case 5:
+            b = __take_from_raw(&num); // expected-error {{assign to _Owned value: `b`}}
+        default: {
+            break;
+        }
+    }
+} // expected-error {{memory leak of value: `a`}} expected-error {{memory leak of value: `b`}}
+
+void func8(int n) {
+    int num = 5;
+    int * _Owned a = __take_from_raw(&num);
+    int * _Owned b;
+    switch (n) {
+        case 0: {
+            b = a;
+            break;
+        }
+        case 1: {
+            b = a;
+            break;
+        }
+        case 4: {
+            b = a;
+            break;
+        }
+        case 5: {
+            b = a;
+            break;
+        }
+        default: {
+            b = a;
+            int * c = __move_to_raw(b);
+            break;
+        }
+    }
+} // expected-error {{memory leak of value: `b`}}
+
+void func9(int n) {
+    int num = 5;
+    int * _Owned a = __take_from_raw(&num);
+    int * _Owned b;
+    switch (n) {
+        case 0: {
+            b = a;
+            for (int i = 0; i < 10; i++)
+                break;
+            break;
+        }
+        case 1: {
+            b = a;
+            break;
+        }
+        case 4: {
+            b = a;
+            for (int i = 0; i < 10; i++)
+                break;
+        }
+        case 5: {
+            b = a; // expected-error {{assign to _Owned value: `b`}} expected-error {{use of moved value: `a`}}
+            break;
+        }
+        default: {
+            break;
+        }
+    }
+} // expected-error {{memory leak of value: `a`}} expected-error {{memory leak of value: `b`}}
+
+void ptr_cannot_switch(int *_Owned _Nullable p, int *_Borrow _Nullable q) {
+    switch(p) { // expected-error {{statement requires expression of integer type ('int *_Owned _Nullable' invalid)}}
+    default:
+        break;
+    }
+    switch(q) { // expected-error {{statement requires expression of integer type ('int *_Borrow _Nullable' invalid)}}
+    default:
+        break;
+    }
+}

@@ -1,0 +1,66 @@
+// RUN: %clang_cc1 -verify %s
+
+_Owned struct S {
+_Public:
+  int a;
+  int b;
+};
+
+_Owned struct T {
+_Public:
+  S s;
+};
+
+struct A {
+  S s;
+  int c;
+};
+
+struct B {
+  T t;
+  int c;
+};
+
+void test_memory_leak(struct A sa) {
+} // expected-error {{field memory leak of value: `sa`, sa.s is leak}}
+
+void test_no_leak(struct A sa) {
+  S sp = sa.s;
+}
+
+void test_owned_pointer_A(struct A* _Owned ap) {
+} // expected-error {{memory leak of value: `ap`}}
+  // expected-error@-1 {{field memory leak of value: `ap`, ap.s is leak}}
+
+void test_raw_pointer_A(struct A* ap) {
+}
+
+void test_nested_memory_leak(struct B sb) {
+} // expected-error {{field memory leak of value: `sb`, sb.t, sb.t.s are leak}}
+
+void test_nested_no_leak(struct B sb) {
+  T t = sb.t;
+}
+
+void test_partially_moved_leak1(struct B sb) {
+  S s = sb.t.s;
+} // expected-error {{field memory leak of value: `sb`, sb.t is leak}}
+
+void test_partially_moved_leak2(struct B sb) {
+  S s = sb.t.s;
+  T t = sb.t; // expected-error {{use of partially moved value: `sb.t`, sb.t.s is moved}}
+}
+
+struct A* _Owned change_to_owned_pointer(struct A a);
+void print(struct A a);
+void safe_free(void* _Owned p);
+
+void use_after_free() {
+  struct A a = { .s = { .a = 1, .b = 2}, .c = 3 };
+  struct A* _Owned ap = change_to_owned_pointer(a);
+
+  print(*ap);
+  safe_free((void* _Owned)ap);
+
+  struct A an = a; // expected-error {{use of partially moved value: `a`, a.s is moved}}
+} // expected-error {{field memory leak of value: `an`, an.s is leak}}

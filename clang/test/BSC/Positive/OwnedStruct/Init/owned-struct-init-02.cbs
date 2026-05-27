@@ -1,0 +1,16 @@
+// RUN: %clang %s -o %test.output
+// RUN: %test.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+
+_Owned struct S {
+_Public:
+	int a;
+	short *b;
+};
+
+int main() {
+	S s1;
+	return 0;
+}

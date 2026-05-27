@@ -1,0 +1,82 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+struct A {
+    int a;
+};
+
+__attribute__((operator +))
+int add(struct A a1, struct A a2) {
+    return a1.a + a2.a;
+}
+
+int test1() {
+    struct A a1 = {1};
+    struct A a2 = {2};
+    _Safe {
+        int b = a1 + a2;     // expected-error {{overload _Unsafe function is forbidden in the safe zone}}
+    }
+    return 0;
+}
+
+struct B {
+    int a;
+};
+
+struct C {
+    struct B b;
+};
+
+__attribute__((operator ->))
+struct B * arrow(struct C *c) {
+    return &(c->b);
+}
+
+int test2() {
+    struct B b1 = {1};
+    struct C c1 = {b1};
+    _Safe {
+        int m = c1->a;      // expected-error {{overload _Unsafe function is forbidden in the safe zone}}
+    }
+    return 0;
+}
+
+struct D {
+    int b[10];
+};
+
+__attribute__((operator []))
+int* subscript(struct D *d, int i) {
+    return &d->b[i];
+}
+
+int test3() {
+    struct D d = {{1,2,3}};
+    _Safe {
+        int m = d[1];       // expected-error {{overload _Unsafe function is forbidden in the safe zone}}
+    }
+    return 0;
+}
+
+struct G {
+    int a;
+};
+
+struct H {
+    struct G g;
+    int b;
+};
+
+__attribute__((operator *))
+int * _Borrow deref2(struct H * _Borrow h) {
+    return &_Mut(h->g.a);
+}
+
+int test4() {
+    struct G g1 = {1};
+    struct H h1 = {g1, 11};
+    _Safe {
+        int t2 = *h1;           // expected-error {{overload _Unsafe function is forbidden in the safe zone}}
+    }
+
+    return 0;
+}

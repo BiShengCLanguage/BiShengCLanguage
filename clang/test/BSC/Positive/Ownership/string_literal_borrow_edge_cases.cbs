@@ -1,0 +1,103 @@
+// RUN: %clang_cc1 -ast-dump -verify %s
+// expected-no-diagnostics
+
+// Test edge cases for string literal _Borrow auto-insertion
+
+// Test 1: Parenthesized string literals
+void test_parens() {
+  const char* _Borrow a = ("hello");
+  const char* _Borrow b = (("world"));
+}
+
+// Test 2: Struct field initialization
+struct Config {
+  const char* _Borrow name;
+  const char* _Borrow desc;
+};
+
+void test_struct_init() {
+  struct Config cfg1 = { "app", "description" };
+  struct Config cfg2 = { .name = "test", .desc = "test desc" };
+}
+
+// Test 3: Array of _Borrow pointers
+void test_array() {
+  const char* _Borrow arr[] = { "one", "two", "three" };
+}
+
+// Test 4: Assignment after initialization
+void test_assignment() {
+  const char* _Borrow p = "init";
+  p = "assigned";
+}
+
+// Test 5: Reassignment
+void test_reassignment() {
+  const char* _Borrow msg = "first";
+  msg = "second";
+  msg = "third";
+}
+
+// Test 6: Conditional expression
+void test_conditional(int flag) {
+  const char* _Borrow msg = flag ? "yes" : "no";
+}
+
+// Test 7: Nested struct initialization
+struct Nested {
+  struct Config cfg;
+};
+
+void test_nested() {
+  struct Nested n = { { "name", "desc" } };
+}
+
+// Test 8: Compound literal
+void test_compound() {
+  struct Config* cfg = &(struct Config){ "name", "desc" };
+}
+
+// Test 9: Multiple levels of const
+void test_const_levels() {
+  const char* _Borrow p1 = "test1";
+  const char* const _Borrow p2 = "test2";
+}
+
+// Test 10: Function return
+const char* _Borrow get_message(int* _Borrow b) {
+  return "hello";
+}
+
+// Test 11: Nested ternary
+void test_ternary(int x) {
+  const char* _Borrow result = (x > 0) ? "positive" : (x < 0) ? "negative" : "zero";
+}
+
+// Test 12: Multiple variables in one declaration
+void test_multiple_vars() {
+  const char* _Borrow p1 = "first", *_Borrow p2 = "second";
+}
+
+// Test 13: Pointer to pointer
+void test_ptr_to_ptr() {
+  const char* _Borrow p = "test";
+  const char* _Borrow * pp = &p;
+}
+
+int main() {
+  test_parens();
+  test_struct_init();
+  test_array();
+  test_assignment();
+  test_reassignment();
+  test_conditional(1);
+  test_nested();
+  test_compound();
+  test_const_levels();
+  int *_Borrow b = nullptr;
+  get_message(b);
+  test_ternary(5);
+  test_multiple_vars();
+  test_ptr_to_ptr();
+  return 0;
+}

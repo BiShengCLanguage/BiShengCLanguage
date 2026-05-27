@@ -1,0 +1,15 @@
+// RUN: %clang_cc1 -internal-isystem %S/../../../../../../lib/Headers/bsc_include -verify %s
+
+#include "../../async-func-read-opposite.hbs"
+
+_Async int f(int start) { 
+  _Await g(); // #1
+  int result = _Await read(1);
+  return result;
+}
+
+// expected-error@#1 {{use of undeclared identifier 'g'}}
+
+int main() {
+  return 0;
+}

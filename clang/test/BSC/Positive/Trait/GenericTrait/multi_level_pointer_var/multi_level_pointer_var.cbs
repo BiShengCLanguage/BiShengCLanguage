@@ -1,0 +1,95 @@
+// RUN: %clang %s -o %t.output
+// RUN: %t.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// expected-no-diagnostics
+
+_Trait F<T> {
+  T foo(This *this);
+};
+_Trait G {};
+
+struct S {};
+
+int struct S::foo(This *this) {
+  return 1;
+}
+
+_Impl _Trait F<int> for struct S;
+
+_Trait F<int> *f(_Trait F<int> *a) {
+    return a;
+}
+
+_Trait F<int> **f1(_Trait F<int> **a) {
+    return a;
+}
+
+_Trait F<int> ***f2(_Trait F<int> ***a) {
+    return a;
+}
+
+struct R {
+    _Trait F<int>* f1;
+    _Trait F<int>** f2;
+    _Trait F<int>*** f3;
+};
+
+int main() {
+    struct S s;
+  _Trait F<int> *p = &s;
+
+  // assign
+  _Trait F<int> **q = &p;
+  _Trait F<int> **q1 = (_Trait F<int> **)&p;
+  _Trait F<int> **qq = q;
+  _Trait F<int> **qq1 = (_Trait F<int> **)q;
+  _Trait F<int> **q2 = (void*)0;
+  _Trait F<int> **tmpq1 = &p, **tmpq2 = &p;
+  // ressign
+  qq = &p;
+  qq = (_Trait F<int> **)&p;
+  qq = q;
+  qq = (_Trait F<int> **)q;
+  q2 = (void*)0;
+  tmpq1 = &p, tmpq2 = &p;
+  // function call
+  (*q)->foo();
+  // compare with Null
+  if ((*q) == (void*)0 || (*q) != (void*)0) {}
+  // as parameter
+  p = f((*q));
+  p->foo();
+  (*f1(q))->foo();
+
+  // assign
+  _Trait F<int> ***t = &q;
+  _Trait F<int> ***t1 = (_Trait F<int> ***)&q;
+  _Trait F<int> ***tt = t;
+  _Trait F<int> ***tt1 = (_Trait F<int> ***)t;
+  _Trait F<int> ***t2 = (void*)0;
+  _Trait F<int> ***tmpt1 = &q, ***tmpt2 = &q;
+  // ressign
+  tt = &q;
+  tt = (_Trait F<int> ***)&q;
+  tt = t;
+  tt = (_Trait F<int> ***)t;
+  t2 = (void*)0;
+  tmpt1 = &q, tmpt2 = &q;
+  // function call
+  (**t)->foo();
+  // compare with Null
+  if ((**t) == (void*)0 || (**t) != (void*)0) {}
+  // as parameter
+  p = f((**t));
+  p->foo();
+  (**f2(t))->foo();
+
+  // _Trait in struct
+  struct R r1 = {.f1 = p, .f2 = q, .f3= t};
+  struct R r2 = { p, q, t };
+  struct R r3 = { .f1 = (_Trait F<int>*)p, .f2 = (_Trait F<int>**)q};
+  struct R r4 = { .f2 = (_Trait F<int>**)&p };
+  r1.f3 = &q;
+}

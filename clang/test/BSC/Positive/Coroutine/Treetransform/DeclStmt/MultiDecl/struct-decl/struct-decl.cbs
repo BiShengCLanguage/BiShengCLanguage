@@ -1,0 +1,35 @@
+// RUN: %clang %s -o %test.output
+// RUN: %test.output
+// RUN: %clang -rewrite-bsc %S/../../../../../../../../lib/Headers/bsc_include/future.hbs -o %T/future.h
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// expected-no-diagnostics
+
+#include "future.hbs"
+#include <stdlib.h>
+
+_Async int read(int a) {
+  return 0;
+}
+
+struct Addr {
+    int a;
+    char *addr;
+};
+
+_Async int f(int start) {
+  int result = start;
+  struct Addr addr = {.a=1,.addr = "hello"};
+  char *tt = "hello";
+  struct Addr addcp = {.a=1,.addr = tt};
+  struct Addr *ptr = &addr;
+  int a = _Await read(1);
+  return result;
+}
+
+int main() {
+  _Trait Future<int>* this = f(1);
+  this->poll();
+  return 0;
+}

@@ -1,0 +1,28 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+_Trait F<T> {};
+
+int bar1() {
+    _Trait F<T> {}; // expected-error {{_Trait is only allowed to be defined at top-level}}
+                   // expected-error@-1 {{expected identifier or '('}}
+}
+
+int bar2<T>() {
+    _Trait F<T> {}; // expected-error {{_Trait is only allowed to be defined at top-level}}
+                   // expected-error@-1 {{expected identifier or '('}}
+}
+
+struct MyStruct1 {
+    _Trait F<T> {}; // expected-error {{_Trait is only allowed to be defined at top-level}}
+                   // expected-error@-1 {{type name requires a specifier or qualifier}}
+                   // expected-error@-2 {{expected member name or ';' after declaration specifiers}}
+                   // expected-error@-3 {{expected ';' at end of declaration list}}
+                   // expected-error@-4 {{use of undeclared identifier 'T'}}
+};
+
+struct MyStruct2<T> {
+    _Trait F<T> {}; // expected-error {{_Trait is only allowed to be defined at top-level}}
+                   // expected-error@-1 {{type name requires a specifier or qualifier}}
+                   // expected-error@-2 {{expected member name or ';' after declaration specifiers}}
+                   // expected-error@-3 {{expected ';' at end of declaration list}}
+};

@@ -1,0 +1,7 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+a b<c a d>()})
+// expected-error@-1 {{unknown type name 'c'}}
+// expected-error@-2 {{expected ',' or '>' in template-parameter-list}}
+// expected-error@-3 {{extraneous closing brace ('}')}}
+// expected-error@-4 {{expected identifier or '('}}

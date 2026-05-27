@@ -1,0 +1,65 @@
+// RUN: %clang %s -o %t.output
+// RUN: %t.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// expected-no-diagnostics
+
+#include <stdlib.h>
+_Safe T *_Owned safe_malloc<T>(T t) {
+    _Unsafe {
+        T *addr = (T *)malloc(sizeof(T));
+        if (!addr) {
+            addr = &t;
+            T* forget = &t;
+            *forget = t;
+            exit(EXIT_FAILURE);
+        } else {
+            *addr = t;
+        }
+        return __take_from_raw(addr);
+    }
+}
+_Safe void use<T>(T *_Borrow p) {}
+
+_Owned struct Data<T> {
+_Public:
+    T *_Owned _Nullable p1;
+    T *_Owned p2;
+    ~Data(This this) {
+        free(__move_to_raw(this.p2));
+        if (this.p1 != nullptr)
+            free(__move_to_raw(this.p1));
+    }
+};
+
+_Safe Data<T> Data<T>::init(T a) {
+    T *_Owned _Nullable data1 = nullptr;
+    T *_Owned data2 = safe_malloc<T>(a);
+    Data<T> data = { .p1 = data1, .p2 = data2 };
+    return data;
+}
+
+_Owned struct BorrowData<T> {
+_Public:
+    Data<T> *_Borrow _Nullable p1;
+    Data<T> *_Borrow p2;
+};
+
+_Safe int main(void) {
+    Data<int> data1 = Data<int>::init(5);
+    if (data1.p1 != nullptr) {
+        use(&_Mut *(data1.p1));
+    }
+    use(&_Mut *(data1.p2));
+
+    Data<int> data2 = Data<int>::init(5);
+    BorrowData<int> borrow_data = { .p1 = nullptr, .p2 = &_Mut data2 };
+    if (borrow_data.p1 != nullptr) {
+        if (borrow_data.p1->p1 != nullptr) {
+          use(&_Mut *(borrow_data.p1->p1));
+        }
+    }
+    use(&_Mut *(borrow_data.p2->p2));
+    return 0;
+}

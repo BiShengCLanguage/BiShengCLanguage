@@ -1,0 +1,73 @@
+// RUN: %clang %s -o %t.output
+// RUN: %t.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// expected-no-diagnostics
+_Trait F {
+    int foo(This* this);
+};
+typedef MyF1 = _Trait F;
+typedef _Trait F MyF2;
+typedef MyF3 = MyF1;
+typedef MyF2 MyF4;
+int int::foo(This* this) {
+    return *this;
+}
+_Impl MyF1 for int;
+_Impl MyF2 for int;
+_Impl MyF3 for int;
+_Impl MyF4 for int;
+
+_Trait G<T> {
+    T foo(This* this);
+};
+
+typedef MyG1 = _Trait G<int>;
+_Impl MyG1 for int;
+typedef _Trait G<int> MyG2;
+_Impl MyG2 for int;
+typedef MyG3<T> = _Trait G<T>;
+_Impl MyG3<int> for int;
+
+typedef MyG4 = MyG1;
+_Impl MyG4 for int;
+typedef MyG2 MyG5;
+_Impl MyG5 for int;
+typedef MyG6<T> = MyG3<T>;
+_Impl MyG6<int> for int;
+typedef MyG7<T> = MyG1;
+_Impl MyG7<int> for int;
+typedef MyG8<T> = MyG3<int>;
+_Impl MyG8<int> for int;
+
+int main() {
+    int a = 5;
+    MyF1* f1 = &a;
+    f1->foo();
+    MyF2* f2 = &a;
+    f2->foo();
+    MyF3* f3 = &a;
+    f3->foo();
+    MyF4* f4 = &a;
+    f4->foo();
+
+    MyG1* g1 = &a;
+    g1->foo();
+    MyG2* g2 = &a;
+    g2->foo();
+    MyG3<int>* g3 = &a;
+    g3->foo();
+
+    MyG4* g4 = &a;
+    g4->foo();
+    MyG5* g5 = &a;
+    g5->foo();
+    MyG6<int>* g6 = &a;
+    g6->foo();
+    MyG7<int>* g7 = &a;
+    g7->foo();  
+    MyG8<int>* g8 = &a;
+    g8->foo();  
+    return 0;
+}

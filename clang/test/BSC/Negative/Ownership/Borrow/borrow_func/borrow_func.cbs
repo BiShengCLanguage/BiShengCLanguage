@@ -1,0 +1,37 @@
+// RUN: %clang_cc1 -ast-dump -verify %s
+
+int *_Borrow f(); // expected-error {{no _Borrow qualified type found in the function parameters, the return type is not allowed to be _Borrow qualified}}
+int *_Borrow f1(int a) { // expected-error {{no _Borrow qualified type found in the function parameters, the return type is not allowed to be _Borrow qualified}}
+    static int b = 1;
+    return &_Mut b;
+}
+int *_Borrow f2(int a, int *_Borrow p); // legal
+
+struct R {
+    int * _Borrow p1;
+};
+
+int *_Borrow f3(struct R); // legal
+struct R f4 () {} // expected-error {{no _Borrow qualified type found in the function parameters, the return type is not allowed to be _Borrow qualified}}
+
+int *_Borrow struct R::foo(int a); // expected-error {{no _Borrow qualified type found in the function parameters, the return type is not allowed to be _Borrow qualified}}
+int *_Borrow struct R::foo(int a) { // expected-error {{no _Borrow qualified type found in the function parameters, the return type is not allowed to be _Borrow qualified}}
+    static int b = 1;
+    return &_Mut b;
+}
+
+struct MyStruct<T> {};
+struct MyStruct<int * _Borrow> s;
+struct MyStruct<int _Borrow> s1;  //expected-error {{_Borrow type requires a pointer or reference ('int' is invalid)}}
+
+typedef int* _Borrow (*PF)(); // expected-error {{no _Borrow qualified type found in the function parameters, the return type is not allowed to be _Borrow qualified}}
+int *_Borrow (*PF1)(int a);   // expected-error {{no _Borrow qualified type found in the function parameters, the return type is not allowed to be _Borrow qualified}}
+typedef int* _Borrow (*PF2)(struct R); // legal
+typedef int* _Borrow (*PF3)(int a);  // expected-error {{no _Borrow qualified type found in the function parameters, the return type is not allowed to be _Borrow qualified}}
+typedef int* (*PF4)(struct R); // legal
+typedef float* _Borrow (*PF5)(struct R); // legal
+void test() {
+  PF2 p1 = f3; // legal
+  PF4 p2 = f3; // expected-error {{incompatible _Borrow function pointer types, cannot cast 'int *_Borrow (struct R)' to 'PF4' (aka 'int *(*)(struct R)')}}
+  PF5 p3 = f3; // expected-error {{incompatible _Borrow function pointer types, cannot cast 'int *_Borrow (struct R)' to 'PF5' (aka 'float *_Borrow (*)(struct R)')}}
+}

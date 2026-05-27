@@ -1,0 +1,36 @@
+// RUN: %clang %s -o %test.output
+// RUN: %test.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+
+int y = 0;
+_Owned struct A {
+_Public:
+  int x;
+  ~A(A this) { y++; }
+};
+
+int test_for_while_break() {
+  A a = {};
+  for (int i = 0; i < 6; i++) {
+    A aaa = {};
+    while (i > 4) {
+      continue;
+    }
+  }
+  return 0;
+}
+
+
+int test_for_while_return() {
+  A a = {};
+  for (int i = 0; i < 6; i++) {
+    A aaa = {};
+    while (i > 4) {
+      return 3;
+    }
+  }
+  return 0;
+}
+int main() { return 0; }

@@ -1,0 +1,19 @@
+// RUN: %clang_cc1 -verify %s
+
+
+_Owned struct A {}; // expected-note {{previous definition is here}}
+_Owned struct A {}; // expected-error {{redefinition of 'A'}}
+
+_Owned struct B {}; // expected-note {{previous definition is here}}
+struct B {}; // expected-error {{redefinition of 'B'}}
+
+_Owned struct C {}; // expected-note {{previous use is here}}
+enum C { D }; // expected-error {{use of 'C' with tag type that does not match previous declaration}}
+
+_Owned struct E {}; // expected-note {{previous definition is here}}
+// expected-note@-1 {{previous use is here}}
+union E {}; // expected-error {{redefinition of 'E'}}
+// expected-error@-1 {{use of 'E' with tag type that does not match previous declaration}}
+
+_Owned struct F {}; // expected-note {{previous use is here}}
+_Trait F {}; // expected-error {{use of 'F' with tag type that does not match previous declaration}}

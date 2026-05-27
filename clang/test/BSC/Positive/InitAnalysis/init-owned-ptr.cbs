@@ -1,0 +1,42 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+// expected-no-diagnostics
+
+// Test: _Owned pointer initialization in _Safe zones.
+
+_Safe int *_Owned safe_malloc(int a);
+_Safe void consume(int *_Owned p);
+
+// Init at declaration.
+_Safe void test_owned_init_at_decl(void) {
+    int *_Owned p = safe_malloc(1);
+    consume(p);
+}
+
+// Declared uninit, then assigned before use.
+_Safe void test_owned_assign_then_use(void) {
+    int *_Owned p;
+    p = safe_malloc(1);
+    consume(p);
+}
+
+// Both branches assign.
+_Safe void test_owned_branch_both(int cond) {
+    int *_Owned p;
+    if (cond) {
+        p = safe_malloc(1);
+    } else {
+        p = safe_malloc(1);
+    }
+    consume(p);
+}
+
+// Struct with _Owned field, all fields assigned.
+struct SO { int *_Owned p; int v; };
+_Safe void use_so(struct SO s);
+
+_Safe void test_owned_struct_full(void) {
+    struct SO s;
+    s.p = safe_malloc(1);
+    s.v = 1;
+    use_so(s);
+}

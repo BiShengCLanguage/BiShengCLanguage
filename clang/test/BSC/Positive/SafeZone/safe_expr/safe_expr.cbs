@@ -1,0 +1,102 @@
+// RUN: %clang %s -o %t.output
+// RUN: %t.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: FileCheck --input-file=%t-rw.c %s
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// expected-no-diagnostics
+
+int *g_a;
+_Safe void test_safe_stmt1(void) {
+    int v = 1;
+    _Unsafe g_a = &v;
+    int *_Borrow a = _Unsafe(&_Mut *g_a);
+    int b = *a;
+}
+
+_Safe void test_safe_stmt2(void) {
+    int v = 1;
+    _Unsafe g_a = &v;
+    int b = 0;
+    b = _Unsafe(*g_a);
+}
+
+_Safe void test_safe_stmt3(void){
+    int v = 1;
+    _Unsafe g_a = &v;
+    for(int i = 0; i < 10; i = i + 1) {
+        int b = _Unsafe(*g_a);
+    }
+}
+
+int test_safe_stmt4() {
+    return 1;
+}
+
+_Safe void test_safe_stmt5(int a) {
+    int b = a;
+    return;
+}
+
+_Safe void test_safe_stmt6(void) {
+    test_safe_stmt5(_Unsafe(test_safe_stmt4()));
+}
+
+int test_safe_stmt7(void) {
+    return (1, _Unsafe(0));
+}
+
+int main() {
+    test_safe_stmt1();
+    test_safe_stmt2();
+    test_safe_stmt3();
+    test_safe_stmt6();
+}
+
+// CHECK:      int *g_a;
+// CHECK-EMPTY: 
+// CHECK:      void test_safe_stmt1(void) {
+// CHECK-NEXT:     int v = 1;
+// CHECK-NEXT:     g_a = &v;
+// CHECK-NEXT:     int * a = (&*g_a);
+// CHECK-NEXT:     int b = *a;
+// CHECK-NEXT: }
+// CHECK-EMPTY: 
+// CHECK:      void test_safe_stmt2(void) {
+// CHECK-NEXT:     int v = 1;
+// CHECK-NEXT:     g_a = &v;
+// CHECK-NEXT:     int b = 0;
+// CHECK-NEXT:     b = (*g_a);
+// CHECK-NEXT: }
+// CHECK-EMPTY: 
+// CHECK:      void test_safe_stmt3(void) {
+// CHECK-NEXT:     int v = 1;
+// CHECK-NEXT:     g_a = &v;
+// CHECK-NEXT:     for (int i = 0; i < 10; i = i + 1) {
+// CHECK-NEXT:         int b = (*g_a);
+// CHECK-NEXT:     }
+// CHECK-NEXT: }
+// CHECK-EMPTY: 
+// CHECK:      int test_safe_stmt4() {
+// CHECK-NEXT:     return 1;
+// CHECK-NEXT: }
+// CHECK-EMPTY: 
+// CHECK:      void test_safe_stmt5(int a) {
+// CHECK-NEXT:     int b = a;
+// CHECK-NEXT:     return;
+// CHECK-NEXT: }
+// CHECK-EMPTY: 
+// CHECK:      void test_safe_stmt6(void) {
+// CHECK-NEXT:     test_safe_stmt5((test_safe_stmt4()));
+// CHECK-NEXT: }
+// CHECK-EMPTY: 
+// CHECK:      int test_safe_stmt7(void) {
+// CHECK-NEXT:     return (1 , (0));
+// CHECK-NEXT: }
+// CHECK-EMPTY: 
+// CHECK:      int main() {
+// CHECK-NEXT:     test_safe_stmt1();
+// CHECK-NEXT:     test_safe_stmt2();
+// CHECK-NEXT:     test_safe_stmt3();
+// CHECK-NEXT:     test_safe_stmt6();
+// CHECK-NEXT: }

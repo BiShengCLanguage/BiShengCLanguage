@@ -1,0 +1,43 @@
+// RUN: %clang_cc1 -verify %s
+
+
+_Owned struct A {
+    int a;
+    int f() { 
+     a;// expected-error {{invalid implicit use of member 'a' in struct member function}}
+     return a; // expected-error {{invalid implicit use of member 'a' in struct member function}}
+    } 
+};
+
+_Owned struct B {
+    static int a;
+    int f() { return a; } // expected-error {{invalid implicit use of member 'a' in struct member function}}
+};
+
+_Owned struct C {
+    int a;
+    int f(C* this) { return a; } // expected-error {{invalid implicit use of member 'a' in struct member function}}
+};
+
+_Owned struct D {
+    static int a;
+    int f(D* this) { return a; } // expected-error {{invalid implicit use of member 'a' in struct member function}}
+};
+
+_Owned struct E {
+    int f(E* this) { return 0; } 
+    int f1(E* this) { return f(this); } // expected-error {{use of undeclared identifier 'f'}}
+};
+
+_Owned struct F {
+    int f(F* this);
+    int f1(F* this); 
+};
+
+int F::f(F* this) {
+    return 0;
+}
+
+int F::f1(F* this) {
+    return f(this); // expected-error {{use of undeclared identifier 'f'}}
+}

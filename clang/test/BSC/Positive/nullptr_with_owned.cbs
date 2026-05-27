@@ -1,0 +1,41 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+// expected-no-diagnostics
+
+// Test nullptr with BSC _Owned/_Borrow qualifiers
+
+// nullptr with _Owned pointers
+void test_nullptr_owned(void) {
+  int * _Owned po1 = (int * _Owned)nullptr;
+  void * _Owned po2 = (void * _Owned)nullptr;
+  char * _Owned po3 = (char * _Owned)nullptr;
+}
+
+// nullptr with const _Owned
+void test_nullptr_const_owned(void) {
+  const int * _Owned cpo1 = (const int * _Owned)nullptr;
+  const void * _Owned cpo2 = (const void * _Owned)nullptr;
+}
+
+// nullptr casts with _Owned qualifiers
+void test_nullptr_owned_casts(void) {
+  void * _Owned vo = (void * _Owned)nullptr;
+  int * _Owned io = (int * _Owned)nullptr;
+}
+
+// Struct with _Owned pointers initialized to nullptr
+struct OwnedPointers {
+  int * _Owned po;
+  void * _Owned vo;
+};
+
+void test_struct_owned_nullptr(void) {
+  struct OwnedPointers op = {
+    (int * _Owned)nullptr,
+    (void * _Owned)nullptr
+  };
+
+  struct OwnedPointers op2 = {
+    (int * _Owned)nullptr,
+    (void * _Owned)nullptr
+  };
+}

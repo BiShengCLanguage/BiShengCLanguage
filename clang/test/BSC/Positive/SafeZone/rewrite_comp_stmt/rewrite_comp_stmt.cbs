@@ -1,0 +1,27 @@
+// RUN: %clang %s -o %t.output
+// RUN: %t.output
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: FileCheck --input-file=%t-rw.c %s
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// expected-no-diagnostics
+
+int main() {
+    _Safe {
+        int a = 0;
+    }
+    _Unsafe {
+        int b = 0;
+    }
+    return 0;
+}
+
+// CHECK: int main(void) {
+// CHECK-NEXT:     {
+// CHECK-NEXT:         int a = 0;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     {
+// CHECK-NEXT:         int b = 0;
+// CHECK-NEXT:     }
+// CHECK-NEXT:     return 0;
+// CHECK-NEXT: }

@@ -1,0 +1,16 @@
+// RUN: %clang_cc1 -internal-isystem %S/../../../../../../../../lib/Headers/bsc_include -verify %s
+
+#include "../../../../async-func-read-opposite.hbs"
+
+_Async int f() {
+  int n = 3;
+  int *a[n]; // #1
+  int x = _Await read(2);
+  return 42;
+}
+
+// expected-error@#1 {{_Async function does not support VariableArrayType}}
+
+int main() {
+  return 0;
+}

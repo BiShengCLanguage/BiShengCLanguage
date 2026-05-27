@@ -1,0 +1,29 @@
+// RUN: %clang %s -o %test.output
+// RUN: %test.output
+// RUN: %clang -rewrite-bsc %S/../../../../../../../../lib/Headers/bsc_include/future.hbs -o %T/future.h
+// RUN: %clang -rewrite-bsc %s -o %t-rw.c
+// RUN: %clang %t-rw.c -o %t-rw.output
+// RUN: %t-rw.output
+// expected-no-diagnostics
+
+#include "future.hbs"
+#include <stdlib.h>
+
+_Async int read(int a) {
+  return 0;
+}
+
+_Async int f(int start) {
+    long myLong = 100000L;
+    unsigned int myUnsignedInt = 10U;
+    float myFloat = 3.14f;
+    double myDouble = 3.14159;
+    int result = _Await read(2);
+    return result + 5 + start;
+}
+
+int main() {
+  _Trait Future<int>* this = f(1);
+  this->poll();
+  return 0;
+}
