@@ -182,8 +182,9 @@ Decl *TemplateDeclInstantiator::VisitBSCMethodDecl(
     FunctionTemplate = FunctionTemplateDecl::Create(
         SemaRef.Context, Record, Method->getLocation(), Method->getDeclName(),
         TemplateParams, Method);
-    if (D->isOutOfLine())
-      FunctionTemplate->setLexicalDeclContext(D->getLexicalDeclContext());
+    // BSC instantiated methods should have the instantiated struct as their
+    // lexical context, not the original TU.
+    FunctionTemplate->setLexicalDeclContext(Owner);
     Method->setDescribedFunctionTemplate(FunctionTemplate);
   } else if (FunctionTemplate) {
     // Record this function template specialization.

@@ -2701,13 +2701,16 @@ bool VarDecl::checkForConstantInitialization(
   // std::is_constant_evaluated()).
   assert(!Eval->WasEvaluated &&
          "already evaluated var value before checking for constant init");
-  assert((getASTContext().getLangOpts().CPlusPlus ||
-          getASTContext().getLangOpts().C23
 #if ENABLE_BSC
-          || getASTContext().getLangOpts().BSC
-#endif
-         ) &&
+  assert((getASTContext().getLangOpts().CPlusPlus ||
+          getASTContext().getLangOpts().C23 ||
+          getASTContext().getLangOpts().BSC) &&
+         "only meaningful in C++/C23/BSC");
+#else
+  assert((getASTContext().getLangOpts().CPlusPlus ||
+          getASTContext().getLangOpts().C23) &&
          "only meaningful in C++/C23");
+#endif
 
   assert(!getInit()->isValueDependent());
 

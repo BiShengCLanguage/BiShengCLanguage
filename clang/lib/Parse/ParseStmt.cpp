@@ -1576,7 +1576,11 @@ StmtResult Parser::ParseIfStatement(SourceLocation *TrailingElseLoc) {
 
   if (Tok.is(tok::kw_constexpr)) {
     // C23 supports constexpr keyword, but only for object definitions.
+#if ENABLE_BSC
+    if (getLangOpts().CPlusPlus || getLangOpts().BSC) {
+#else
     if (getLangOpts().CPlusPlus) {
+#endif
 #if ENABLE_BSC
       if (!getLangOpts().BSC)
 #endif

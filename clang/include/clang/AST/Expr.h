@@ -136,6 +136,11 @@ protected:
     ExprBits.Dependent = 0;
     ExprBits.ValueKind = VK;
     ExprBits.ObjectKind = OK;
+#if ENABLE_BSC
+    ExprBits.HasBSCScopeSpec = 0;
+    ExprBits.IsDesugaredCastExpr = 0;
+    ExprBits.IsDesugaredBSCMethodCall = 0;
+#endif
     assert(ExprBits.ObjectKind == OK && "truncated kind");
     setType(T);
   }

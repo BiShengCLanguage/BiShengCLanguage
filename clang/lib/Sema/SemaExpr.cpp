@@ -6534,58 +6534,56 @@ bool Sema::GatherArgumentsForCall(SourceLocation CallLoc, FunctionDecl *FDecl,
   // so that we don`t need to desugar again.
   if (IsBSCInstanceFunc && !(Call->getCallee()->isDesugaredBSCMethodCall())) {
     Expr *Callee = Call->getCallee();
-    if (ImplicitCastExpr *ICE = dyn_cast<ImplicitCastExpr>(
-            Callee)) { // Hack, if Callee is ImplicitCastExpr*
-      Expr *SE = ICE->getSubExpr();
-      MemberExpr *Member =
-          dyn_cast<MemberExpr>(SE); // MemberExpr foo.getA or foo->getA
-      if (!Member)
-        return true;
+    // LLVM 21 wraps MemberExpr in one or more ImplicitCastExpr layers
+    // (e.g., FunctionToPointerDecay). Use IgnoreImpCasts to find
+    // the underlying MemberExpr regardless of the number of layers.
+    MemberExpr *Member = dyn_cast<MemberExpr>(Callee->IgnoreImpCasts());
+    if (!Member)
+      return true;
 
-      Expr *ImplicitArg = Member->getBase(); // parameter for foo->getA, include actual param type
-      if (!ImplicitArg)
-        return true;
+    Expr *ImplicitArg = Member->getBase();
+    if (!ImplicitArg)
+      return true;
 
-      const FunctionProtoType *FPT =
-          dyn_cast<FunctionProtoType>(Member->getType());
-      QualType thisQPT = FPT->getParamType(0); // the type of formal parameter, as type of this
-      CheckMemberThisCallAccess(ImplicitArg, thisQPT);
-      bool isNeedReborrow = CheckNeedReborrowPointerType(ImplicitArg->getType(), thisQPT);
-      if (!Member->isArrow()) { // foo.getA
-        if (thisQPT->isPointerType()) {
-          // When the first parameter `this` of member function is pointer,
-          // add `&mut` or `&const` when desugaring.
-          UnaryOperator::Opcode UO =
-            thisQPT.isBorrowQualified() ? (thisQPT.isConstBorrow() ? UO_AddrConst : UO_AddrMut) : UO_AddrOf;
-          ImplicitArg = UnaryOperator::Create(
-              this->Context, ImplicitArg, UO, FPT->getParamType(0), VK_PRValue,
-              OK_Ordinary, SourceLocation(), false,
-              this->CurFPFeatureOverrides());
-        } else {
-          ImplicitArg = ImplicitCastExpr::Create(
-            this->Context, ImplicitArg->getType(), CK_NoOp, ImplicitArg,
-            nullptr, VK_PRValue, this->CurFPFeatureOverrides());
-        }
-      }
-      if (isNeedReborrow) {
-        UnaryOperator::Opcode UO = thisQPT->getPointeeType().isConstQualified()
-                                       ? UO_AddrConstDeref : UO_AddrMutDeref;
+    const FunctionProtoType *FPT =
+        dyn_cast<FunctionProtoType>(Member->getType());
+    QualType thisQPT = FPT->getParamType(0);
+    CheckMemberThisCallAccess(ImplicitArg, thisQPT);
+    bool isNeedReborrow = CheckNeedReborrowPointerType(ImplicitArg->getType(), thisQPT);
+    if (!Member->isArrow()) { // foo.getA
+      if (thisQPT->isPointerType()) {
+        // When the first parameter `this` of member function is pointer,
+        // add `&mut` or `&const` when desugaring.
+        UnaryOperator::Opcode UO =
+          thisQPT.isBorrowQualified() ? (thisQPT.isConstBorrow() ? UO_AddrConst : UO_AddrMut) : UO_AddrOf;
         ImplicitArg = UnaryOperator::Create(
             this->Context, ImplicitArg, UO, FPT->getParamType(0), VK_PRValue,
             OK_Ordinary, SourceLocation(), false,
             this->CurFPFeatureOverrides());
-      }
-      bool isNeedCast = CheckNeedCastQualifiedType(ImplicitArg->getType(), thisQPT);
-      if (isNeedCast) {
+      } else {
         ImplicitArg = ImplicitCastExpr::Create(
-            this->Context, FPT->getParamType(0), CK_NoOp, ImplicitArg, nullptr,
-            VK_PRValue, FPOptionsOverride());
-      } 
-      AllArgs.push_back(ImplicitArg);
-      // Set desugar flag true after push_back the arg.
-      Callee->setIsDesugaredBSCMethodCall(true);
-      FirstParam = FirstParam + 1;
+          this->Context, ImplicitArg->getType(), CK_NoOp, ImplicitArg,
+          nullptr, VK_PRValue, this->CurFPFeatureOverrides());
+      }
     }
+    if (isNeedReborrow) {
+      UnaryOperator::Opcode UO = thisQPT->getPointeeType().isConstQualified()
+                                     ? UO_AddrConstDeref : UO_AddrMutDeref;
+      ImplicitArg = UnaryOperator::Create(
+          this->Context, ImplicitArg, UO, FPT->getParamType(0), VK_PRValue,
+          OK_Ordinary, SourceLocation(), false,
+          this->CurFPFeatureOverrides());
+    }
+    bool isNeedCast = CheckNeedCastQualifiedType(ImplicitArg->getType(), thisQPT);
+    if (isNeedCast) {
+      ImplicitArg = ImplicitCastExpr::Create(
+          this->Context, FPT->getParamType(0), CK_NoOp, ImplicitArg, nullptr,
+          VK_PRValue, FPOptionsOverride());
+    }
+    AllArgs.push_back(ImplicitArg);
+    // Set desugar flag true after push_back the arg.
+    Callee->setIsDesugaredBSCMethodCall(true);
+    FirstParam = FirstParam + 1;
   }
 #endif
   

@@ -6682,6 +6682,9 @@ void InitializationSequence::InitializeFrom(Sema &S,
   }
 
   if (!S.getLangOpts().CPlusPlus &&
+#if ENABLE_BSC
+      !S.getLangOpts().BSC &&
+#endif
       Kind.getKind() == InitializationKind::IK_Default) {
     if (RecordDecl *Rec = DestType->getAsRecordDecl()) {
       VarDecl *Var = dyn_cast_or_null<VarDecl>(Entity.getDecl());

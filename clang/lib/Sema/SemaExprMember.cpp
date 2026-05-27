@@ -1074,37 +1074,34 @@ Sema::BuildMemberReferenceExpr(Expr *BaseExpr, QualType BaseExprType,
 #else
     DeclContext *DC =
         (SS.isSet() ? computeDeclContext(SS) : computeDeclContext(BaseType));
-#endif
     assert(DC);
-
-    if (RetryExpr.isUsable())
-#if ENABLE_BSC
-      if (DC)
 #endif
+
+#if ENABLE_BSC
+    if (!DC) {
+      if (RetryExpr.isUsable())
+        Diag(OpLoc, diag::err_no_member_overloaded_arrow)
+            << MemberName << "type '" + BuiltinName + "'"
+            << FixItHint::CreateReplacement(OpLoc, "->");
+      else
+        Diag(R.getNameLoc(), diag::err_no_member)
+            << MemberName << "type '" + BuiltinName + "'"
+            << (SS.isSet()
+                    ? SS.getRange()
+                    : (BaseExpr ? BaseExpr->getSourceRange() : SourceRange()));
+    } else {
+#endif
+    if (RetryExpr.isUsable())
       Diag(OpLoc, diag::err_no_member_overloaded_arrow)
           << MemberName << DC << FixItHint::CreateReplacement(OpLoc, "->");
-#if ENABLE_BSC
     else
-      Diag(OpLoc, diag::err_no_member_overloaded_arrow)
-          << MemberName << "type '" + BuiltinName + "'"
-          << FixItHint::CreateReplacement(OpLoc, "->");
-#endif
-    else
-#if ENABLE_BSC
-      if (DC)
-#endif
       Diag(R.getNameLoc(), diag::err_no_member)
           << MemberName << DC
           << (SS.isSet()
                   ? SS.getRange()
                   : (BaseExpr ? BaseExpr->getSourceRange() : SourceRange()));
 #if ENABLE_BSC
-    else
-      Diag(R.getNameLoc(), diag::err_no_member)
-          << MemberName << "type '" + BuiltinName + "'"
-          << (SS.isSet()
-                  ? SS.getRange()
-                  : (BaseExpr ? BaseExpr->getSourceRange() : SourceRange()));
+}
 #endif
     return RetryExpr;
   }

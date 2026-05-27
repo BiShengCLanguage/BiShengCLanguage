@@ -891,11 +891,11 @@ static bool isTagTypeWithMissingTag(Sema &SemaRef, LookupResult &Result,
       FixItTagName = "__interface ";
       break;
 
-      #if ENABLE_BSC
-      case TagTypeKind::Trait:
-        FixItTagName = "_Trait ";
-        break;
-      #endif
+#if ENABLE_BSC
+    case TagTypeKind::Trait:
+      FixItTagName = "_Trait ";
+      break;
+#endif
 
     case TagTypeKind::Union:
       FixItTagName = "union ";
@@ -1304,13 +1304,13 @@ Corrected:
 ExprResult
 Sema::ActOnNameClassifiedAsUndeclaredNonType(IdentifierInfo *Name,
                                              SourceLocation NameLoc) {
-  #if ENABLE_BSC
+#if ENABLE_BSC
   // In BSC, this is the entrance of checking undefined function name.
   assert((getLangOpts().CPlusPlus || getLangOpts().BSC) &&
          "ADL-only call in C?");
-  #else
+#else
   assert(getLangOpts().CPlusPlus && "ADL-only call in C?");
-  #endif
+#endif
   CXXScopeSpec SS;
   LookupResult Result(*this, Name, NameLoc, LookupOrdinaryName);
   return BuildDeclarationNameExpr(SS, Result, /*ADL=*/true);
@@ -2709,7 +2709,7 @@ bool Sema::isIncompatibleTypedef(const TypeDecl *Old, TypedefNameDecl *New) {
       !NewType->isDependentType() &&
       !Context.hasSameType(OldType, NewType)) {
 
-    #if ENABLE_BSC
+#if ENABLE_BSC
     // BSC: Check if this is a heterogeneous function pointer redeclaration
     // (one safe, one unsafe) which may be compatible.
     if (getLangOpts().BSC &&
@@ -2745,7 +2745,7 @@ bool Sema::isIncompatibleTypedef(const TypeDecl *Old, TypedefNameDecl *New) {
         return true;
       }
     }
-    #endif // ENABLE_BSC
+#endif // ENABLE_BSC
 
     int Kind = isa<TypeAliasDecl>(Old) ? 1 : 0;
     Diag(New->getLocation(), diag::err_redefinition_different_typedef)
@@ -4439,7 +4439,7 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
       // Fall through for conflicting redeclarations and redefinitions.
     }
 
-    #if ENABLE_BSC
+#if ENABLE_BSC
     // BSC: Check compatibility for heterogeneous redeclarations (one safe,
     // one unsafe). Homogeneous redeclarations (both safe or both unsafe)
     // use standard type compatibility rules.
@@ -4474,17 +4474,17 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
         BSCHeterogeneousRedeclCompatible = true;
       }
     }
-    #endif
+#endif
 
     // If the function types are compatible, merge the declarations. Ignore the
     // exception specifier because it was already checked above in
     // CheckEquivalentExceptionSpec, and we don't want follow-on diagnostics
     // about incompatible types under -fms-compatibility.
-    #if ENABLE_BSC
+#if ENABLE_BSC
     if (BSCHeterogeneousRedeclCompatible ||
         Context.hasSameFunctionTypeIgnoringExceptionSpec(OldQTypeForComparison,
                                                          NewQType))
-    #else
+#else
     if (Context.hasSameFunctionTypeIgnoringExceptionSpec(OldQTypeForComparison,
                                                          NewQType))
     #endif
@@ -6861,6 +6861,15 @@ NamedDecl *Sema::HandleDeclarator(Scope *S, Declarator &D,
         D.setInvalidType();
     }
   }
+#if ENABLE_BSC
+  else if (getLangOpts().BSC && D.getBSCScopeSpec().isNotEmpty() &&
+             !D.getBSCScopeSpec().getExtendedType().isNull()) {
+    auto it = getASTContext().BSCDeclContextMap.find(
+        D.getBSCScopeSpec().getExtendedType().getCanonicalType().getTypePtr());
+    if (it != getASTContext().BSCDeclContextMap.end())
+      DC = it->second;
+  }
+#endif
 
   TypeSourceInfo *TInfo = GetTypeForDeclarator(D);
   QualType R = TInfo->getType();
@@ -9513,6 +9522,11 @@ void Sema::CheckVariableDeclarationType(VarDecl *NewVD) {
     return;
   }
 
+  #if ENABLE_BSC
+  if (getLangOpts().BSC)
+    CheckBSCConstexprVarType(NewVD);
+  #endif
+
   if (getLangOpts().CPlusPlus && NewVD->isConstexpr() &&
       !T->isDependentType() &&
       RequireLiteralType(NewVD->getLocation(), T,
@@ -9990,11 +10004,28 @@ static FunctionDecl *CreateNewFunctionDecl(Sema &SemaRef, Declarator &D,
         (HasPrototype || !SemaRef.getLangOpts().requiresStrictPrototypes()) &&
         "Strict prototypes are required");
 
+#if ENABLE_BSC
+    if (SemaRef.getLangOpts().BSC && ConstexprKind == ConstexprSpecKind::Constexpr) {
+      NewFD = FunctionDecl::Create(
+          SemaRef.Context, DC, D.getBeginLoc(), NameInfo, R, TInfo, SC,
+          SemaRef.getCurFPFeatures().isFPConstrained(), isInline, HasPrototype,
+          ConstexprSpecKind::Constexpr,
+          /*TrailingRequiresClause=*/{},
+          D.getDeclSpec().isAsyncSpecified());
+    } else {
+#endif
     NewFD = FunctionDecl::Create(
         SemaRef.Context, DC, D.getBeginLoc(), NameInfo, R, TInfo, SC,
         SemaRef.getCurFPFeatures().isFPConstrained(), isInline, HasPrototype,
         ConstexprSpecKind::Unspecified,
-        /*TrailingRequiresClause=*/{});
+        /*TrailingRequiresClause=*/{}
+#if ENABLE_BSC
+        , D.getDeclSpec().isAsyncSpecified()
+#endif
+        );
+#if ENABLE_BSC
+    }
+#endif
     if (D.isInvalidType())
       NewFD->setInvalidDecl();
 
@@ -10549,7 +10580,11 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
   if (IsLocalExternDecl)
     NewFD->setLocalExternDecl();
 
-  if (getLangOpts().CPlusPlus) {
+  if (getLangOpts().CPlusPlus
+#if ENABLE_BSC
+      || getLangOpts().BSC
+#endif
+      ) {
     // The rules for implicit inlines changed in C++20 for methods and friends
     // with an in-class definition (when such a definition is not attached to
     // the global module). This does not affect declarations that are already
@@ -10628,7 +10663,11 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
           Diag(NewFD->getLocation(), diag::err_destructor_template);
           NewFD->setInvalidDecl();
           // Function template with explicit template arguments.
-        } else if (TemplateId) {
+        } else if (TemplateId
+#if ENABLE_BSC
+                   && !getLangOpts().BSC
+#endif
+                   ) {
           Diag(D.getIdentifierLoc(), diag::err_function_template_partial_spec)
               << SourceRange(TemplateId->LAngleLoc, TemplateId->RAngleLoc);
           NewFD->setInvalidDecl();
@@ -10897,6 +10936,12 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
       }
 
       if (SC == SC_Static && !CurContext->isRecord() && DC->isRecord()) {
+#if ENABLE_BSC
+        // In llvm-bsc, this condition was: isa<CXXMethodDecl>(NewFD), which
+        // excluded BSCMethodDecl. BSC static out-of-line diagnostics are
+        // handled by err_static_non_static in the merge path, not here.
+        if (!getLangOpts().BSC) {
+#endif
         assert(isa<CXXMethodDecl>(NewFD) &&
                "Out-of-line member function should be a CXXMethodDecl");
         // C++ [class.static]p1:
@@ -10919,6 +10964,9 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
                  : diag::err_static_out_of_line)
             << FixItHint::CreateRemoval(
                    D.getDeclSpec().getStorageClassSpecLoc());
+#if ENABLE_BSC
+        }
+#endif
       }
     }
 

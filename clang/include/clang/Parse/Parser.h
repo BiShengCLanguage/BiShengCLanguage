@@ -384,7 +384,11 @@ public:
   bool TryAnnotateCXXScopeToken(bool EnteringContext = false);
 
   bool MightBeCXXScopeToken() {
-    return getLangOpts().CPlusPlus &&
+    return (getLangOpts().CPlusPlus
+#if ENABLE_BSC
+            || getLangOpts().BSC
+#endif
+            ) &&
            (Tok.is(tok::identifier) || Tok.is(tok::coloncolon) ||
             (Tok.is(tok::annot_template_id) &&
              NextToken().is(tok::coloncolon)) ||

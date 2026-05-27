@@ -15619,6 +15619,31 @@ ExprResult Sema::CreateOverloadedBinOp(SourceLocation OpLoc,
         ExprValueKind VK = Expr::getValueKindForType(ResultTy);
         ResultTy = ResultTy.getNonLValueExprType(Context);
 
+#if ENABLE_BSC
+        // BSC operator overloading uses CallExpr (not CXXOperatorCallExpr)
+        // and does not use C++20 rewritten candidates.
+        if (getLangOpts().BSC) {
+          if (CheckIsUnsafeOverloadCall(FnExpr.get()))
+            return ExprError();
+
+          CallExpr *TheCall =
+              CallExpr::Create(Context, FnExpr.get(), Args, ResultTy, VK, OpLoc,
+                               CurFPFeatureOverrides());
+          if (CheckCallReturnType(FnDecl->getReturnType(), OpLoc, TheCall, FnDecl))
+            return ExprError();
+
+          ExprResult R = MaybeBindToTemporary(TheCall);
+          if (R.isInvalid())
+            return ExprError();
+
+          R = CheckForImmediateInvocation(R, FnDecl);
+          if (R.isInvalid())
+            return ExprError();
+
+          return R;
+        }
+#endif
+
         CallExpr *TheCall;
         ArrayRef<const Expr *> ArgsArray(Args, 2);
         const Expr *ImplicitThis = nullptr;
@@ -16865,7 +16890,6 @@ ExprResult Sema::BuildOverloadedArrowExpr(Scope *S, Expr *Base,
     AddNonMemberOperatorCandidates(Functions, Base, CandidateSet);
   }
 #endif
-
   LookupResult R(*this, OpName, OpLoc, LookupOrdinaryName);
   LookupQualifiedName(R, Base->getType()->castAs<RecordType>()->getDecl());
   R.suppressAccessDiagnostics();
@@ -16876,7 +16900,6 @@ ExprResult Sema::BuildOverloadedArrowExpr(Scope *S, Expr *Base,
                        {}, CandidateSet,
                        /*SuppressUserConversion=*/false);
   }
-
 
   bool HadMultipleCandidates = (CandidateSet.size() > 1);
 
