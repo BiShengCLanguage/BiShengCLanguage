@@ -1149,14 +1149,8 @@ void ASTDeclReader::VisitFunctionDecl(FunctionDecl *FD) {
 
   FD->setCachedLinkage((Linkage)FunctionDeclBits.getNextBits(/*Width=*/3));
   FD->setStorageClass((StorageClass)FunctionDeclBits.getNextBits(/*Width=*/3));
-#if ENABLE_BSC
-  FD->setSafeZoneSpecifier(static_cast<SafeZoneSpecifier>(FunctionDeclBits.getNextBits(/*Width=*/2)));
-#endif
   FD->setInlineSpecified(FunctionDeclBits.getNextBit());
   FD->setImplicitlyInline(FunctionDeclBits.getNextBit());
-#if ENABLE_BSC
-  FD->setAsyncSpecified(FunctionDeclBits.getNextBit());
-#endif
   FD->setHasSkippedBody(FunctionDeclBits.getNextBit());
   FD->setVirtualAsWritten(FunctionDeclBits.getNextBit());
   // We defer calling `FunctionDecl::setPure()` here as for methods of
@@ -1182,6 +1176,12 @@ void ASTDeclReader::VisitFunctionDecl(FunctionDecl *FD) {
   FD->setUsesSEHTry(FunctionDeclBits.getNextBit());
   FD->setIsDestroyingOperatorDelete(FunctionDeclBits.getNextBit());
   FD->setIsTypeAwareOperatorNewOrDelete(FunctionDeclBits.getNextBit());
+
+#if ENABLE_BSC
+  BitsUnpacker BSCFunctionDeclBits(Record.readInt());
+  FD->setSafeZoneSpecifier(static_cast<SafeZoneSpecifier>(BSCFunctionDeclBits.getNextBits(/*Width=*/2)));
+  FD->setAsyncSpecified(BSCFunctionDeclBits.getNextBit());
+#endif
 
   FD->EndRangeLoc = readSourceLocation();
   if (FD->isExplicitlyDefaulted())

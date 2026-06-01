@@ -171,7 +171,11 @@ void ASTStmtWriter::VisitCompoundStmt(CompoundStmt *S) {
   Record.AddSourceLocation(S->getLBracLoc());
   Record.AddSourceLocation(S->getRBracLoc());
 
-  if (!S->hasStoredFPFeatures())
+  if (!S->hasStoredFPFeatures()
+#if ENABLE_BSC
+      && S->getCompSafeZoneSpecifier() == SZ_None
+#endif
+      )
     AbbrevToUse = Writer.getCompoundStmtAbbrev();
 
   Code = serialization::STMT_COMPOUND;

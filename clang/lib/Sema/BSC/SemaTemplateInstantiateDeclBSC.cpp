@@ -254,6 +254,8 @@ Decl *TemplateDeclInstantiator::VisitBSCMethodDecl(
                                    IsExplicitSpecialization, false);
 
   Method->setAccess(D->getAccess());
+  if (Method->getAccess() == AS_none)
+    Method->setAccess(AS_public);
   if (FunctionTemplate)
     FunctionTemplate->setAccess(Method->getAccess());
 

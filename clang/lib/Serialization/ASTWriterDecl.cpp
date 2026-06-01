@@ -951,14 +951,8 @@ void ASTDeclWriter::VisitFunctionDecl(FunctionDecl *D) {
   // FIXME: stable encoding
   FunctionDeclBits.addBits(llvm::to_underlying(D->getLinkageInternal()), 3);
   FunctionDeclBits.addBits((uint32_t)D->getStorageClass(), /*BitWidth=*/3);
-#if ENABLE_BSC
-  FunctionDeclBits.addBits(D->getSafeZoneSpecifier(), /*BitWidth=*/2);
-#endif
   FunctionDeclBits.addBit(D->isInlineSpecified());
   FunctionDeclBits.addBit(D->isInlined());
-#if ENABLE_BSC
-  FunctionDeclBits.addBit(D->isAsyncSpecified());
-#endif
   FunctionDeclBits.addBit(D->hasSkippedBody());
   FunctionDeclBits.addBit(D->isVirtualAsWritten());
   FunctionDeclBits.addBit(D->isPureVirtual());
@@ -980,6 +974,13 @@ void ASTDeclWriter::VisitFunctionDecl(FunctionDecl *D) {
   FunctionDeclBits.addBit(D->isDestroyingOperatorDelete());
   FunctionDeclBits.addBit(D->isTypeAwareOperatorNewOrDelete());
   Record.push_back(FunctionDeclBits);
+
+#if ENABLE_BSC
+  BitsPacker BSCFunctionDeclBits;
+  BSCFunctionDeclBits.addBits(D->getSafeZoneSpecifier(), /*BitWidth=*/2);
+  BSCFunctionDeclBits.addBit(D->isAsyncSpecified());
+  Record.push_back(BSCFunctionDeclBits);
+#endif
 
   Record.AddSourceLocation(D->getEndLoc());
   if (D->isExplicitlyDefaulted())
@@ -3256,6 +3257,9 @@ void ASTWriter::WriteDeclAbbrevs() {
   // CompoundStmt
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Num Stmts
   Abv->Add(BitCodeAbbrevOp(0));                       // hasStoredFPFeatures
+#if ENABLE_BSC
+  Abv->Add(BitCodeAbbrevOp(0));                       // CompSafeZoneSpecifier == SZ_None
+#endif
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Source Location
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Source Location
   CompoundStmtAbbrev = Stream.EmitAbbrev(std::move(Abv));

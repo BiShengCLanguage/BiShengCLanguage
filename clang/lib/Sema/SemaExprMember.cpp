@@ -1174,8 +1174,15 @@ Sema::BuildMemberReferenceExpr(Expr *BaseExpr, QualType BaseExprType,
   //   the id-expression names a non-static data member, the first expression
   //   shall be a glvalue.
   auto ConvertBaseExprToDiscardedValue = [&] {
+#if ENABLE_BSC
+    assert((getLangOpts().CPlusPlus || getLangOpts().BSC) &&
+           "Static member / member enumerator outside of C++");
+    if (!getLangOpts().CPlusPlus)
+      return false;
+#else
     assert(getLangOpts().CPlusPlus &&
            "Static member / member enumerator outside of C++");
+#endif
     if (IsArrow)
       return false;
     ExprResult Converted = IgnoredValueConversions(BaseExpr);
