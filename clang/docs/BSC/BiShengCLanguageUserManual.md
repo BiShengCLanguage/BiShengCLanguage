@@ -3862,7 +3862,114 @@ _Bool foobar (int *_Borrow _Nullable p) {
 
 注意:允许同类型的借用之间的转换(可变到可变,只读到只读)。
 
-#### 3.2.10. 借用的其它规则
+#### 3.2.10. 数组退化
+
+在赋值、函数传参和返回值场景中，数组 `T[N]`/`T[n]`/`T[]` 可以按目标类型退化为以下指针类型：
+
+- `T* _Borrow _ArrayElem` 与 `const T* _Borrow _ArrayElem`
+- `T* _Borrow` 与 `const T* _Borrow`
+- `T*`（标准C行为）
+- `void* _Borrow` 与 `const void* _Borrow`（安全区要求 `T` 满足 `is_trivial_data`）
+- `void* _Borrow _ArrayElem` 与 `const void* _Borrow _ArrayElem`（安全区要求 `T` 满足 `is_trivial_data`）
+
+退化为 `_Borrow _ArrayElem` 指针或 `_Borrow` 指针时视为取借用，适用于借用检查已有规则。
+
+除以上场景外，数组到指针的退化规则与C规则一致。
+
+```c
+void f1(int *_Borrow _ArrayElem p) {}
+void f2(int *_Borrow p) {}
+void f3(int *) {}
+void f4(void *_Borrow _ArrayElem p) {}
+void f5(void *_Borrow p) {}
+
+void foo(void) {
+  int arr[4] = {1, 2, 3, 4};
+  f1(arr); // ok: 数组退化为 T *_Borrow _ArrayElem
+  f2(arr); // ok: 数组退化为 T *_Borrow
+  f3(arr); // ok: 数组退化为 T *
+  f4(arr); // ok: 数组退化为 void *_Borrow _ArrayElem
+  f5(arr); // ok: 数组退化为 void *_Borrow
+  int *_Borrow _ArrayElem p1 = arr;  // ok: 数组退化为 T *_Borrow _ArrayElem
+  int *_Borrow p2 = arr;             // ok: 数组退化为 T *_Borrow
+  int * p3 = arr;                    // ok: 数组退化为 T *
+  void *_Borrow _ArrayElem p4 = arr; // ok: 数组退化为 void *_Borrow _ArrayElem
+  void *_Borrow p5 = arr;            // ok: 数组退化为 void *_Borrow
+}
+
+typedef struct {
+  int data[4];
+} S;
+
+int *_Borrow _ArrayElem f6(S *_Borrow s) {
+  return s->data; // ok: 数组退化为 T *_Borrow _ArrayElem
+}
+
+int *_Borrow f7(S *_Borrow s) {
+  return s->data; // ok: 数组退化为 T *_Borrow
+}
+
+int * f8(S *_Borrow s) {
+  return s->data; // ok: 数组退化为 T *
+}
+
+void *_Borrow _ArrayElem f9(S *_Borrow s) {
+  return s->data; // ok: 数组退化为 void *_Borrow _ArrayElem
+}
+
+void *_Borrow f10(S *_Borrow s) {
+  return s->data; // ok: 数组退化为 void *_Borrow
+}
+
+typedef struct {
+  int * ptr;
+} U;
+
+_Safe void f11(U *_Borrow _ArrayElem p) {}
+_Safe void f12(U *_Borrow p) {}
+_Safe void f13(U *) {}
+_Safe void f14(void *_Borrow _ArrayElem p) {}
+_Safe void f15(void *_Borrow p) {}
+_Safe void bar(void) {
+  U arr[4] = {0};
+  f11(arr); // ok
+  f12(arr); // ok
+  f13(arr); // ok
+  f14(arr); // error: T 不满足 is_trivial_data
+  f15(arr); // error: T 不满足 is_trivial_data
+  U *_Borrow _ArrayElem p1 = arr;    // ok: 数组退化为 T *_Borrow _ArrayElem
+  U *_Borrow p2 = arr;               // ok: 数组退化为 T *_Borrow
+  U * p3 = arr;                      // ok: 数组退化为 T *
+  void *_Borrow _ArrayElem p4 = arr; // error: T 不满足 is_trivial_data
+  void *_Borrow p5 = arr;            // error: T 不满足 is_trivial_data
+}
+
+typedef struct {
+  U data[4];
+} U2;
+
+_Safe U *_Borrow _ArrayElem f16(U2 *_Borrow s) {
+  return s->data; // ok: 数组退化为 T *_Borrow _ArrayElem
+}
+
+_Safe U *_Borrow f17(U2 *_Borrow s) {
+  return s->data; // ok: 数组退化为 T *_Borrow
+}
+
+_Safe U * f18(U2 *_Borrow s) {
+  return s->data; // ok: 数组退化为 T *
+}
+
+_Safe void *_Borrow _ArrayElem f19(U2 *_Borrow s) {
+  return s->data; // error: T 不满足 is_trivial_data
+}
+
+_Safe void *_Borrow f20(U2 *_Borrow s) {
+  return s->data; // error: T 不满足 is_trivial_data
+}
+```
+
+#### 3.2.11. 借用的其它规则
 
 除了上面的那些规则，对于借用，我们还有如下规则：
 1. 对于全局变量，我们无法在函数签名中跟踪哪个函数读取了全局变量，哪个函数修改了全局变量。为了保证安全性，毕昇 C 规定：在安全区内，只允许对全局变量取只读借用，不允许取可变借用。如果是对函数名做借用，从生命周期的角度，可以当做是对全局变量做借用。
@@ -5128,53 +5235,44 @@ int main() {
 }
 ```
 
-15. 安全区内不允许访问`union`的成员（读或写）。
-
-    安全区内允许定义和声明`union`类型，允许`union`作为函数参数和返回类型，但不允许通过`.`操作符访问`union`的任何成员。
+15. 安全区内允许定义和声明`union`类型变量，允许指向union的裸指针和安全指针，但不允许对`union`成员读写和取借用。
 
 ```c
-union AgeOrName {
+#include "bishengc_safety.hbs" // BiShengC 语言提供的头文件，用于安全地进行内存分配及释放
+
+union U {
   int age;
   char name[16];
 };
-struct AgeWrapper {
-  int age;
-};
 
-void foo(void) {
-  struct AgeWrapper d = {10};
-  struct AgeWrapper *e = &d;
-  struct AgeWrapper *_Owned f = (struct AgeWrapper * _Owned) & d;
-  struct AgeWrapper *_Borrow i = &_Mut d;
-  _Safe {
-    int a = 1;
-
-    a++; // ok: 安全区允许自增// ok : 允许显式转换为void类型的owned指针
-    a--; // ok: 安全区允许自减
-
-    a += 1; // ok: 安全区允许 += 运算符
-    a -= 1; // ok: 安全区允许 -= 运算符
-
-    union AgeOrName b = {10}; // ok: 安全区允许声明和初始化 union
-
-    int c = b.age; // error: 安全区不允许通过"."访问 union 成员（读操作）
-    b.age = 20; // error: 安全区不允许通过"."访问 union 成员（写操作）
-
-    int g = e->age; // error: 安全区不允许裸指针通过"->"访问成员
-    int h = f->age; // ok: 允许owned指针通过"->"访问成员
-    int j = i->age; // ok: 允许borrow指针通过"->"访问成员
+_Safe void foo(union U *p) {       // ok: 安全区允许指向union的裸指针
+  int py = p->age;                 // error: 安全区不允许对 union 成员读写
+  p->age = 20;                     // error: 安全区不允许对 union 成员读写
+  int *_Borrow pz = &_Mut p->age;  // error: 安全区不允许对 union 成员取借用
+  union U u = {10};                // ok: 安全区允许声明和初始化 union 类型变量
+  int y = u.age;                   // error: 安全区不允许对 union 成员读写
+  u.age = 20;                      // error: 安全区不允许对 union 成员读写
+  int *_Borrow z = &_Mut u.age;    // error: 安全区不允许对 union 成员取借用
+  _Unsafe {
+    int y2 = u.age;                // ok: 非安全区允许对 union 成员读写
+    u.age = 30;                    // ok: 非安全区允许对 union 成员读写
+    int *_Borrow z2 = &_Mut u.age; // ok: 非安全区允许对 union 成员取借用
   }
-}
-
-int main() {
-  foo();
-  return 0;
+  union U *_Owned p1 = safe_malloc(u);  // ok, 允许指向union的_Owned指针
+  int y3 = p1->age;                // error: 安全区不允许对 union 成员读写
+  p1->age = 40;                    // error: 安全区不允许对 union 成员读写
+  int *_Borrow z3 = &_Mut p1->age; // error: 安全区不允许对 union 成员取借用
+  safe_free((void * _Owned)p1);
+  union U *_Borrow p2 = &_Mut u;   // ok, 允许指向union的_Borrow指针
+  int y4 = p2->age;                // error: 安全区不允许对 union 成员读写
+  p2->age = 50;                    // error: 安全区不允许对 union 成员读写
+  int *_Borrow z4 = &_Mut p2->age; // error: 安全区不允许对 union 成员取借用
 }
 ```
 
 16. 安全区内不允许使用取地址符`&`（允许对函数取地址），只允许`&_Const`，`&_Mut`取借用。
 
-    安全区内不允许解引用裸指针，但可以解引用`_Owned`指针、`_Borrow`指针和非空函数指针。
+    安全区内不允许解引用裸指针，但可以解引用`_Owned`指针、`_Borrow`指针和非空函数指针。安全区中允许对数组类型取下标、解引用，解读为直接对数组进行操作、不会将其视为对退化后的裸指针解引用。
 ```C
 
 _Safe int inc(int a) { return a + 1; }
@@ -5226,7 +5324,7 @@ int main() {
     1. 允许指向其他类型的owned指针显式转换为指向void类型的owned指针，该转换需要符合 [3.1.4.3 owned指针强制类型转换](#3143-强制类型转换) 的规则。
     2. 允许指向其他类型的borrow指针隐式转换为指向void类型的borrow指针，但原类型必须满足 is_trivial_data 的条件（不含指针和 _Owned struct），否则不允许转换。
 
-    安全区内不允许指针和非指针类型之间的转换。数组默认可以退化到裸指针；在赋值、函数传参和返回值场景中，如果目标类型是与数组元素类型匹配的 `T *_Borrow` 或 `T *_Borrow _ArrayElem`，则数组也允许退化到对应的借用指针。除这一数组退化规则外，安全区内不允许`_Owned/_Borrow/raw`指针之间的转换；另外，允许 `T *_Borrow _ArrayElem` 转换为 `T *_Borrow`。
+    安全区内不允许指针和非指针类型之间的转换。关于数组退化到指针的完整规则，详见 [3.2.10 数组退化](#3210-数组退化)。除数组退化规则外，安全区内不允许`_Owned/_Borrow/raw`指针之间的转换；另外，允许 `T *_Borrow _ArrayElem` 转换为 `T *_Borrow`。
 
 ```c
 void test() {
@@ -5263,38 +5361,6 @@ void test() {
 int main() {
   test();
   return 0;
-}
-```
-
-```c
-_Safe void f1(int *_Borrow _ArrayElem p) {}
-_Safe void f2(int *_Borrow p) {}
-_Safe void f3(int *) {}
-
-typedef struct {
-  int data[4];
-} S;
-
-_Safe int *_Borrow _ArrayElem f4(S *_Borrow s) {
-  return s->data; // ok: 数组退化为 T *_Borrow _ArrayElem
-}
-
-_Safe int *_Borrow f5(S *_Borrow s) {
-  return s->data; // ok: 数组退化为 T *_Borrow
-}
-
-_Safe int * f6(S *_Borrow s) {
-  return s->data; // ok: 数组退化为 T *
-}
-
-_Safe void test_decay(void) {
-  int arr[4] = {1, 2, 3, 4};
-  f1(arr); // ok
-  f2(arr); // ok
-  f3(arr); // ok
-  int *_Borrow _ArrayElem p = arr; // ok
-  int *_Borrow q = arr; // ok
-  int * r = arr; // ok
 }
 ```
 
@@ -5429,17 +5495,16 @@ _Safe void test_decay(void) {
       unsigned short flag2 = 0;
       flag2 = flag | 0x100; // ok
       flag2 = flag2 | 0x10000; // error: [0, 65535] | 0x10000 超过了 unsigned short 的表示范围
-      unsigned int flag3 = 0; // 编译器当前实现不会分析 flag3 的精确值域，只使用保守的类型信息的值域
+      unsigned int flag3 = 0; // 编译器不会跟踪 flag3 的精确范围，只使用保守的类型信息的值域（整个 unsigned int 的范围）
       flag2 = flag3 | 0x10; // error: flag3 | 0x10 超过了 unsigned short 的表示范围
       flag2 = (unsigned int)flag2 | 0x100; // error: flag2 转为 unsigned int 后取值范围扩大到 unsigned int 的范围，超出 unsigned short 的表示范围
     }
     ```
-
-    18.9.  `if/while` 的条件对类型的要求目前与C一致，任何算术类型都可以作为条件。
+    18.9.  `if/while/do-while/for` 语句的条件对表达式类型的要求与C一致，任何算术类型和指针类型都可以作为条件。在条件中使用任何值不会视为额外发生类型转换。
     ```c
     int a = 2;
     _Safe {
-      if (a) { // ok: if 可以接受 int
+      if (a) { // ok: if 条件可以接受 int，不认为先转成了 _Bool
         a += 1;
       } else {
         a -= 1;

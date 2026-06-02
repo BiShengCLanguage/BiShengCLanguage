@@ -23,7 +23,7 @@
 using namespace clang;
 using namespace sema;
 
-bool Sema::IsInSafeZone() {
+bool Sema::IsInSafeZone() const {
   if (!getLangOpts().BSC) {
     return false;
   }
@@ -284,6 +284,84 @@ FunctionDecl *Sema::SelectDeclForHeterogeneousRedecl(
   return nullptr;
 }
 
+void Sema::forEachZoneCallableRedecl(
+    FunctionDecl *FD, bool IsCallerSafe,
+    llvm::function_ref<void(FunctionDecl *)> F) {
+  for (auto *Redecl : FD->redecls()) {
+    auto *RFD = dyn_cast<FunctionDecl>(Redecl);
+    if (!RFD)
+      continue;
+    if (IsCallerSafe && RFD->getSafeZoneSpecifier() != SZ_Safe)
+      continue;
+    F(RFD);
+  }
+}
+
+void Sema::noteHeterogeneousCandidates(FunctionDecl *FD, bool IsCallerSafe) {
+  forEachZoneCallableRedecl(FD, IsCallerSafe, [&](FunctionDecl *RFD) {
+    Diag(RFD->getLocation(), diag::note_bsc_heterogeneous_candidate)
+        << RFD->getType();
+  });
+}
+
+// Sentinels for the internal call-match check.
+static constexpr int CallMatch_OK = -1;
+static constexpr int CallMatch_ArgCount = -2;
+
+// Returns CallMatch_OK if every arg satisfies its param; CallMatch_ArgCount
+// if param/arg counts don't match; otherwise the 0-based index of the first
+// failing arg.
+static int CheckCallAssignmentConstraints(Sema &S, FunctionDecl *FD,
+                                          MultiExprArg Args) {
+  unsigned NumParams = FD->getNumParams();
+  if (Args.size() < NumParams)
+    return CallMatch_ArgCount;
+  if (!FD->isVariadic() && Args.size() > NumParams)
+    return CallMatch_ArgCount;
+
+  for (unsigned I = 0; I < NumParams; ++I) {
+    QualType ParamType = FD->getParamDecl(I)->getType();
+    QualType ArgType = Args[I]->getType();
+
+    // String literals (including __FUNCTION__ and ternary string exprs) can
+    // auto-borrow to borrow pointers; plain arrays cannot.
+    if (ArgType->isArrayType() && ParamType->isPointerType() &&
+        ParamType.isBorrowQualified()) {
+      if (!S.IsStringLiteralExpr(Args[I]))
+        return (int)I;
+      continue;
+    }
+
+    if (!S.DoPointerTypesSatisfyAssignmentConstraints(ParamType, ArgType))
+      return (int)I;
+  }
+  return CallMatch_OK;
+}
+
+bool Sema::IsCallAssignmentCompatible(FunctionDecl *FD, MultiExprArg ArgExprs) {
+  return CheckCallAssignmentConstraints(*this, FD, ArgExprs) == CallMatch_OK;
+}
+
+void Sema::noteHeterogeneousCallCandidates(FunctionDecl *FD,
+                                            MultiExprArg ArgExprs) {
+  forEachZoneCallableRedecl(FD, IsInSafeZone(), [&](FunctionDecl *RFD) {
+    int R = CheckCallAssignmentConstraints(*this, RFD, ArgExprs);
+    if (R == CallMatch_ArgCount) {
+      Diag(RFD->getLocation(),
+           diag::note_bsc_heterogeneous_candidate_arg_count)
+          << (unsigned)ArgExprs.size() << RFD->getNumParams();
+    } else if (R >= 0) {
+      Diag(RFD->getLocation(),
+           diag::note_bsc_heterogeneous_candidate_arg_mismatch)
+          << (unsigned)(R + 1) << ArgExprs[R]->getType()
+          << RFD->getParamDecl(R)->getType();
+    } else {
+      Diag(RFD->getLocation(), diag::note_bsc_heterogeneous_candidate)
+          << RFD->getType();
+    }
+  });
+}
+
 /// Check if BSC pointer qualifiers are compatible between Dest and Src.
 /// For array sources, raw pointers and borrow pointers are compatible.
 /// For pointer sources, `_Owned` and `_Borrow` must match exactly, and
@@ -520,15 +598,16 @@ bool Sema::IsSafeFunctionPointerTypeCast(QualType DestType, Expr *SrcExpr) {
     // Update RHSFuncType to the selected declaration's function type.
     RHSFuncType = SelectedFD->getType()->getAs<FunctionProtoType>();
   } else {
-    // SelectFunctionDeclForPointerAssignment returns nullptr only when the
-    // source is a heterogeneous redeclaration and no decl satisfies the
-    // destination constraints.
+    // SelectFunctionDeclForPointerAssignment only returns nullptr when no
+    // heterogeneous redecl of the source satisfies the destination.
     DeclRefExpr *DRE = dyn_cast<DeclRefExpr>(SrcExpr->IgnoreParenImpCasts());
     if (DRE) {
       if (FunctionDecl *FD = dyn_cast<FunctionDecl>(DRE->getDecl())) {
         Diag(SrcExpr->getBeginLoc(),
-             diag::err_bsc_no_matching_heterogeneous_function)
-            << FD->getDeclName();
+             diag::err_bsc_no_matching_heterogeneous_function_assign)
+            << FD->getDeclName() << DestType;
+        noteHeterogeneousCandidates(
+            FD, LHSFuncType->getFunSafeZoneSpecifier() == SZ_Safe);
         return false;
       }
     }
@@ -728,6 +807,7 @@ bool IsSafePointerConversion(const QualType SrcCanPtr,
   // for casts between borrow pointers:
   // 1. allow `T *borrow` <- `T *borrow _ArrayElem`
   // 2. allow `const T *borrow` <- `T *borrow`
+  // 3. if converting to void *borrow, allow when the element type is trivial
   if (SrcCanPtr.isBorrowQualified() && DstCanPtr.isBorrowQualified()) {
     bool IsAddingArrayElem = !SrcCanPtr.isArrayElemQualified() &&
                              DstCanPtr.isArrayElemQualified();
@@ -735,17 +815,17 @@ bool IsSafePointerConversion(const QualType SrcCanPtr,
     if (DstPointeeIsConst)
       SrcPointee.removeLocalConst();
     DstPointee.removeLocalConst();
-    if (!IsAddingArrayElem && !IsDroppingConst && SrcPointee == DstPointee)
-      return true;
+    if (!IsAddingArrayElem && !IsDroppingConst) {
+      if (SrcPointee == DstPointee)
+        return true;
+      if (SrcPointee->isTrivialDataType() && DstPointee->isVoidType() &&
+          DstPointeeIsConst == SrcPointeeIsConst)
+        return true;
+    }
   }
   // allow `void *owned` <- `T *owned`
   if (SrcCanPtr.isOwnedQualified() && DstCanPtr->isVoidPointerType() &&
       DstCanPtr.isOwnedQualified())
-    return true;
-  // allow `void *borrow` <- `T *borrow` if T is a trivial data type
-  if (SrcCanPtr.isBorrowQualified() && SrcPointee->isTrivialDataType() &&
-      DstCanPtr.isBorrowQualified() && DstCanPtr->isVoidPointerType() &&
-      SrcPointeeIsConst == DstPointeeIsConst)
     return true;
 
   // fallback: disallow conversion between different pointer types
@@ -812,7 +892,9 @@ bool Sema::IsSafeConversion(QualType DestType, Expr *E, bool IsExplicitCast) {
         GetSafeArrayDecayType(*this, SrcType, DestType).getCanonicalType();
     QualType DestCanType = DestType.getCanonicalType();
     IsSafeBehavior = IsSafePointerConversion(SrcDecayedCanType, DestCanType);
-  } else if (SrcType->isPointerType() || DestType->isPointerType()) {
+  } else if ((SrcType->isPointerType() || DestType->isPointerType()) &&
+             !E->isNullPointerConstant(Context,
+                                       Expr::NPC_ValueDependentIsNull)) {
     // conversion from pointer to non-pointer or non-pointer to pointer is not
     // allowed
     IsSafeBehavior = false;
@@ -1129,24 +1211,6 @@ void Sema::DiagnoseInvalidUnaryExprInSafeZone(SourceLocation OpLoc,
     return;
 
   switch (Opc) {
-  case UO_PreInc:
-  case UO_PostInc:
-    if (T->isPointerType()) {
-      QualType CT = T.getCanonicalType();
-      // `_Borrow _ArrayElem` supports pointer ++/-- in the safe zone;
-      // plain `_Borrow` and raw pointers remain forbidden here.
-      if (!(CT.isBorrowQualified() && CT.isArrayElemQualified()))
-        Diag(OpLoc, diag::err_unsafe_action) << "'++' operator";
-    }
-    break;
-  case UO_PreDec:
-  case UO_PostDec:
-    if (T->isPointerType()) {
-      QualType CT = T.getCanonicalType();
-      if (!(CT.isBorrowQualified() && CT.isArrayElemQualified()))
-        Diag(OpLoc, diag::err_unsafe_action) << "'--' operator";
-    }
-    break;
   case UO_AddrOf: {
     if (T.isNull() || !T->isFunctionType()) {
       Diag(OpLoc, diag::err_unsafe_action) << "'&' operator";
@@ -1171,6 +1235,45 @@ void Sema::DiagnoseInvalidUnaryExprInSafeZone(SourceLocation OpLoc,
   default:
     break;
   }
+}
+
+void Sema::DiagnoseRawPtrIncDec(SourceLocation OpLoc, bool IsInc, Expr *Op) {
+  Diag(OpLoc, diag::err_safe_zone_ptr_arithmetic) << (IsInc ? 0 : 1);
+  if (!Op)
+    return;
+  if (const auto *DRE = dyn_cast<DeclRefExpr>(Op->IgnoreParenImpCasts())) {
+    const ValueDecl *VD = DRE->getDecl();
+    Diag(VD->getLocation(), diag::note_bsc_ptr_declared_here) << VD;
+  }
+}
+
+void Sema::DiagnoseBSCPtrIncDec(SourceLocation OpLoc, bool IsInc, Expr *Op) {
+  Diag(OpLoc, diag::err_bsc_ptr_inc_dec) << (IsInc ? 0 : 1) << Op->getType();
+  const auto *DRE = dyn_cast<DeclRefExpr>(Op->IgnoreParenImpCasts());
+  if (!DRE) {
+    Diag(OpLoc, diag::note_bsc_ptr_inc_dec_fix_anon);
+    return;
+  }
+  const ValueDecl *VD = DRE->getDecl();
+  Diag(VD->getLocation(), diag::note_bsc_ptr_declared_here) << VD;
+
+  bool suggestArrayElem = false;
+  if (Op->getType().getCanonicalType().isBorrowQualified()) {
+    if (const auto *VarD = dyn_cast<VarDecl>(VD)) {
+      if (const Expr *Init = VarD->getInit()) {
+        const Expr *Stripped = Init->IgnoreParenImpCasts();
+        if (const auto *UO = dyn_cast<UnaryOperator>(Stripped)) {
+          if (UO->getOpcode() == UO_AddrMut ||
+              UO->getOpcode() == UO_AddrConst) {
+            const Expr *Sub = UO->getSubExpr()->IgnoreParenImpCasts();
+            suggestArrayElem = isa<ArraySubscriptExpr>(Sub);
+          }
+        }
+      }
+    }
+  }
+  Diag(OpLoc, diag::note_bsc_ptr_inc_dec_fix_named)
+      << (suggestArrayElem ? 1 : 0) << VD;
 }
 
 void Sema::PushInsSafeZone(SafeZoneSpecifier SafeZoneSpec) {
@@ -1201,7 +1304,7 @@ void Sema::setInstantiationSafeZoneSpecifier(SafeZoneSpecifier SZ) {
   }
 }
 
-SafeZoneSpecifier Sema::getInstantiationSafeZoneSpecifier() {
+SafeZoneSpecifier Sema::getInstantiationSafeZoneSpecifier() const {
   SafeZoneSpecifier SafeZoneSpec = SZ_None;
   if (getCurFunction()) {
     if (getCurFunction()->InsCompoundSafeZone.size() == 0) {

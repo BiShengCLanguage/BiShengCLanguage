@@ -569,7 +569,16 @@ bool Sema::isBorrowArrayDecayTypeMatch(QualType SrcArrayType,
   if (DestPointee.isRestrictQualified() && !ElemType.isRestrictQualified())
     CompareDestPointee.removeLocalRestrict();
 
-  return Context.hasSameType(CompareDestPointee, ElemType);
+  if (Context.hasSameType(CompareDestPointee, ElemType))
+    return true;
+
+  // `T[]` -> `void * _Borrow` / `void * _Borrow _ArrayElem`
+  // can add const to the element type
+  if (!CompareDestPointee->isVoidType())
+    return false;
+  if (IsInSafeZone() && !ElemType->isTrivialDataType())
+    return false;
+  return !ElemType.isConstQualified() || DestPointee.isConstQualified();
 }
 
 ExprResult Sema::MaybeDecayArrayToBorrowArrayElemPointer(Expr *E,
@@ -605,7 +614,21 @@ ExprResult Sema::MaybeDecayArrayToBorrowArrayElemPointer(Expr *E,
   UnaryOperatorKind BorrowOp =
       ToPointeeType.isConstQualified() ? UO_AddrConst : UO_AddrMut;
   ExprResult BorrowExpr = CreateBuiltinUnaryOp(Loc, BorrowOp, Elem.get());
-  if (BorrowExpr.isInvalid() || ToType.isArrayElemQualified())
+  if (BorrowExpr.isInvalid())
+    return ExprError();
+
+  if (ToPointeeType->isVoidType()) {
+    // Borrow of `a[0]` then erase to `void *` / `const void *`
+    // plain-borrow reborrow path (deref + borrow) does not work for void
+    Expr *BE = BorrowExpr.get();
+    if (Context.hasSameType(BE->getType(), ToType))
+      return BorrowExpr;
+    CastKind CK = Context.hasCvrSimilarType(BE->getType(), ToType) ? CK_NoOp
+                                                                   : CK_BitCast;
+    return ImpCastExprToType(BE, ToType, CK, VK_PRValue);
+  }
+
+  if (ToType.isArrayElemQualified())
     return BorrowExpr;
 
   ExprResult DerefExpr = CreateBuiltinUnaryOp(Loc, UO_Deref, BorrowExpr.get());
@@ -7130,49 +7153,6 @@ static bool MayBeFunctionType(const ASTContext &Context, const Expr *E) {
              OverloadExpr, UnresolvedMemberExpr, UnaryOperator>(E);
 }
 
-#if ENABLE_BSC
-/// Check if arguments satisfy assignment constraints for a function call.
-/// The constraint rule: argument type must be a superset of (or compatible with)
-/// parameter type, with exact matching required for owned/borrow/nonnull/nullable.
-static bool DoesCallSatisfyAssignmentConstraints(Sema &S, FunctionDecl *FD,
-                                                  MultiExprArg Args) {
-  // Check parameter count.
-  unsigned NumParams = FD->getNumParams();
-  if (Args.size() < NumParams)
-    return false; // Too few arguments
-
-  // Variadic functions need at least the required parameters.
-  if (!FD->isVariadic() && Args.size() > NumParams)
-    return false; // Too many arguments for non-variadic
-
-  // Check each argument against its corresponding parameter.
-  for (unsigned i = 0; i < NumParams; ++i) {
-    ParmVarDecl *Param = FD->getParamDecl(i);
-    Expr *Arg = Args[i];
-
-    QualType ParamType = Param->getType();
-    QualType ArgType = Arg->getType();
-
-    // Special case: String literals (including __FUNCTION__ and ternary string
-    // expressions) can auto-borrow to borrow pointers.
-    if (ArgType->isArrayType() && ParamType->isPointerType() &&
-        ParamType.isBorrowQualified()) {
-      if (!S.IsStringLiteralExpr(Arg))
-        return false;
-      // String literal can auto-borrow, and regular arrays may match
-      // destination-sensitive borrow parameters.
-      continue;
-    }
-
-    // Use the shared helper to check pointer type constraints.
-    if (!S.DoPointerTypesSatisfyAssignmentConstraints(ParamType, ArgType))
-      return false;
-  }
-
-  return true;
-}
-#endif // ENABLE_BSC
-
 ExprResult Sema::BuildCallExpr(Scope *Scope, Expr *Fn, SourceLocation LParenLoc,
                                MultiExprArg ArgExprs, SourceLocation RParenLoc,
                                Expr *ExecConfig, bool IsExecConfig,
@@ -7342,14 +7322,21 @@ ExprResult Sema::BuildCallExpr(Scope *Scope, Expr *Fn, SourceLocation LParenLoc,
     // (Manual section 8.2).
     if (getLangOpts().BSC) {
       auto CheckCallConstraints = [&](FunctionDecl *CandidateFD) -> bool {
-        return DoesCallSatisfyAssignmentConstraints(*this, CandidateFD, ArgExprs);
+        return IsCallAssignmentCompatible(CandidateFD, ArgExprs);
       };
       FunctionDecl *BestMatch = SelectDeclForHeterogeneousRedecl(
           FD, IsInSafeZone(), CheckCallConstraints);
       if (!BestMatch) {
-        // No matching declaration found - emit diagnostic and return error.
-        Diag(Fn->getBeginLoc(), diag::err_bsc_no_matching_heterogeneous_function)
-            << FD->getDeclName();
+        SmallVector<QualType, 4> ArgTypes;
+        ArgTypes.reserve(ArgExprs.size());
+        for (Expr *E : ArgExprs)
+          ArgTypes.push_back(E->getType());
+        QualType CallType = Context.getFunctionType(
+            Context.VoidTy, ArgTypes, FunctionProtoType::ExtProtoInfo());
+        Diag(Fn->getBeginLoc(),
+             diag::err_bsc_no_matching_heterogeneous_function_call)
+            << FD->getDeclName() << CallType;
+        noteHeterogeneousCallCandidates(FD, ArgExprs);
         return ExprError();
       }
       if (BestMatch != FD) {
@@ -10680,10 +10667,18 @@ AssignConvertType Sema::CheckSingleAssignmentConstraints(QualType LHSType,
                                         Expr::NPC_ValueDependentIsNull))) {
     AssignConvertType Ret = AssignConvertType::Compatible;
 #if ENABLE_BSC
-    // BSC: owned pointers only accept nullptr, not integer 0.
-    if (getLangOpts().BSC && LHSType.isOwnedQualified() &&
-        !isa<CXXNullPtrLiteralExpr>(RHS.get()->IgnoreParens()))
-      return AssignConvertType::IncompatibleOwnedPointer;
+    // In BSC, owned/borrow pointers only accept nullptr and integer 0,
+    // not (void *)0.
+    if (getLangOpts().BSC) {
+      if (LHSType.isOwnedQualified() &&
+          RHS.get()->getType()->isVoidPointerType()) {
+        return AssignConvertType::IncompatibleOwnedPointer;
+      }
+      if (LHSType.isBorrowQualified() &&
+          RHS.get()->getType()->isVoidPointerType()) {
+        return AssignConvertType::IncompatibleBorrowPointer;
+      }
+    }
 #endif
     if (Diagnose || ConvertRHS) {
       CastKind Kind;
@@ -11845,6 +11840,19 @@ static bool checkArithmeticOpPointerOperand(Sema &S, SourceLocation Loc,
 
   return true;
 }
+
+#if ENABLE_BSC
+static bool checkRawPtrIncDecInSafeZone(Sema &S, SourceLocation OpLoc,
+                                        bool IsInc, Expr *Op) {
+  if (!S.getLangOpts().BSC || !S.IsInSafeZone())
+    return true;
+  QualType T = Op->getType().getCanonicalType();
+  if (T.isOwnedQualified() || T.isBorrowQualified())
+    return true;
+  S.DiagnoseRawPtrIncDec(OpLoc, IsInc, Op);
+  return false;
+}
+#endif
 
 /// Check the validity of a binary arithmetic operation w.r.t. pointer
 /// operands.
@@ -15196,9 +15204,10 @@ static QualType CheckIncrementDecrementOperand(Sema &S, Expr *Op,
                                                SourceLocation OpLoc, bool IsInc,
                                                bool IsPrefix) {
 #if ENABLE_BSC
-  if (S.getLangOpts().BSC && isNonArrayElemBorrowType(Op->getType())) {
-    S.Diag(OpLoc, diag::err_typecheck_unary_expr)
-      << Op->getType()<< Op->getSourceRange();
+  if (S.getLangOpts().BSC &&
+      (isNonArrayElemBorrowType(Op->getType()) ||
+       Op->getType().getCanonicalType().isOwnedQualified())) {
+    S.DiagnoseBSCPtrIncDec(OpLoc, IsInc, Op);
     return QualType();
   }
 #endif
@@ -15229,6 +15238,13 @@ static QualType CheckIncrementDecrementOperand(Sema &S, Expr *Op,
   } else if (ResType->isRealType()) {
     // OK!
   } else if (ResType->isPointerType()) {
+#if ENABLE_BSC
+    // Run the BSC safe-zone check first so its error doesn't pile on top
+    // of C-level pedantic warnings (e.g. void* / function-pointer arith)
+    // that wouldn't be reachable here anyway.
+    if (!checkRawPtrIncDecInSafeZone(S, OpLoc, IsInc, Op))
+      return QualType();
+#endif
     // C99 6.5.2.4p2, 6.5.6p2
     if (!checkArithmeticOpPointerOperand(S, OpLoc, Op))
       return QualType();
@@ -16527,23 +16543,6 @@ static void DiagnoseOwnedPointerBinaryOp(Sema &Self, BinaryOperatorKind Opc,
   }
 }
 
-static void DiagnoseOwnedPointerUnaryOp(Sema &Self, UnaryOperatorKind Opc,
-                                        SourceLocation OpLoc, Expr *Input) {
-  switch (Opc) {
-  case UO_AddrOf:
-  case UO_Deref:
-  case UO_AddrMut:
-  case UO_AddrConst:
-  case UO_AddrMutDeref:
-  case UO_AddrConstDeref:
-  case UO_LNot:
-    return;
-  default:
-    Self.Diag(OpLoc, diag::err_typecheck_invalid_owned_unaOp)
-        << Input->getType() << Input->getSourceRange();
-    return;
-  }
-}
 #endif
 
 /// DiagnoseBinOpPrecedence - Emit warnings for expressions with tricky
@@ -17080,7 +17079,8 @@ ExprResult Sema::CreateBuiltinUnaryOp(SourceLocation OpLoc,
 
 #if ENABLE_BSC
   // In safe zone, prefix/postfix ++/-- have void type so only side effect is used.
-  if (getLangOpts().BSC && IsInSafeZone() &&
+  // null guard: don't clobber a failed operand check (suppresses cascades).
+  if (getLangOpts().BSC && IsInSafeZone() && !resultType.isNull() &&
       (Opc == UO_PreInc || Opc == UO_PostInc || Opc == UO_PreDec ||
        Opc == UO_PostDec)) {
     resultType = Context.VoidTy;
@@ -17198,7 +17198,6 @@ ExprResult Sema::BuildUnaryOp(Scope *S, SourceLocation OpLoc,
 #if ENABLE_BSC
   if (getLangOpts().BSC && Input->getType().getCanonicalType()->isPointerType()
       && Input->getType().getCanonicalType().isOwnedQualified()) {
-    DiagnoseOwnedPointerUnaryOp(*this, Opc, OpLoc, Input);
     if (Opc == UO_Deref && CheckTemporaryVarMemoryLeak(Input))
       return ExprError();
   }

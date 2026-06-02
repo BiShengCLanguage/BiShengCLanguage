@@ -8185,7 +8185,7 @@ public:
   bool CheckTemporaryVarMemoryLeak(Expr* E);
   void BSCDataflowAnalysis(const Decl *D);
   void BSCBorrowChecker(FunctionDecl *FD);
-  bool IsInSafeZone();
+  bool IsInSafeZone() const;
   bool IsSafeBuiltinTypeConversion(const ASTContext &Ctx, QualType SrcType,
                                    QualType DestType);
   bool IsSafeConversion(QualType DestType, Expr *E, bool IsExplicitCast = false);
@@ -8201,6 +8201,18 @@ public:
   FunctionDecl *SelectDeclForHeterogeneousRedecl(
       FunctionDecl *CurrentDecl, bool IsInSafeContext,
       llvm::function_ref<bool(FunctionDecl *)> CheckConstraints);
+  void forEachZoneCallableRedecl(
+      FunctionDecl *FD, bool IsCallerSafe,
+      llvm::function_ref<void(FunctionDecl *)> F);
+  void noteHeterogeneousCandidates(FunctionDecl *FD, bool IsCallerSafe);
+  /// True if a call to \p FD with \p ArgExprs matches its parameters under
+  /// BSC's owned/borrow/nullability/literal-array rules.
+  bool IsCallAssignmentCompatible(FunctionDecl *FD, MultiExprArg ArgExprs);
+  /// Like noteHeterogeneousCandidates, but each note explains *why* the
+  /// candidate was rejected (param-count mismatch or which arg fails which
+  /// param). Used by call-expression diagnostics.
+  void noteHeterogeneousCallCandidates(FunctionDecl *FD,
+                                       MultiExprArg ArgExprs);
   bool IsSafeFunctionPointerType(QualType Type);
   bool IsUnsafeType(QualType Type);
   bool CanBeUninitializedInSafeZone(QualType Type);
@@ -8219,10 +8231,12 @@ public:
   void DiagnoseInvalidUnaryExprInSafeZone(SourceLocation OpLoc,
                                           UnaryOperatorKind Opc, QualType Type,
                                           Expr *InputExpr = nullptr);
+  void DiagnoseRawPtrIncDec(SourceLocation OpLoc, bool IsInc, Expr *Op);
+  void DiagnoseBSCPtrIncDec(SourceLocation OpLoc, bool IsInc, Expr *Op);
   void PushInsSafeZone(SafeZoneSpecifier SafeZoneSpec);
   void PopInsSafeZone();
   sema::InsCompoundSafeZoneInfo &getCurInsCompoundSafeZone() const;
-  SafeZoneSpecifier getInstantiationSafeZoneSpecifier();
+  SafeZoneSpecifier getInstantiationSafeZoneSpecifier() const;
   void setInstantiationSafeZoneSpecifier(SafeZoneSpecifier SZ);
   bool HasDiffBorrowOrOwnedParamsTypeAtBothFunction(QualType LHS,
                                                     QualType RHS);

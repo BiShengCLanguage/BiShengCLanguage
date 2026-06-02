@@ -547,12 +547,12 @@ bool Sema::CheckTemporaryVarMemoryLeak(Expr* E) {
 void Sema::CheckMoveVarMemoryLeak(Expr* E, SourceLocation SL) {
   if (E == nullptr)
     return;
-  if (auto UO = dyn_cast_or_null<UnaryOperator>(E->IgnoreParenCasts())) {
+  if (auto UO = dyn_cast_or_null<UnaryOperator>(E->IgnoreParenCastsSafe())) {
     if (UO->getOpcode() == UO_Deref && UO->getType().isOwnedQualified()
         && UO->getSubExpr()->getType().isBorrowQualified()) {
         Diag(SL, diag::err_move_borrow);
     }
-  } else if (auto ME = dyn_cast_or_null<MemberExpr>(E->IgnoreParenCasts())) {
+  } else if (auto ME = dyn_cast_or_null<MemberExpr>(E->IgnoreParenCastsSafe())) {
     if (ME->getType().isOwnedQualified() && ME->getBase()->getType().isBorrowQualified())
       Diag(SL, diag::err_move_borrow);
   }
@@ -746,15 +746,18 @@ bool Sema::CheckBorrowQualTypeAssignment(QualType LHSType, ExprResult &RHS) {
       return true;
 
     if (LHSCanType->isVoidPointerType()) {
-      // Handle array-to-pointer decay: arrays decay to raw pointers (no borrow).
       if (RHSCanType->isArrayType()) {
         if (LHSCanType.isBorrowQualified()) {
           QualType RHSElementType =
               RHSCanType->getAsArrayTypeUnsafe()->getElementType();
-          if (!IsInSafeZone() &&
-              LHSCanType->getPointeeType().isConstQualified() ==
-                  RHSElementType.isConstQualified())
-            return true;
+          if (!(RHSElementType.isConstQualified() &&
+              !LHSCanType->getPointeeType().isConstQualified())) {
+            // this conversion does not drop const on the element type
+            // unsafe zone: allow conversion unconditionally;
+            // safe zone: require trivial element type
+            if (!IsInSafeZone() || RHSElementType->isTrivialDataType())
+              return true;
+          }
           Res = false;
         } else {
           // Check const compatibility between void* and array element type.

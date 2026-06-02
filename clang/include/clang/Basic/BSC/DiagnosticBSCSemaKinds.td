@@ -59,8 +59,6 @@ def err_owned_array_raw_cast_disallowed : Error<
   "cannot cast between _Owned _ArrayElem and raw pointer; use __move_array_to_raw or __take_array_from_raw for ownership transfer">;
 def err_typecheck_invalid_owned_binOp : Error<
   "invalid operands to binary expression (%0 and %1)">;
-def err_typecheck_invalid_owned_unaOp : Error<
-  "invalid operands to unary expression (%0)">;
 def err_typecheck_invalid_owned_arrsub : Error<
   "_Owned pointer type (%0) do not support ArraySubscript operate">;
 def err_owned_temporary_memLeak : Error<
@@ -133,6 +131,17 @@ def note_unsafe_cast_non_trivial_pointee_type : Note<
   "source pointee type %0 is not a trivial data type">;
 def note_inc_dec_void_in_safe_zone : Note<
   "prefix/postfix '++' and '--' in safe zone produce void; use only for side effect">;
+def err_safe_zone_ptr_arithmetic : Error<
+  "use of %select{'++'|'--'}0 on raw pointer not supported in safe zone; "
+  "consider wrap in '_Unsafe { ... }'">;
+def note_bsc_ptr_declared_here : Note<
+  "pointer %0 declared here">;
+def err_bsc_ptr_inc_dec : Error<
+  "%select{'++'|'--'}0 is not supported on %1">;
+def note_bsc_ptr_inc_dec_fix_named : Note<
+  "%select{|use '_Borrow _ArrayElem' or }0declare %1 as a raw pointer for pointer arithmetic">;
+def note_bsc_ptr_inc_dec_fix_anon : Note<
+  "use a raw pointer for pointer arithmetic">;
 def err_return_inc_dec_void_in_safe_zone : Error<
   "result of '++' or '--' cannot be used as return value in safe zone; move the increment/decrement out of the return statement (or add an explicit cast to void to suppress)">;
 def err_unsafe_fun_cast : Error<"conversion from type %0 to %1 is forbidden">;
@@ -141,8 +150,26 @@ def note_unsafe_to_safe_function_pointer : Note<
 def err_safe_function : Error<"%0 is forbidden in the _Safe function">;
 def err_safe_global_var : Error<"defining mutable global variables is not allowed within the safe zone"> ;
 def err_bsc_generic_heterogeneous_redecl : Error<"generic function %0 cannot have both _Safe and _Unsafe declarations">;
-def err_bsc_incompatible_heterogeneous_redecl : Error<"function %0 has incompatible _Safe and _Unsafe declarations">;
-def err_bsc_no_matching_heterogeneous_function : Error<"no matching function for call to %0; argument types do not match any _Safe or _Unsafe declaration">;
+def err_bsc_incompatible_heterogeneous_redecl_type : Error<
+  "redeclaration of %0 has incompatible "
+  "%select{parameter|return}1 type %2">;
+def err_bsc_incompatible_heterogeneous_redecl_param_count : Error<
+  "redeclaration of %0 takes %1 parameter%s1 instead of %2">;
+def err_bsc_incompatible_heterogeneous_redecl_variadic : Error<
+  "redeclaration of %0 %select{is not|is}1 variadic, "
+  "previous declaration %select{is|is not}1 variadic">;
+def note_bsc_redecl_previous : Note<
+  "previous declaration had %select{parameter of type|return type}0 %1">;
+def err_bsc_no_matching_heterogeneous_function_call : Error<
+  "no matching declaration of %0 for call type %1">;
+def err_bsc_no_matching_heterogeneous_function_assign : Error<
+  "no matching declaration of %0 for assignment to %1">;
+def note_bsc_heterogeneous_candidate : Note<
+  "candidate declaration has type %0">;
+def note_bsc_heterogeneous_candidate_arg_mismatch : Note<
+  "argument %0 of type %1 doesn't match parameter type %2">;
+def note_bsc_heterogeneous_candidate_arg_count : Note<
+  "call passes %0 argument%s0 but candidate takes %1">;
 def err_safe_string_init_too_long : Error<
   "too-long initializer-string for char array is forbidden in safe zone; array size %0 cannot hold string of length %1 (including null terminator)">;
 def note_safe_string_init_too_long_hint : Note<
@@ -208,6 +235,11 @@ def err_assume_init_array_subscript : Error<
 def note_assume_init_array_subscript_hint : Note<
   "the init analysis tracks arrays as whole units (no per-element state); "
   "address the enclosing array instead (e.g. '&x.arr' for '&x.arr[i]')">;
+def err_assume_init_complex_arg : Error<
+  "unsupported __assume_initialized argument">;
+def note_assume_init_complex_arg_hint : Note<
+  "the argument must be '&' applied to a variable, struct field access, "
+  "or pointer dereference">;
 
 // assign
 def err_ownership_assign_owned : Error<
