@@ -463,13 +463,16 @@ QualType Sema::CompleteRecordType(RecordDecl *RD, SourceLocation BL,
   TemplateArgumentListInfo Args(BL, EL);
   while (QT->isPointerType())
     QT = QT->getPointeeType();
-  while (isa<TemplateSpecializationType>(QT) || isa<TypedefType>(QT)) {
-    // In this case:
-    //   typedef G<T> = trait F<T>;
-    //   impl G<int> for int;
-    // QT is a TemplateSpecializationType but not TypedefType.
-    if (const TemplateSpecializationType *TT =
-            dyn_cast<TemplateSpecializationType>(QT)) {
+  while (isa<ElaboratedType>(QT) || isa<TemplateSpecializationType>(QT) ||
+         isa<TypedefType>(QT)) {
+    if (const auto *ET = dyn_cast<ElaboratedType>(QT)) {
+      QT = ET->getNamedType();
+      // In this case:
+      //   typedef G<T> = trait F<T>;
+      //   impl G<int> for int;
+      // QT is a TemplateSpecializationType but not TypedefType.
+    } else if (const TemplateSpecializationType *TT =
+                   dyn_cast<TemplateSpecializationType>(QT)) {
       if (TT->isTypeAlias())
         QT = TT->getAliasedType();
       else
@@ -482,8 +485,11 @@ QualType Sema::CompleteRecordType(RecordDecl *RD, SourceLocation BL,
       QT = TT->desugar();
   }
   // Remove ElaboratedType
-  const TemplateSpecializationType *TST = dyn_cast<TemplateSpecializationType>(
-      QT->getLocallyUnqualifiedSingleStepDesugaredType());
+  const TemplateSpecializationType *TST =
+      dyn_cast<TemplateSpecializationType>(QT);
+  if (!TST)
+    TST = dyn_cast<TemplateSpecializationType>(
+        QT->getLocallyUnqualifiedSingleStepDesugaredType());
   if (!TST)
     return QualType();
   for (auto T : TST->template_arguments())
@@ -648,10 +654,13 @@ QualType Sema::DesugarTraitToStructTrait(TraitDecl *TD, QualType T,
   QualType InnerTy = T;
   while (InnerTy->isPointerType())
     InnerTy = InnerTy->getPointeeType();
-  while (isa<TemplateSpecializationType>(InnerTy) ||
+  while (isa<ElaboratedType>(InnerTy) ||
+         isa<TemplateSpecializationType>(InnerTy) ||
          isa<TypedefType>(InnerTy)) {
-    if (const TemplateSpecializationType *TT =
-            dyn_cast<TemplateSpecializationType>(InnerTy)) {
+    if (const auto *ET = dyn_cast<ElaboratedType>(InnerTy)) {
+      InnerTy = ET->getNamedType();
+    } else if (const TemplateSpecializationType *TT =
+                   dyn_cast<TemplateSpecializationType>(InnerTy)) {
       if (TT->isTypeAlias())
         InnerTy = TT->getAliasedType();
       else
@@ -659,9 +668,12 @@ QualType Sema::DesugarTraitToStructTrait(TraitDecl *TD, QualType T,
     } else if (const TypedefType *TT = dyn_cast<TypedefType>(InnerTy))
       InnerTy = TT->desugar();
   }
-  // Remove ElaboratedType
-  if (dyn_cast<TemplateSpecializationType>(
-          InnerTy->getLocallyUnqualifiedSingleStepDesugaredType())) {
+  const TemplateSpecializationType *TST =
+      dyn_cast<TemplateSpecializationType>(InnerTy);
+  if (!TST)
+    TST = dyn_cast<TemplateSpecializationType>(
+        InnerTy->getLocallyUnqualifiedSingleStepDesugaredType());
+  if (TST) {
     TypeSourceInfo *TInfo = Context.getTrivialTypeSourceInfo(InnerTy, Loc);
     RT = CompleteRecordType(RD, TInfo);
   } else {
@@ -976,7 +988,7 @@ void Sema::ActOnDesugarTraitExprInStruct(InitListExpr *IList, Expr *expr,
     Designation Desig;
     for (unsigned i = 0; i < (*DIE)->size(); i++)
       Desig.AddDesignator(Designator::CreateFieldDesignator(
-          (*DIE)->getDesignator(i)->getFieldDecl()->getIdentifier(), SL, SL));
+          (*DIE)->getDesignator(i)->getFieldName(), SL, SL));
     TraitInit = ActOnDesignatedInitializer(Desig, SL, false, TraitInit);
     *DIE = dyn_cast<DesignatedInitExpr>(TraitInit.getAs<Expr>());
   }
@@ -993,9 +1005,12 @@ TraitDecl *Sema::TryDesugarTrait(QualType T) {
     TraitTy = T->getPointeeType();
     while (TraitTy->isPointerType())
       TraitTy = TraitTy->getPointeeType();
-    while (isa<TemplateSpecializationType>(TraitTy) ||
+    while (isa<ElaboratedType>(TraitTy) ||
+           isa<TemplateSpecializationType>(TraitTy) ||
            isa<TypedefType>(TraitTy)) {
-      if (const TemplateSpecializationType *TempTST =
+      if (const auto *ET = dyn_cast<ElaboratedType>(TraitTy)) {
+        TraitTy = ET->getNamedType();
+      } else if (const TemplateSpecializationType *TempTST =
               dyn_cast<TemplateSpecializationType>(TraitTy)) {
         if (TempTST->isTypeAlias())
           TraitTy = TempTST->getAliasedType();
@@ -1006,8 +1021,10 @@ TraitDecl *Sema::TryDesugarTrait(QualType T) {
     }
     // Remove ElaboratedType
     const TemplateSpecializationType *TST =
-        dyn_cast<TemplateSpecializationType>(
-            TraitTy->getLocallyUnqualifiedSingleStepDesugaredType());
+        dyn_cast<TemplateSpecializationType>(TraitTy);
+    if (!TST)
+      TST = dyn_cast<TemplateSpecializationType>(
+          TraitTy->getLocallyUnqualifiedSingleStepDesugaredType());
     if (TST) {
       TemplateDecl *TempT = TST->getTemplateName().getAsTemplateDecl();
       TD = dyn_cast_or_null<TraitDecl>(TempT->getTemplatedDecl());

@@ -5844,6 +5844,8 @@ void Sema::InstantiateFunctionDefinition(SourceLocation PointOfInstantiation,
           Function->getType()->getAs<FunctionProtoType>()) {
     SafeZoneSpec = Proto->getExtProtoInfo().SafeZoneSpec;
   }
+  if (SafeZoneSpec == SZ_None)
+    SafeZoneSpec = Function->getSafeZoneSpecifier();
   if (SafeZoneSpec == SZ_Safe && IsUnsafeType(Function->getReturnType())) {
     Diag(PatternDecl->getLocation(), diag::err_safe_function)
         << "unsafe return type";
@@ -5853,6 +5855,7 @@ void Sema::InstantiateFunctionDefinition(SourceLocation PointOfInstantiation,
   LocalInstantiationScope Scope(*this, MergeWithParentScope
 #if ENABLE_BSC
                                 ,
+                                /*InstantiatingLambdaOrBlock=*/false,
                                 SafeZoneSpec
 #endif
   );

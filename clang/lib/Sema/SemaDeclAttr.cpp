@@ -6856,7 +6856,7 @@ static void handleEnsureInitAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   if (!PVD || !PVD->getType()->isPointerType() ||
       PVD->getOriginalType()->isArrayType()) {
     S.Diag(AL.getLoc(), diag::warn_attribute_wrong_decl_type_str)
-        << AL << "pointer parameters";
+        << AL << AL.isRegularKeywordAttribute() << "pointer parameters";
     return;
   }
   D->addAttr(::new (S.Context) EnsureInitAttr(S.Context, AL));

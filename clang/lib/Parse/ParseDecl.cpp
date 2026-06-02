@@ -1911,6 +1911,12 @@ Parser::DeclGroupPtrTy Parser::ParseDeclaration(DeclaratorContext Context,
       SourceLocation InlineLoc = ConsumeToken();
       return ParseNamespace(Context, DeclEnd, InlineLoc);
     }
+#if ENABLE_BSC
+    if (isBSCTemplateDecl()) {
+      takeAndConcatenateAttrs(DeclAttrs, std::move(DeclSpecAttrs));
+      return ParseDeclarationStartingWithTemplate(Context, DeclEnd, DeclAttrs);
+    }
+#endif
     return ParseSimpleDeclaration(Context, DeclEnd, DeclAttrs, DeclSpecAttrs,
                                   true, nullptr, DeclSpecStart);
 
@@ -1949,7 +1955,10 @@ Parser::DeclGroupPtrTy Parser::ParseDeclaration(DeclaratorContext Context,
     // parse BSC generic declaration
     // TODO: change if statement entrance condition, abandon isBSCTemplateDecl()
     if (isBSCTemplateDecl()) {
-      ProhibitAttributes(DeclAttrs);
+      // Merge DeclSpecAttrs into DeclAttrs to preserve GNU attributes
+      // (e.g., __attribute__((operator *))) that were parsed before the
+      // BSC template path was entered.
+      takeAndConcatenateAttrs(DeclAttrs, std::move(DeclSpecAttrs));
       return ParseDeclarationStartingWithTemplate(Context, DeclEnd, DeclAttrs);
     }
 #endif
@@ -6068,7 +6077,11 @@ bool Parser::isDeclarationSpecifier(
     return isDeclarationSpecifier(AllowImplicitTypename);
 
   case tok::coloncolon:   // ::foo::bar
+#if ENABLE_BSC
+    if (!getLangOpts().CPlusPlus && !getLangOpts().BSC)
+#else
     if (!getLangOpts().CPlusPlus)
+#endif
       return false;
     if (NextToken().is(tok::kw_new) ||    // ::new
         NextToken().is(tok::kw_delete))   // ::delete

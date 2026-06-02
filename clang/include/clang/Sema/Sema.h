@@ -9953,7 +9953,12 @@ public:
                              DeclContext *MemberContext = nullptr,
                              bool EnteringContext = false,
                              const ObjCObjectPointerType *OPT = nullptr,
-                             bool RecordFailure = true);
+                             bool RecordFailure = true
+#if ENABLE_BSC
+                             ,
+                             QualType ET = QualType()
+#endif
+                             );
 
   /// Kinds of missing import. Note, the values of these enumerators correspond
   /// to %select values in diagnostics.

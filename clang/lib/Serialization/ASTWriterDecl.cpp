@@ -243,14 +243,23 @@ namespace clang {
       if (!GeneratingReducedBMI)
         return false;
 
-      assert((isa<FunctionDecl, ClassTemplateSpecializationDecl,
-                  VarTemplateSpecializationDecl>(Spec)));
+      bool IsSupportedSpec = isa<FunctionDecl, ClassTemplateSpecializationDecl,
+                                 VarTemplateSpecializationDecl>(Spec);
+#if ENABLE_BSC
+      IsSupportedSpec =
+          IsSupportedSpec || isa<TraitTemplateSpecializationDecl>(Spec);
+#endif
+      assert(IsSupportedSpec);
 
       ArrayRef<TemplateArgument> Args;
       if (auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(Spec))
         Args = CTSD->getTemplateArgs().asArray();
       else if (auto *VTSD = dyn_cast<VarTemplateSpecializationDecl>(Spec))
         Args = VTSD->getTemplateArgs().asArray();
+#if ENABLE_BSC
+      else if (auto *TTSD = dyn_cast<TraitTemplateSpecializationDecl>(Spec))
+        Args = TTSD->getTemplateArgs().asArray();
+#endif
       else
         Args = cast<FunctionDecl>(Spec)
                    ->getTemplateSpecializationArgs()
@@ -286,9 +295,14 @@ namespace clang {
     void AddFirstSpecializationDeclFromEachModule(
         const Decl *D, llvm::SmallVectorImpl<const Decl *> &SpecsInMap,
         llvm::SmallVectorImpl<const Decl *> &PartialSpecsInMap) {
-      assert((isa<ClassTemplateSpecializationDecl>(D) ||
-              isa<VarTemplateSpecializationDecl>(D) || isa<FunctionDecl>(D)) &&
-             "Must not be called with other decls");
+      bool IsSupportedSpec = isa<ClassTemplateSpecializationDecl>(D) ||
+                             isa<VarTemplateSpecializationDecl>(D) ||
+                             isa<FunctionDecl>(D);
+#if ENABLE_BSC
+      IsSupportedSpec =
+          IsSupportedSpec || isa<TraitTemplateSpecializationDecl>(D);
+#endif
+      assert(IsSupportedSpec && "Must not be called with other decls");
       llvm::MapVector<ModuleFile *, const Decl *> Firsts;
       CollectFirstDeclFromEachModule(D, /*IncludeLocal*/ true, Firsts);
 
@@ -733,32 +747,12 @@ void ASTDeclWriter::VisitTraitDecl(TraitDecl *D) {
   Record.AddDeclRef(D->getOwnedTrait());
   Record.AddDeclRef(D->getBorrowTrait());
   Record.AddDeclRef(D->getVtable());
-  if (D->getDeclContext() == D->getLexicalDeclContext() && !D->hasAttrs() &&
-      !D->isImplicit() && !D->isUsed(false) && !D->hasExtInfo() &&
-      !D->getTypedefNameForAnonDecl() &&
-      D->getFirstDecl() == D->getMostRecentDecl() && !D->isInvalidDecl() &&
-      !D->isReferenced() && !D->isTopLevelDeclInObjCContainer() &&
-      D->getAccess() == AS_public && !D->isModulePrivate() &&
-      !CXXRecordDecl::classofKind(D->getKind()) &&
-      !needsAnonymousDeclarationNumber(D) &&
-      D->getDeclName().getNameKind() == DeclarationName::Identifier)
-    AbbrevToUse = Writer.getDeclTraitAbbrev();
   Code = serialization::DECL_TRAIT;
 }
 
 void ASTDeclWriter::VisitImplTraitDecl(ImplTraitDecl *D) {
   VisitRedeclarable(D);
   VisitDeclaratorDecl(D);
-  if (D->getDeclContext() == D->getLexicalDeclContext() && !D->hasAttrs() &&
-      !D->isImplicit() && !D->isUsed(false) && !D->isInvalidDecl() &&
-      !D->isReferenced() && !D->isTopLevelDeclInObjCContainer() &&
-      D->getAccess() == AS_none && !D->isModulePrivate() &&
-      !needsAnonymousDeclarationNumber(D) &&
-      D->getDeclName().getNameKind() == DeclarationName::Identifier &&
-      !D->hasExtInfo() && D->getFirstDecl() == D->getMostRecentDecl() &&
-      D->getKind() == Decl::ImplTrait &&
-      !(D->hasAttr<BlocksAttr>() && D->getType()->getAsCXXRecordDecl()))
-    AbbrevToUse = Writer.getDeclImplTraitAbbrev();
   Code = serialization::DECL_IMPL_TRAIT;
 }
 #endif
@@ -1819,14 +1813,6 @@ void ASTDeclWriter::VisitBSCMethodDecl(BSCMethodDecl *D) {
   VisitFunctionDecl(D);
   Record.AddTypeRef(D->getExtendedType());
   Record.push_back(D->getHasThisParam());
-
-  if (D->getDeclContext() == D->getLexicalDeclContext() &&
-      D->getFirstDecl() == D->getMostRecentDecl() && !D->isInvalidDecl() &&
-      !D->hasAttrs() && !D->isTopLevelDeclInObjCContainer() &&
-      D->getDeclName().getNameKind() == DeclarationName::Identifier &&
-      !D->hasExtInfo() && !D->hasInheritedPrototype() &&
-      D->hasWrittenPrototype())
-    AbbrevToUse = Writer.getDeclBSCMethodAbbrev();
 
   Code = serialization::DECL_BSC_METHOD;
 }

@@ -11194,8 +11194,8 @@ bool Sema::DoesExprValueRangeFitInType(Expr *E, QualType DestType) {
     return false;
 
   std::optional<IntRange> SourceRange =
-      TryGetExprRange(Context, E, /*MaxWidth=*/0, isConstantEvaluatedContext(),
-                      /*Approximate=*/false);
+      TryGetExprRange(Context, E, Context.getIntWidth(E->getType()),
+                      isConstantEvaluatedContext(), /*Approximate=*/false);
   if (!SourceRange)
     return false;
   IntRange TargetRange = IntRange::forTargetOfCanonicalType(
@@ -12503,6 +12503,16 @@ void Sema::CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
   if (TargetBT && TargetBT->isSveVLSBuiltinType())
     Target = TargetBT->getSveEltType(Context).getTypePtr();
 
+#if ENABLE_BSC
+  if (getLangOpts().BSC && IsInSafeZone()) {
+    if ((Source->isArithmeticType() || Source->isEnumeralType()) &&
+        (Target->isArithmeticType() || Target->isEnumeralType())) {
+      if (!IsSafeConversion(T, E, /*IsExplicitCast=*/false))
+        return;
+    }
+  }
+#endif
+
   // If the source is floating point...
   if (SourceBT && SourceBT->isFloatingPoint()) {
     // ...and the target is floating point...
@@ -12929,6 +12939,10 @@ static void CheckBoolLikeConversion(Sema &S, Expr *E, SourceLocation CC) {
   // type for conditional operators.
   if (S.getLangOpts().CPlusPlus)
     return;
+#if ENABLE_BSC
+  if (S.getLangOpts().BSC && S.IsInSafeZone())
+    return;
+#endif
   if (E->IgnoreParenImpCasts()->getType()->isAtomicType())
     return;
   S.CheckImplicitConversion(E->IgnoreParenImpCasts(), S.Context.BoolTy, CC);
@@ -13438,6 +13452,17 @@ void Sema::CheckForIntOverflow (const Expr *E) {
   do {
     const Expr *OriginalE = Exprs.pop_back_val();
     const Expr *E = OriginalE->IgnoreParenCasts();
+
+#if ENABLE_BSC
+    if (getLangOpts().BSC &&
+        (OriginalE->containsErrors() || E->containsErrors() ||
+         E->isTypeDependent() || E->isValueDependent()))
+      continue;
+    if (getLangOpts().BSC)
+      if (const auto *UO = dyn_cast<UnaryOperator>(E);
+          UO && !UO->canOverflow())
+        continue;
+#endif
 
     if (isa<BinaryOperator, UnaryOperator>(E)) {
       E->EvaluateForOverflow(Context);

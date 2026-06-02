@@ -232,6 +232,9 @@ static bool isTypedefType(QualType QT) {
   if (dyn_cast<TypedefType>(QT)) {
     return true;
   }
+  if (const auto *ET = dyn_cast<ElaboratedType>(QT)) {
+    return isTypedefType(ET->getNamedType());
+  }
   if (const auto *PT = dyn_cast<PointerType>(QT)) {
     return isTypedefType(PT->getPointeeType());
   }
@@ -244,6 +247,9 @@ static bool isTypedefType(QualType QT) {
 static bool isFuncType(QualType QT) {
   if (QT.getTypePtr()->isFunctionType()) {
     return true;
+  }
+  if (const auto *ET = dyn_cast<ElaboratedType>(QT)) {
+    return isFuncType(ET->getNamedType());
   }
   if (const auto *PT = dyn_cast<PointerType>(QT)) {
     return isFuncType(PT->getPointeeType());

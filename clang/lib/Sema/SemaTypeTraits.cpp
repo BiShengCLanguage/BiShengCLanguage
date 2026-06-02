@@ -1717,6 +1717,14 @@ static bool EvaluateBinaryTypeTrait(Sema &Self, TypeTrait BTT,
       return LhsT->isVoidType();
 #if ENABLE_BSC
     if (Self.getLangOpts().BSC) {
+      if (LhsT->isFunctionType()) {
+        if (const auto *RhsPtr = RhsT->getAs<PointerType>()) {
+          QualType RhsPointee = RhsPtr->getPointeeType();
+          if (RhsPointee->isFunctionType() &&
+              Self.Context.typesAreCompatible(LhsT, RhsPointee))
+            return true;
+        }
+      }
       // For BSC, use a simplified implicit conversion check.
       // Compute the result of add_rvalue_reference.
       QualType FromType = LhsT;

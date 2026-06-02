@@ -8729,13 +8729,18 @@ void Sema::AddNonMemberOperatorCandidates(
     if (!T || isa<FunctionNoProtoType>(T))
       continue;
 
-    Expr *ArgsArray[2];
     if (getLangOpts().BSC) {
       if (IsDesugarNeededOperatorKind(FD->getOverloadedOperator())) {
         Expr *DesugaredArg = DesugarOperatorFirstArg(FD, Args);
-        ArgsArray[0] = DesugaredArg;
-        ArgsArray[1] = Args.size() >= 2 ? Args[1] : nullptr;
-        FunctionArgs = {ArgsArray, Args.size()};
+        // Use persistent storage so the desugared args survive deferred
+        // template candidate processing (the args array outlives this
+        // loop iteration).
+        auto PersistentArgs =
+            CandidateSet.getPersistentArgsArray(Args.size());
+        PersistentArgs[0] = DesugaredArg;
+        if (Args.size() >= 2)
+          PersistentArgs[1] = Args[1];
+        FunctionArgs = PersistentArgs;
       }
     }
 #endif

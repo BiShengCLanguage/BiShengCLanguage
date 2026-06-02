@@ -2727,7 +2727,13 @@ bool Sema::DiagnoseEmptyLookup(Scope *S, CXXScopeSpec &SS, LookupResult &R,
   TypoCorrection Corrected;
   if (S && (Corrected =
                 CorrectTypo(R.getLookupNameInfo(), R.getLookupKind(), S, &SS,
-                            CCC, CorrectTypoKind::ErrorRecovery, LookupCtx))) {
+                            CCC, CorrectTypoKind::ErrorRecovery, LookupCtx
+#if ENABLE_BSC
+                            ,
+                            /*EnteringContext=*/false,
+                            /*OPT=*/nullptr, /*RecordFailure=*/true, ET
+#endif
+                            ))) {
     std::string CorrectedStr(Corrected.getAsString(getLangOpts()));
     bool DroppedSpecifier =
         Corrected.WillReplaceSpecifier() && Name.getAsString() == CorrectedStr;
@@ -2797,6 +2803,37 @@ bool Sema::DiagnoseEmptyLookup(Scope *S, CXXScopeSpec &SS, LookupResult &R,
       unsigned NoteID = Corrected.getCorrectionDeclAs<ImplicitParamDecl>()
                             ? diag::note_implicit_param_decl
                             : diag::note_previous_decl;
+#if ENABLE_BSC
+      if (getLangOpts().BSC && !ET.isNull()) {
+        const Type *BasedType = ET.getCanonicalType().getTypePtr();
+        if (const auto *RTy = dyn_cast<RecordType>(BasedType)) {
+          DeclContext *RecordDC = RTy->getDecl();
+          diagnoseTypo(Corrected,
+                       PDiag(diag::err_no_member_suggest)
+                           << Name << RecordDC << DroppedSpecifier << NameRange,
+                       PDiag(NoteID), AcceptableWithRecovery);
+          return !AcceptableWithRecovery;
+        }
+        if (const auto *ETy = dyn_cast<EnumType>(BasedType)) {
+          DeclContext *EnumDC = ETy->getDecl();
+          diagnoseTypo(Corrected,
+                       PDiag(diag::err_no_member_suggest)
+                           << Name << EnumDC << DroppedSpecifier << NameRange,
+                       PDiag(NoteID), AcceptableWithRecovery);
+          return !AcceptableWithRecovery;
+        }
+        if (const auto *BTy = dyn_cast<BuiltinType>(BasedType)) {
+          std::string BuiltinName =
+              BTy->getNameAsCString(getPrintingPolicy());
+          diagnoseTypo(Corrected,
+                       PDiag(diag::err_no_member_suggest)
+                           << Name << ("type '" + BuiltinName + "'")
+                           << DroppedSpecifier << NameRange,
+                       PDiag(NoteID), AcceptableWithRecovery);
+          return !AcceptableWithRecovery;
+        }
+      }
+#endif
       if (SS.isEmpty())
         diagnoseTypo(Corrected, PDiag(diagnostic_suggest) << Name << NameRange,
                      PDiag(NoteID), AcceptableWithRecovery);
@@ -2816,8 +2853,16 @@ bool Sema::DiagnoseEmptyLookup(Scope *S, CXXScopeSpec &SS, LookupResult &R,
   // Emit a special diagnostic for failed member lookups.
   // FIXME: computing the declaration context might fail here (?)
   if (!SS.isEmpty()) {
+#if ENABLE_BSC
+    DeclContext *DC = computeDeclContext(SS, false);
+    if (!DC && getLangOpts().BSC)
+      DC = Context.getTranslationUnitDecl();
+    Diag(R.getNameLoc(), diag::err_no_member)
+        << Name << DC << NameRange;
+#else
     Diag(R.getNameLoc(), diag::err_no_member)
         << Name << computeDeclContext(SS, false) << NameRange;
+#endif
     return true;
   }
 
@@ -2898,6 +2943,13 @@ Sema::ActOnIdExpression(Scope *S, CXXScopeSpec &SS,
   DeclarationName Name = NameInfo.getName();
   IdentifierInfo *II = Name.getAsIdentifierInfo();
   SourceLocation NameLoc = NameInfo.getLoc();
+
+#if ENABLE_BSC
+  if (getLangOpts().BSC && SS.isSet() && !T.isNull() &&
+      T->isDependentType() && !computeDeclContext(SS, false))
+    return ActOnDependentIdExpression(SS, TemplateKWLoc, NameInfo,
+                                      IsAddressOfOperand, TemplateArgs);
+#endif
 
   if (II && II->isEditorPlaceholder()) {
     // FIXME: When typed placeholders are supported we can create a typed
@@ -6231,8 +6283,6 @@ Sema::ConvertArgumentsForCall(CallExpr *Call, Expr *Fn,
         NumParams = NumParams - 1;
     }
   }
-  if (IsBSCInstanceFunc)
-    ExplicitObjectParameterOffset += 1;
 #endif
 
   // If too few arguments are available (and we don't have default

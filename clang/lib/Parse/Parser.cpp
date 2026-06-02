@@ -1076,8 +1076,10 @@ Parser::ParseExternalDeclaration(ParsedAttributes &Attrs,
     if (isBSCTemplateDecl()) {
       // parsing function (enter next level of parsing function)
       SourceLocation DeclEnd;
-      ParsedAttributes EmptyDeclSpecAttrs(AttrFactory);
-      return ParseDeclaration(DeclaratorContext::File, DeclEnd, Attrs, EmptyDeclSpecAttrs);
+      // Pass through DeclSpecAttrs which may contain GNU attributes
+      // (e.g., __attribute__((operator *))) parsed before the BSC
+      // template path was entered.
+      return ParseDeclaration(DeclaratorContext::File, DeclEnd, Attrs, DeclSpecAttrs);
       break;
     }
 #endif

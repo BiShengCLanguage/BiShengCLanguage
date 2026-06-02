@@ -108,7 +108,9 @@ void TraitDecl::completeDefinition() {
 
 void TraitDecl::MapInsert(QualType QT, VarDecl *VD) {
   ASTContext &Ctx = getASTContext();
-  std::pair<const TraitDecl *, QualType> key = std::make_pair(this, QT);
+  QualType CanonicalQT = QT.getCanonicalType().getUnqualifiedType();
+  std::pair<const TraitDecl *, QualType> key =
+      std::make_pair(this, CanonicalQT);
   Ctx.TraitImplMap[key] = VD;
 }
 

@@ -3983,6 +3983,9 @@ bool Sema::resolveAssumedTemplateNameAsType(Scope *S, TemplateName &Name,
       CorrectTypo(R.getLookupNameInfo(), R.getLookupKind(), S, nullptr,
                   FilterCCC, CorrectTypoKind::ErrorRecovery);
   if (Corrected && Corrected.getFoundDecl()) {
+#if ENABLE_BSC
+    if (Diagnose || !getLangOpts().BSC)
+#endif
     diagnoseTypo(Corrected, PDiag(diag::err_no_template_suggest)
                                 << ATN->getDeclName());
     Name = Context.getQualifiedTemplateName(

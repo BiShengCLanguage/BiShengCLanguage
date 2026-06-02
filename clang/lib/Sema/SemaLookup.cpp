@@ -5380,6 +5380,10 @@ std::unique_ptr<TypoCorrectionConsumer> Sema::makeTypoCorrectionConsumer(
   // occurs). Note that CorrectionCandidateCallback is polymorphic and
   // initially stack-allocated.
   std::unique_ptr<CorrectionCandidateCallback> ClonedCCC = CCC.clone();
+#if ENABLE_BSC
+  if (!ET.isNull())
+    ClonedCCC->setExtendType(ET.getCanonicalType().getTypePtr());
+#endif
   auto Consumer = std::make_unique<TypoCorrectionConsumer>(
       *this, TypoName, LookupKind, S, SS, std::move(ClonedCCC), MemberContext,
       EnteringContext
@@ -5472,7 +5476,12 @@ TypoCorrection Sema::CorrectTypo(const DeclarationNameInfo &TypoName,
                                  DeclContext *MemberContext,
                                  bool EnteringContext,
                                  const ObjCObjectPointerType *OPT,
-                                 bool RecordFailure) {
+                                 bool RecordFailure
+#if ENABLE_BSC
+                                 ,
+                                 QualType ET
+#endif
+                                 ) {
   // Always let the ExternalSource have the first chance at correction, even
   // if we would otherwise have given up.
   if (ExternalSource) {
@@ -5491,7 +5500,12 @@ TypoCorrection Sema::CorrectTypo(const DeclarationNameInfo &TypoName,
   IdentifierInfo *Typo = TypoName.getName().getAsIdentifierInfo();
   auto Consumer = makeTypoCorrectionConsumer(
       TypoName, LookupKind, S, SS, CCC, MemberContext, EnteringContext, OPT,
-      Mode == CorrectTypoKind::ErrorRecovery);
+      Mode == CorrectTypoKind::ErrorRecovery
+#if ENABLE_BSC
+      ,
+      ET
+#endif
+  );
 
   if (!Consumer)
     return TypoCorrection();

@@ -296,11 +296,36 @@ static ParsedType buildNamedType(Sema &S, const CXXScopeSpec *SS, QualType T,
     llvm_unreachable("Unexpected Type Class");
   }
 
+#if ENABLE_BSC
+  RecordDecl *OwnedTagDecl = nullptr;
+  ElaboratedTypeKeyword Keyword = ElaboratedTypeKeyword::None;
+  if (S.getLangOpts().BSC) {
+    if (const auto *RT = dyn_cast<RecordType>(T))
+      OwnedTagDecl = RT->getDecl();
+    else if (const auto *Injected = dyn_cast<InjectedClassNameType>(T))
+      OwnedTagDecl = Injected->getDecl();
+
+    if (OwnedTagDecl && OwnedTagDecl->isOwnedDecl())
+      Keyword = TypeWithKeyword::getKeywordForTagTypeKind(
+          OwnedTagDecl->getTagKind());
+    else
+      OwnedTagDecl = nullptr;
+  }
+#endif
+
   if (!SS || SS->isEmpty())
     return ParsedType::make(S.Context.getElaboratedType(
+#if ENABLE_BSC
+        Keyword, nullptr, T, OwnedTagDecl));
+#else
         ElaboratedTypeKeyword::None, nullptr, T, nullptr));
+#endif
 
+#if ENABLE_BSC
+  QualType ElTy = S.getElaboratedType(Keyword, *SS, T, OwnedTagDecl);
+#else
   QualType ElTy = S.getElaboratedType(ElaboratedTypeKeyword::None, *SS, T);
+#endif
   if (!WantNontrivialTypeSourceInfo)
     return ParsedType::make(ElTy);
 
@@ -1554,7 +1579,11 @@ void Sema::ActOnExitFunctionContext() {
 static bool AllowOverloadingOfFunction(const LookupResult &Previous,
                                        ASTContext &Context,
                                        const FunctionDecl *New) {
-  if (Context.getLangOpts().CPlusPlus || New->hasAttr<OverloadableAttr>())
+  if (Context.getLangOpts().CPlusPlus ||
+#if ENABLE_BSC
+      (Context.getLangOpts().BSC && isa<CXXConstructorDecl>(New)) ||
+#endif
+      New->hasAttr<OverloadableAttr>())
     return true;
 
   // Multiversion function declarations are not overloads in the
@@ -2461,12 +2490,18 @@ NamedDecl *Sema::LazilyCreateBuiltin(IdentifierInfo *II, unsigned ID,
   if (!ForRedeclaration &&
       (Context.BuiltinInfo.isPredefinedLibFunction(ID) ||
        Context.BuiltinInfo.isHeaderDependentFunction(ID))) {
+#if ENABLE_BSC
+    if (!getLangOpts().BSC) {
+#endif
     Diag(Loc, LangOpts.C99 ? diag::ext_implicit_lib_function_decl_c99
                            : diag::ext_implicit_lib_function_decl)
         << Context.BuiltinInfo.getName(ID) << R;
     if (const char *Header = Context.BuiltinInfo.getHeaderName(ID))
       Diag(Loc, diag::note_include_header_or_declare)
           << Header << Context.BuiltinInfo.getName(ID);
+#if ENABLE_BSC
+    }
+#endif
   }
 
   if (R.isNull())
@@ -7267,6 +7302,13 @@ Sema::ActOnTypedefDeclarator(Scope* S, Declarator& D, DeclContext* DC,
     Diag(D.getDeclSpec().getConstexprSpecLoc(), diag::err_invalid_constexpr)
         << 1 << static_cast<int>(D.getDeclSpec().getConstexprSpecifier());
 
+#if ENABLE_BSC
+  // Check if 'owned' qualifier is applied to a non-pointer type (typedefs)
+  CheckOwnedQualifierOnNonPointerType(D.getDeclSpec(), TInfo->getType());
+  CheckArrayElemQualifierOnType(D.getDeclSpec(), TInfo->getType(),
+                                D.getIdentifierLoc());
+#endif
+
   if (D.getName().getKind() != UnqualifiedIdKind::IK_Identifier) {
     if (D.getName().getKind() == UnqualifiedIdKind::IK_DeductionGuideName)
       Diag(D.getName().StartLocation,
@@ -8575,6 +8617,11 @@ NamedDecl *Sema::ActOnVariableDeclarator(
     if (const auto *TT = R->getAs<TypedefType>())
       copyAttrFromTypedefToDecl<AllocSizeAttr>(*this, NewVD, TT);
 
+#if ENABLE_BSC
+  if (getLangOpts().BSC)
+    checkBSCFunctionContainsTrait(NewVD);
+#endif
+
   if (getLangOpts().CUDA || getLangOpts().isTargetDevice()) {
     if (EmitTLSUnsupportedError &&
         ((getLangOpts().CUDA && DeclAttrsMatchCUDAMode(getLangOpts(), NewVD)) ||
@@ -8693,6 +8740,23 @@ NamedDecl *Sema::ActOnVariableDeclarator(
 
   if (!getLangOpts().CPlusPlus) {
     D.setRedeclaration(CheckVariableDeclaration(NewVD, Previous));
+#if ENABLE_BSC
+    if (getLangOpts().BSC && Previous.empty() &&
+        D.getBSCScopeSpec().isNotEmpty() &&
+        !D.getBSCScopeSpec().getExtendedType().isNull()) {
+      auto It = getASTContext().BSCDeclContextMap.find(
+          D.getBSCScopeSpec().getExtendedType().getCanonicalType().getTypePtr());
+      DeclContext *DC = It == getASTContext().BSCDeclContextMap.end()
+                            ? nullptr
+                            : It->second;
+      if (DC && NewVD->getFirstDecl() &&
+          NewVD->getFirstDecl()->getLexicalDeclContext() != DC) {
+        Diag(D.getIdentifierLoc(), diag::err_no_member)
+            << Name << DC << D.getBSCScopeSpec().getExtendedType();
+        NewVD->setInvalidDecl();
+      }
+    }
+#endif
   } else {
     // If this is an explicit specialization of a static data member, check it.
     if (IsMemberSpecialization && !IsVariableTemplate &&
@@ -11120,6 +11184,11 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
     NewFD->addAttr(
         C11NoReturnAttr::Create(Context, D.getDeclSpec().getNoreturnSpecLoc()));
 
+#if ENABLE_BSC
+  if (getLangOpts().BSC)
+    checkBSCFunctionContainsTrait(NewFD);
+#endif
+
   // Functions returning a variably modified type violate C99 6.7.5.2p2
   // because all functions have linkage.
   if (!NewFD->isInvalidDecl() &&
@@ -13004,11 +13073,16 @@ bool Sema::CheckFunctionDeclaration(Scope *S, FunctionDecl *NewFD,
              && !NewFD->getAttr<OperatorAttr>()
 #endif
   ) {
+#if ENABLE_BSC
+    bool AllowBSCOverload = getLangOpts().BSC && isa<CXXConstructorDecl>(NewFD);
+#else
+    bool AllowBSCOverload = false;
+#endif
     assert((Previous.empty() ||
             llvm::any_of(Previous,
                          [](const NamedDecl *ND) {
                            return ND->hasAttr<OverloadableAttr>();
-                         })) &&
+                         }) || AllowBSCOverload) &&
            "Non-redecls shouldn't happen without overloadable present");
 
     auto OtherUnmarkedIter = llvm::find_if(Previous, [](const NamedDecl *ND) {
@@ -13016,6 +13090,12 @@ bool Sema::CheckFunctionDeclaration(Scope *S, FunctionDecl *NewFD,
       return FD && !FD->hasAttr<OverloadableAttr>();
     });
 
+#if ENABLE_BSC
+    // BSC mode allows multiple overloads without 'overloadable' attribute,
+    // since implicit CXX constructors (default, copy, move, etc.) are
+    // naturally overloaded but don't carry the attribute.
+    if (!AllowBSCOverload)
+#endif
     if (OtherUnmarkedIter != Previous.end()) {
       Diag(NewFD->getLocation(),
            diag::err_attribute_overloadable_multiple_unmarked_overloads);
@@ -16363,17 +16443,17 @@ Decl *Sema::ActOnParamDeclarator(Scope *S, Declarator &D,
   ParmVarDecl *New =
       CheckParameter(Context.getTranslationUnitDecl(), D.getBeginLoc(),
                      D.getIdentifierLoc(), II, parmDeclType, TInfo, SC);
-  #if ENABLE_BSC
+#if ENABLE_BSC
   New->IsThisParam = IsThisParam;
-  #endif
+#endif
 
   if (D.isInvalidType())
     New->setInvalidDecl();
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (getLangOpts().BSC)
     checkBSCFunctionContainsTrait(New);
-  #endif
+#endif
 
   CheckExplicitObjectParameter(*this, New, ExplicitThisLoc);
 
@@ -19030,7 +19110,12 @@ Sema::ActOnTag(Scope *S, unsigned TagSpec, TagUseKind TUK, SourceLocation KWLoc,
                                           Name)) {
           bool SafeToContinue =
               (PrevTagDecl->getTagKind() != TagTypeKind::Enum &&
-               Kind != TagTypeKind::Enum);
+               Kind != TagTypeKind::Enum)
+#if ENABLE_BSC
+              && (PrevTagDecl->getTagKind() != TagTypeKind::Trait &&
+                  Kind != TagTypeKind::Trait)
+#endif
+              ;
           if (SafeToContinue)
             Diag(KWLoc, diag::err_use_with_wrong_tag)
               << Name

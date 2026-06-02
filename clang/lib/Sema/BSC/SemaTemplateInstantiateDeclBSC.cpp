@@ -199,6 +199,7 @@ Decl *TemplateDeclInstantiator::VisitBSCMethodDecl(
   }
 
   Method->setLexicalDeclContext(Owner);
+  SemaRef.CurrentInstantiationScope->InstantiatedLocal(D, Method);
 
   // Attach the parameters
   for (unsigned P = 0; P < Params.size(); ++P)

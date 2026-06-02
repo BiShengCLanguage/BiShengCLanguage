@@ -4547,6 +4547,10 @@ unsigned CalculateODRHashForSpecs(const Decl *Spec) {
     Args = CTSD->getTemplateArgs().asArray();
   else if (auto *VTSD = dyn_cast<VarTemplateSpecializationDecl>(Spec))
     Args = VTSD->getTemplateArgs().asArray();
+#if ENABLE_BSC
+  else if (auto *TTSD = dyn_cast<TraitTemplateSpecializationDecl>(Spec))
+    Args = TTSD->getTemplateArgs().asArray();
+#endif
   else if (auto *FD = dyn_cast<FunctionDecl>(Spec))
     Args = FD->getTemplateSpecializationArgs()->asArray();
   else

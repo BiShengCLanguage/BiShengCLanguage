@@ -862,8 +862,10 @@ RedeclarableResult ASTDeclReader::VisitRecordDeclImpl(RecordDecl *RD) {
   RD->setParamDestroyedInCallee(RecordDeclBits.getNextBit());
   RD->setArgPassingRestrictions(
       (RecordArgPassingKind)RecordDeclBits.getNextBits(/*Width=*/2));
-
 #if ENABLE_BSC
+  if (!isa<CXXRecordDecl>(RD))
+    RD->setODRHash(Record.readInt());
+
   RD->setOwnedDecl(Record.readInt());
   ASTContext &C = Reader.getContext();
 
@@ -932,7 +934,9 @@ RedeclarableResult ASTDeclReader::VisitRecordDeclImpl(RecordDecl *RD) {
 
 void ASTDeclReader::VisitRecordDecl(RecordDecl *RD) {
   VisitRecordDeclImpl(RD);
+#if !ENABLE_BSC
   RD->setODRHash(Record.readInt());
+#endif
 
   // Maintain the invariant of a redeclaration chain containing only
   // a single definition.

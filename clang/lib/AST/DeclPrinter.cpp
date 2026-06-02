@@ -1223,6 +1223,32 @@ void DeclPrinter::VisitVarDecl(VarDecl *D) {
       PrintingPolicy SubPolicy(Policy);
       SubPolicy.SuppressSpecifiers = false;
       SubPolicy.IncludeTagDefinition = false;
+#if ENABLE_BSC
+      auto IsFunctionPointerReturningTrait = [](QualType Ty) {
+        const auto *PT = Ty->getAs<PointerType>();
+        if (!PT)
+          return false;
+        const auto *FPT = PT->getPointeeType()->getAs<FunctionProtoType>();
+        if (!FPT)
+          return false;
+        QualType ReturnTy = FPT->getReturnType();
+        if (ReturnTy->hasTraitType())
+          return true;
+        if (const auto *RT = ReturnTy->getAs<RecordType>())
+          return RT->getDecl()->getName().starts_with("__Trait_Future");
+        return false;
+      };
+      if (Policy.RewriteBSC &&
+          (D->getType()->hasTraitType() ||
+           IsFunctionPointerReturningTrait(D->getType()))) {
+        if (const auto *Cast = dyn_cast<CastExpr>(Init->IgnoreParens());
+            Cast && Cast->getCastKind() == CK_BitCast) {
+          Out << "(";
+          T.print(Out, SubPolicy);
+          Out << ")";
+        }
+      }
+#endif
       Init->printPretty(Out, nullptr, SubPolicy, Indentation, "\n", &Context);
       if ((D->getInitStyle() == VarDecl::CallInit) && !isa<ParenListExpr>(Init))
         Out << ")";

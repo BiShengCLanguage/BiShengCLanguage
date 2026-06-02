@@ -4353,8 +4353,15 @@ bool Sema::InstantiateClassTemplateSpecialization(
   // Note that - because we need to have deduced the partial specialization -
   // We can only emit these warnings when the specialization is instantiated.
   if (!Err && !HadAvaibilityWarning) {
+#if ENABLE_BSC
+    // BSC may call InstantiateClassTemplateSpecialization with TSK_Undeclared
+    // to re-instantiate a class after adding member functions.
+    assert(ClassTemplateSpec->getTemplateSpecializationKind() !=
+           TSK_Undeclared || getLangOpts().BSC);
+#else
     assert(ClassTemplateSpec->getTemplateSpecializationKind() !=
            TSK_Undeclared);
+#endif
     DiagnoseAvailabilityOfDecl(ClassTemplateSpec, PointOfInstantiation);
   }
   return Err;

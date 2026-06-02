@@ -201,6 +201,16 @@ Parser::DeclGroupPtrTy Parser::ParseDeclarationAfterTemplate(
          MaybeParseGNUAttributes(DeclSpecAttrs))
     ;
 
+#if ENABLE_BSC
+  // For BSC generic functions, AccessAttrs may carry pre-parsed GNU
+  // attributes (e.g., __attribute__((operator *))) that were consumed
+  // before entering the BSC template parsing path and merged into
+  // DeclAttrs at the call site. Transfer them to DeclSpecAttrs.
+  if (getLangOpts().BSC && !AccessAttrs.empty()) {
+    DeclSpecAttrs.takeAllFrom(AccessAttrs);
+  }
+#endif
+
   if (Tok.is(tok::kw_using)
 #if ENABLE_BSC
       || (getLangOpts().BSC && Tok.is(tok::kw_typedef))

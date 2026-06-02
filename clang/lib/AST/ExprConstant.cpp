@@ -8511,6 +8511,19 @@ public:
   bool VisitMemberExpr(const MemberExpr *E) {
     assert(!Info.Ctx.getLangOpts().CPlusPlus11 &&
            "missing temporary materialization conversion");
+#if ENABLE_BSC
+    if (Info.Ctx.getLangOpts().BSC && E->isArrow()) {
+      // BSC runs in C mode, where -> on a struct pointer is sugar for
+      // (*ptr).member and does not involve bound member functions.
+      LValue LVal;
+      if (!EvaluateLValue(E, LVal, Info))
+        return false;
+      APValue Val;
+      if (!handleLValueToRValueConversion(Info, E, E->getType(), LVal, Val))
+        return false;
+      return DerivedSuccess(Val, E);
+    }
+#endif
     assert(!E->isArrow() && "missing call to bound member function?");
 
     APValue Val;
