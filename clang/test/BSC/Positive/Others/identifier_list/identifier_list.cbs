@@ -1,4 +1,4 @@
-// RUN: %clang %s -o %t.output
+// RUN: %clang -Wno-error=implicit-int %s -o %t.output
 // RUN: %t.output
 
 #include <stdio.h>

@@ -25,7 +25,7 @@ struct S<T>{
 // CHECK-NEXT: Destructor simple irrelevant trivial needs_implicit
 // CHECK-NEXT: TemplateArgument type 'int'
 // CHECK-NEXT: BuiltinType 0x{{[^ ]*}} 'int'
-// CHECK-NEXT: FieldDecl 0x{{[^ ]*}} <line:[[@LINE-16]]:3, col:5> col:5 referenced a 'int':'int'
+// CHECK-NEXT: FieldDecl 0x{{[^ ]*}} <line:[[@LINE-16]]:3, col:5> col:5 referenced a 'int'
 
 T max<T>(T a, T b) {
   return a > b ? a : b;
@@ -46,20 +46,20 @@ T max<T>(T a, T b) {
 // CHECK-NEXT: FunctionDecl 0x{{[^ ]*}} <line:[[@LINE-16]]:1, line:[[@LINE-14]]:1> line:[[@LINE-16]]:3 used max 'int (int, int)'
 // CHECK-NEXT: TemplateArgument type 'int'
 // CHECK-NEXT: BuiltinType 0x{{[^ ]*}} 'int'
-// CHECK-NEXT: ParmVarDecl 0x{{[^ ]*}} <col:10, col:12> col:12 used a 'int':'int'
-// CHECK-NEXT: ParmVarDecl 0x{{[^ ]*}} <col:15, col:17> col:17 used b 'int':'int'
+// CHECK-NEXT: ParmVarDecl 0x{{[^ ]*}} <col:10, col:12> col:12 used a 'int'
+// CHECK-NEXT: ParmVarDecl 0x{{[^ ]*}} <col:15, col:17> col:17 used b 'int'
 // CHECK-NEXT: CompoundStmt 0x{{[^ ]*}} <col:20, line:[[@LINE-19]]:1>
 // CHECK-NEXT: ReturnStmt 0x{{[^ ]*}} <line:[[@LINE-21]]:3, col:22>
 // CHECK-NEXT: ConditionalOperator 0x{{[^ ]*}} <col:10, col:22> 'int'
 // CHECK-NEXT: BinaryOperator 0x{{[^ ]*}} <col:10, col:14> 'int' '>'
-// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:10> 'int':'int' <LValueToRValue>
-// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:10> 'int':'int' lvalue ParmVar 0x{{[^ ]*}} 'a' 'int':'int'
-// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:14> 'int':'int' <LValueToRValue>
-// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:14> 'int':'int' lvalue ParmVar 0x{{[^ ]*}} 'b' 'int':'int'
-// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:18> 'int':'int' <LValueToRValue>
-// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:18> 'int':'int' lvalue ParmVar 0x{{[^ ]*}} 'a' 'int':'int'
-// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:22> 'int':'int' <LValueToRValue>
-// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:22> 'int':'int' lvalue ParmVar 0x{{[^ ]*}} 'b' 'int':'int'
+// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:10> 'int' <LValueToRValue>
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:10> 'int' lvalue ParmVar 0x{{[^ ]*}} 'a' 'int'
+// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:14> 'int' <LValueToRValue>
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:14> 'int' lvalue ParmVar 0x{{[^ ]*}} 'b' 'int'
+// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:18> 'int' <LValueToRValue>
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:18> 'int' lvalue ParmVar 0x{{[^ ]*}} 'a' 'int'
+// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:22> 'int' <LValueToRValue>
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:22> 'int' lvalue ParmVar 0x{{[^ ]*}} 'b' 'int'
 
 
 int main() {
@@ -76,12 +76,12 @@ int main() {
 // CHECK-NEXT: IntegerLiteral 0x{{[^ ]*}} <col:28> 'int' 42
 // CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-10]]:3, col:15>
 // CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:3, col:14> col:7 a 'int' cinit
-// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:11, col:14> 'int':'int' <LValueToRValue>
-// CHECK-NEXT: MemberExpr 0x{{[^ ]*}} <col:11, col:14> 'int':'int' lvalue .a 0x{{[^ ]*}}
+// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:11, col:14> 'int' <LValueToRValue>
+// CHECK-NEXT: MemberExpr 0x{{[^ ]*}} <col:11, col:14> 'int' lvalue .a 0x{{[^ ]*}}
 // CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:11> 'S<int>':'struct S<int>' lvalue Var 0x{{[^ ]*}} 's1' 'S<int>':'struct S<int>'
 // CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-14]]:3, col:31>
 // CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:3, col:30> col:7 b 'int' cinit
-// CHECK-NEXT: CallExpr 0x{{[^ ]*}} <col:11, col:30> 'int':'int'
+// CHECK-NEXT: CallExpr 0x{{[^ ]*}} <col:11, col:30> 'int'
 // CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:11, col:18> 'int (*)(int, int)' <FunctionToPointerDecay>
 // CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:11, col:18> 'int (int, int)' Function 0x{{[^ ]*}} 'max' 'int (int, int)' (FunctionTemplate 0x{{[^ ]*}} 'max')
 // CHECK-NEXT: IntegerLiteral 0x{{[^ ]*}} <col:20> 'int' 2023

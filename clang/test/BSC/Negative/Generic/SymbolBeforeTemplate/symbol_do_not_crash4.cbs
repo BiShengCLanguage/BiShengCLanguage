@@ -2,4 +2,4 @@
 
 // TODO: improve the error message
 *t<int N>(void);
-// expected-warning@-1{{type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int}}
+// expected-error@-1{{type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int}}

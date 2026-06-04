@@ -5,6 +5,8 @@
 // RUN: %t-rw.output
 // expected-no-diagnostics
 
+#include <stdlib.h>
+
 int *_Borrow foo(int *_Borrow a, int *_Borrow b){
     return a;
 }

@@ -15,5 +15,5 @@ void foo2() {
 void foo3() {
   ::func;
 // expected-error@-1 {{unsupported global scope specifier '::'}}
-// expected-warning@-2 {{type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int}}
+// expected-error@-2 {{type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int}}
 }

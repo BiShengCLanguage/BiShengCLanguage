@@ -27,6 +27,6 @@ _Owned struct UU {
 _Public:
   typedef Int = int; // expected-error {{type name does not allow storage class to be specified}}
                      // expected-error@-1 {{expected ';' at end of declaration list}}
-                     // expected-warning@-2 {{type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int}}
+                     // expected-error@-2 {{type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int}}
   Int y; // expected-error {{unknown type name 'Int'; did you mean 'int'?}}
 };

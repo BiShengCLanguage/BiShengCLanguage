@@ -12,4 +12,4 @@ int struct S::foo(struct S* this, int a) {
   return this->x + a;
 }
 
-_Impl _Trait F for MyS; // expected-error {{template 'F' cannot be referenced with a _Trait specifier}}
+_Impl _Trait F for MyS; // expected-error {{template 'F' cannot be referenced with the '_Trait' specifier}}

@@ -24,7 +24,7 @@ typedef _Trait F {
 // CHECK-NEXT: RecordDecl 0x{{[^ ]*}} <col:9, col:16> col:16 struct __Trait_F_Borrow definition
 // CHECK-NEXT: FieldDecl 0x{{[^ ]*}} <col:9, col:16> col:16 data 'void *_Borrow'
 // CHECK-NEXT: FieldDecl 0x{{[^ ]*}} <col:9, col:16> col:16 vtable 'struct __Trait_F_Vtable *'
-// CHECK-NEXT: TypedefDecl 0x{{[^ ]*}} <col:1, line:[[@LINE-16]]:2> col:2 referenced G '_Trait F':'_Trait F'
+// CHECK-NEXT: TypedefDecl 0x{{[^ ]*}} <col:1, line:[[@LINE-16]]:2> col:2 referenced G '_Trait F'
 // CHECK-NEXT: ElaboratedType 0x{{[^ ]*}} '_Trait F' sugar
 // CHECK-NEXT: TraitType 0x{{[^ ]*}} '_Trait F'
 // CHECK-NEXT: Trait 0x{{[^ ]*}} 'F'
@@ -35,7 +35,7 @@ int int::foo(int *this, int a) {
 
 _Impl G for int;
 // CHECK: ImplTraitDecl 0x{{[^ ]*}} <line:[[@LINE-1]]:7, col:13> col:13 F 'int'
-// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:7, col:13> col:13 __int_trait_F 'struct __Trait_F_Vtable':'struct __Trait_F_Vtable' cinit
+// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:7, col:13> col:13 __int_trait_F 'struct __Trait_F_Vtable' cinit
 // CHECK-NEXT: InitListExpr 0x{{[^ ]*}} <col:7, col:13> 'struct __Trait_F_Vtable'
 // CHECK-NEXT: CStyleCastExpr 0x{{[^ ]*}} <col:7> 'int (*)(void *, int)' <BitCast>
 // CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:7> 'int (*)(int *, int)' <FunctionToPointerDecay> part_of_explicit_cast

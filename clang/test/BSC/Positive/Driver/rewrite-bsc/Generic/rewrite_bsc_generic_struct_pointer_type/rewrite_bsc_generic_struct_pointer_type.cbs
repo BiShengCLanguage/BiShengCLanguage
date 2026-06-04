@@ -4,6 +4,7 @@
 // RUN: %clang %t-rw.c -o %t-rw.output
 // RUN: %t-rw.output
 
+#include <stdlib.h>
 #include "rewrite_bsc_generic_struct_pointer_type.hbs"
 
 int main() {

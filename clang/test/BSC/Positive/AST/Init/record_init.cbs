@@ -51,29 +51,29 @@ void case4() {
 
 // CHECK: |-FunctionDecl 0x{{.*}} case1 'void (void)'
 // CHECK: |   `-DeclStmt 0x{{.*}}
-// CHECK-NEXT: |     `-VarDecl 0x{{.*}} 'struct bar':'struct bar' cinit
-// CHECK-NEXT: |       `-InitListExpr 0x{{.*}} 'struct bar':'struct bar'
-// CHECK-NEXT: |         |-InitListExpr 0x{{.*}} 'struct foo':'struct foo'
+// CHECK-NEXT: |     `-VarDecl 0x{{.*}} 'struct bar' cinit
+// CHECK-NEXT: |       `-InitListExpr 0x{{.*}} 'struct bar'
+// CHECK-NEXT: |         |-InitListExpr 0x{{.*}} 'struct foo'
 // CHECK-NEXT: |         | |-IntegerLiteral 0x{{.*}} 'int' 0
 // CHECK-NEXT: |         | `-ImplicitValueInitExpr 0x{{.*}} 'int'
 // CHECK-NEXT: |         `-ImplicitValueInitExpr 0x{{.*}} 'int *'
 
 // CHECK: |-FunctionDecl 0x{{.*}} case2 'void (void)'
 // CHECK: |   `-DeclStmt 0x{{.*}}
-// CHECK-NEXT: |     `-VarDecl 0x{{.*}} u1 'union UOut':'union UOut' cinit
-// CHECK-NEXT: |       `-InitListExpr 0x{{.*}} 'union UOut':'union UOut' field Field 0x{{.*}} 'u' 'union UIn':'union UIn'
+// CHECK-NEXT: |     `-VarDecl 0x{{.*}} u1 'union UOut' cinit
+// CHECK-NEXT: |       `-InitListExpr 0x{{.*}} 'union UOut' field Field 0x{{.*}} 'u' 'union UIn'
 
 // CHECK: |-FunctionDecl 0x{{.*}} case3 'void (void)'
 // CHECK: |   `-DeclStmt 0x{{.*}}
-// CHECK-NEXT: |     `-VarDecl 0x{{.*}} u1 'union UOut':'union UOut' cinit
-// CHECK-NEXT: |       `-InitListExpr 0x{{.*}} 'union UOut':'union UOut' field Field 0x{{.*}} 's' 'struct SIn':'struct SIn'
+// CHECK-NEXT: |     `-VarDecl 0x{{.*}} u1 'union UOut' cinit
+// CHECK-NEXT: |       `-InitListExpr 0x{{.*}} 'union UOut' field Field 0x{{.*}} 's' 'struct SIn'
 
 // CHECK: `-FunctionDecl 0x{{.*}} case4 'void (void)'
 // CHECK:     |-DeclStmt 0x{{.*}}
-// CHECK:     | `-VarDecl 0x{{.*}} s1 'struct SOut':'struct SOut' cinit
-// CHECK-NEXT:     |   `-InitListExpr 0x{{.*}} 'struct SOut':'struct SOut'
-// CHECK-NEXT:     |     `-ImplicitValueInitExpr 0x{{.*}} 'union UIn':'union UIn'
+// CHECK:     | `-VarDecl 0x{{.*}} s1 'struct SOut' cinit
+// CHECK-NEXT:     |   `-InitListExpr 0x{{.*}} 'struct SOut'
+// CHECK-NEXT:     |     `-ImplicitValueInitExpr 0x{{.*}} 'union UIn'
 // CHECK:     `-DeclStmt 0x{{.*}}
-// CHECK:       `-VarDecl 0x{{.*}} s2 'struct SOut':'struct SOut' cinit
-// CHECK-NEXT:         `-InitListExpr 0x{{.*}} 'struct SOut':'struct SOut'
-// CHECK-NEXT:           `-InitListExpr 0x{{.*}} 'union UIn':'union UIn' field Field 0x{{.*}} 'p' 'int *'
+// CHECK:       `-VarDecl 0x{{.*}} s2 'struct SOut' cinit
+// CHECK-NEXT:         `-InitListExpr 0x{{.*}} 'struct SOut'
+// CHECK-NEXT:           `-InitListExpr 0x{{.*}} 'union UIn' field Field 0x{{.*}} 'p' 'int *'

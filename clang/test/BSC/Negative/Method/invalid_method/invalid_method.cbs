@@ -3,19 +3,19 @@
 ::a // expected-error {{unsupported global scope specifier '::'}}
 // expected-error@-1 {{unknown type name 'a'}}
 
-::b; // expected-warning {{type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int}}
+::b; // expected-error {{type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int}}
 // expected-error@-1 {{no member named 'b' in 'struct __int'}}
 
-::c(); // expected-warning {{type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int}}
+::c(); // expected-error {{type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int}}
 // expected-error@-1 {{unsupported global scope specifier '::'}}
 
 // TODO fix the following diagnostics
 
-static ::d(); // expected-warning 2 {{type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int}}
+static ::d(); // expected-error 2 {{type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int}}
 
-const ::e(); // expected-warning 2 {{type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int}}
+const ::e(); // expected-error 2 {{type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int}}
 
-::::f; // expected-warning {{type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int}}
+::::f; // expected-error {{type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int}}
 // expected-error@-1 {{expected identifier or '('}}
 
 _Trait T {};

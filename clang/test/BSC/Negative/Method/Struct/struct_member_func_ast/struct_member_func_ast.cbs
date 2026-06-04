@@ -36,19 +36,19 @@ int main() {
 // CHECK: FunctionDecl 0x{{[^ ]*}} <line:[[@LINE-7]]:1, line:[[@LINE-1]]:1> line:[[@LINE-7]]:5 main 'int (void)'
 // CHECK-NEXT: CompoundStmt 0x{{[^ ]*}} <col:12, line:[[@LINE-2]]:1>
 // CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-8]]:3, col:28>
-// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:3, col:27> col:14 used foo 'struct Foo':'struct Foo' cinit
-// CHECK-NEXT: InitListExpr 0x{{[^ ]*}} <col:20, col:27> 'struct Foo':'struct Foo'
+// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:3, col:27> col:14 used foo 'struct Foo' cinit
+// CHECK-NEXT: InitListExpr 0x{{[^ ]*}} <col:20, col:27> 'struct Foo'
 // CHECK-NEXT: IntegerLiteral 0x{{[^ ]*}} <col:26> 'int' 1
 // CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-11]]:3, col:23>
 // CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:3, col:20> col:15 used f 'struct Foo *' cinit
 // CHECK-NEXT: UnaryOperator 0x{{[^ ]*}} <col:19, col:20> 'struct Foo *' prefix '&' cannot overflow
-// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:20> 'struct Foo':'struct Foo' lvalue Var 0x{{[^ ]*}} 'foo' 'struct Foo':'struct Foo'
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:20> 'struct Foo' lvalue Var 0x{{[^ ]*}} 'foo' 'struct Foo'
 // CHECK-NEXT: CallExpr 0x{{[^ ]*}} <line:[[@LINE-14]]:3, col:12> 'int'
 // CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:3, col:7> 'int (*)(struct Foo *)' <FunctionToPointerDecay>
 // CHECK-NEXT: MemberExpr 0x{{[^ ]*}} <col:3, col:7> 'int (struct Foo *)' lvalue .getA 0x{{[^ ]*}}
-// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:3> 'struct Foo':'struct Foo' lvalue Var 0x{{[^ ]*}} 'foo' 'struct Foo':'struct Foo'
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:3> 'struct Foo' lvalue Var 0x{{[^ ]*}} 'foo' 'struct Foo'
 // CHECK-NEXT: UnaryOperator 0x{{[^ ]*}} <<invalid sloc>, col:3> 'struct Foo *' prefix '&' cannot overflow
-// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:3> 'struct Foo':'struct Foo' lvalue Var 0x{{[^ ]*}} 'foo' 'struct Foo':'struct Foo'
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:3> 'struct Foo' lvalue Var 0x{{[^ ]*}} 'foo' 'struct Foo'
 // CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-19]]:3, col:20>
 // CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:3, col:19> col:7 x 'int' cinit
 // CHECK-NEXT: CallExpr 0x{{[^ ]*}} <col:11, col:19> 'int'
@@ -63,4 +63,4 @@ int main() {
 // CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:22> 'int (*)(struct Foo *)' <FunctionToPointerDecay>
 // CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:22> 'int (struct Foo *)' BSCMethod 0x{{[^ ]*}} 'getA' 'int (struct Foo *)'
 // CHECK-NEXT: UnaryOperator 0x{{[^ ]*}} <col:27, col:28> 'struct Foo *' prefix '&' cannot overflow
-// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:28> 'struct Foo':'struct Foo' lvalue Var 0x{{[^ ]*}} 'foo' 'struct Foo':'struct Foo'
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:28> 'struct Foo' lvalue Var 0x{{[^ ]*}} 'foo' 'struct Foo'

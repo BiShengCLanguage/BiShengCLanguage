@@ -5,7 +5,7 @@ _Trait F {
   // expected-error@-1 {{only function declarations can be _Trait member}}
   // expected-error@-2 {{expected member name or ';' after declaration specifiers}}
   // expected-error@-3 {{the first parameter of _Trait member function must be 'This* this'}}
-  // expected-warning@-4 {{type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int}}
+  // expected-error@-4 {{type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int}}
   // expected-note@-5 {{to match this '('}}
 };
 

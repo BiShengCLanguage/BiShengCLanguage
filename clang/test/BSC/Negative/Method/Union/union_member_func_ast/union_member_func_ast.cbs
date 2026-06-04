@@ -39,19 +39,19 @@ int main() {
 // CHECK: FunctionDecl 0x{{[^ ]*}} <line:[[@LINE-8]]:1, line:[[@LINE-1]]:1> line:[[@LINE-8]]:5 main 'int (void)'
 // CHECK-NEXT: CompoundStmt 0x{{[^ ]*}} <col:12, line:[[@LINE-2]]:1>
 // CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-9]]:3, col:36>
-// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:3, col:35> col:21 used foo 'union SimpleUnion':'union SimpleUnion' cinit
-// CHECK-NEXT: InitListExpr 0x{{[^ ]*}} <col:27, col:35> 'union SimpleUnion':'union SimpleUnion' field Field 0x{{[^ ]*}} 'ui' 'int'
+// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:3, col:35> col:21 used foo 'union SimpleUnion' cinit
+// CHECK-NEXT: InitListExpr 0x{{[^ ]*}} <col:27, col:35> 'union SimpleUnion' field Field 0x{{[^ ]*}} 'ui' 'int'
 // CHECK-NEXT: IntegerLiteral 0x{{[^ ]*}} <col:34> 'int' 1
 // CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-12]]:3, col:30>
 // CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:3, col:27> col:22 used f 'union SimpleUnion *' cinit
 // CHECK-NEXT: UnaryOperator 0x{{[^ ]*}} <col:26, col:27> 'union SimpleUnion *' prefix '&' cannot overflow
-// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:27> 'union SimpleUnion':'union SimpleUnion' lvalue Var 0x{{[^ ]*}} 'foo' 'union SimpleUnion':'union SimpleUnion'
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:27> 'union SimpleUnion' lvalue Var 0x{{[^ ]*}} 'foo' 'union SimpleUnion'
 // CHECK-NEXT: CallExpr 0x{{[^ ]*}} <line:[[@LINE-15]]:3, col:12> 'int'
 // CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:3, col:7> 'int (*)(union SimpleUnion *)' <FunctionToPointerDecay>
 // CHECK-NEXT: MemberExpr 0x{{[^ ]*}} <col:3, col:7> 'int (union SimpleUnion *)' lvalue .getA 0x{{[^ ]*}}
-// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:3> 'union SimpleUnion':'union SimpleUnion' lvalue Var 0x{{[^ ]*}} 'foo' 'union SimpleUnion':'union SimpleUnion'
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:3> 'union SimpleUnion' lvalue Var 0x{{[^ ]*}} 'foo' 'union SimpleUnion'
 // CHECK-NEXT: UnaryOperator 0x{{[^ ]*}} <<invalid sloc>, col:3> 'union SimpleUnion *' prefix '&' cannot overflow
-// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:3> 'union SimpleUnion':'union SimpleUnion' lvalue Var 0x{{[^ ]*}} 'foo' 'union SimpleUnion':'union SimpleUnion'
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:3> 'union SimpleUnion' lvalue Var 0x{{[^ ]*}} 'foo' 'union SimpleUnion'
 // CHECK-NEXT: CallExpr 0x{{[^ ]*}} <line:[[@LINE-20]]:3, col:11> 'int'
 // CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:3, col:6> 'int (*)(union SimpleUnion *)' <FunctionToPointerDecay>
 // CHECK-NEXT: MemberExpr 0x{{[^ ]*}} <col:3, col:6> 'int (union SimpleUnion *)' lvalue ->getA 0x{{[^ ]*}}
@@ -63,6 +63,6 @@ int main() {
 // CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:22> 'int (*)(union SimpleUnion *)' <FunctionToPointerDecay>
 // CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:22> 'int (union SimpleUnion *)' BSCMethod 0x{{[^ ]*}} 'getA' 'int (union SimpleUnion *)'
 // CHECK-NEXT: UnaryOperator 0x{{[^ ]*}} <col:27, col:28> 'union SimpleUnion *' prefix '&' cannot overflow
-// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:28> 'union SimpleUnion':'union SimpleUnion' lvalue Var 0x{{[^ ]*}} 'foo' 'union SimpleUnion':'union SimpleUnion'
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:28> 'union SimpleUnion' lvalue Var 0x{{[^ ]*}} 'foo' 'union SimpleUnion'
 // CHECK-NEXT: ReturnStmt 0x{{[^ ]*}} <line:[[@LINE-30]]:3, col:10>
 // CHECK-NEXT: IntegerLiteral 0x{{[^ ]*}} <col:10> 'int' 0

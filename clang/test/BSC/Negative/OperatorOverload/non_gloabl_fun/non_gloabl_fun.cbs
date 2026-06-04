@@ -6,14 +6,13 @@ struct F
 };
 
 __attribute__((operator +))
-int int::intMember(int *this, struct F f2){      // expected-error {{cannot combine with previous 'int' declaration specifier}}
-    return *this + f2.a;                         // expected-error@-1 {{unsupported global scope specifier '::'}}
-    // expected-note@-2 {{candidate function not viable: no known conversion from '_Owned struct S' to 'int *' for 1st argument}}
+int int::intMember(int *this, struct F f2){      // expected-error {{function unsupport overload}}
+    return *this + f2.a;
 }
 
 __attribute__((operator -))
-int struct F::structMember(struct F *this, struct F f2){    // expected-error {{cannot combine with previous 'int' declaration specifier}}
-    return this->a - f2.a;                                   // expected-error@-1 {{unsupported global scope specifier '::'}}
+int struct F::structMember(struct F *this, struct F f2){    // expected-error {{function unsupport overload}}
+    return this->a - f2.a;
 }
 
 _Owned struct G {

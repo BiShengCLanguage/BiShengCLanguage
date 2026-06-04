@@ -9,7 +9,7 @@ _Safe int const_process(const void* _Borrow src, unsigned int size);
 int const_process(const void* src, unsigned int size);
 
 _Safe void test1(void) {
-    const int arr[20];
+    const int arr[20] = {0}; // Initialize to avoid LLVM 21's default-const-init warning; 
     _Unsafe {
         const_process(arr, sizeof(arr));  // Matches _Unsafe: const void* (no _Borrow)
     }

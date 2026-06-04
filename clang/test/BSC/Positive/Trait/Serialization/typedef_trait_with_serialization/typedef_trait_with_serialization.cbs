@@ -22,7 +22,7 @@ int int::foo(int *this, int a) {
 }
 
 _Impl G for int;
-// CHECK: VarDecl 0x{{[^ ]*}} <line:[[@LINE-1]]:7, col:13> col:13 __int_trait_F 'struct __Trait_F_Vtable':'struct __Trait_F_Vtable' cinit
+// CHECK: VarDecl 0x{{[^ ]*}} <line:[[@LINE-1]]:7, col:13> col:13 __int_trait_F 'struct __Trait_F_Vtable' cinit
 // CHECK-NEXT: InitListExpr 0x{{[^ ]*}} <col:7, col:13> 'struct __Trait_F_Vtable'
 // CHECK-NEXT: CStyleCastExpr 0x{{[^ ]*}} <col:7> 'int (*)(void *, int)' <BitCast>
 // CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:7> 'int (*)(int *, int)' <FunctionToPointerDecay> part_of_explicit_cast

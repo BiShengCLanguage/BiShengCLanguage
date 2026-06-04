@@ -92,8 +92,8 @@ void int::free(int* this) {}
 // CHECK-NEXT: CompoundStmt 0x{{[^ ]*}} <col:27, col:28>
 
 _Impl _Trait Future<int> for int;
-// CHECK: VarDecl 0x{{[^ ]*}} <line:[[@LINE-1]]:7, col:30> col:30 __int_trait_Future 'struct __Trait_Future_Vtable<int>':'struct __Trait_Future_Vtable<int>' cinit
-// CHECK-NEXT: InitListExpr 0x{{[^ ]*}} <col:7, col:30> 'struct __Trait_Future_Vtable<int>':'struct __Trait_Future_Vtable<int>'
+// CHECK: VarDecl 0x{{[^ ]*}} <line:[[@LINE-1]]:7, col:30> col:30 __int_trait_Future 'struct __Trait_Future_Vtable<int>' cinit
+// CHECK-NEXT: InitListExpr 0x{{[^ ]*}} <col:7, col:30> 'struct __Trait_Future_Vtable<int>'
 // CHECK-NEXT: CStyleCastExpr 0x{{[^ ]*}} <col:7> 'struct PollResult<int> (*)(void *, int)' <BitCast>
 // CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:7> 'struct PollResult<int> (*)(int *, int)' <FunctionToPointerDecay> part_of_explicit_cast
 // CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:7> 'struct PollResult<int> (int *, int)' lvalue BSCMethod 0x{{[^ ]*}} 'poll' 'struct PollResult<int> (int *, int)'
@@ -105,11 +105,11 @@ _Trait Future<int> *f(_Trait Future<int> *a) {
     return a;
 }
 // CHECK: FunctionDecl 0x{{[^ ]*}} <line:[[@LINE-3]]:1, line:[[@LINE-1]]:1> line:[[@LINE-3]]:21 used f 'struct __Trait_Future<int> (struct __Trait_Future<int>)'
-// CHECK-NEXT: ParmVarDecl 0x{{[^ ]*}} <col:23, col:43> col:43 used a 'struct __Trait_Future<int>':'struct __Trait_Future<int>'
+// CHECK-NEXT: ParmVarDecl 0x{{[^ ]*}} <col:23, col:43> col:43 used a 'struct __Trait_Future<int>'
 // CHECK-NEXT: CompoundStmt 0x{{[^ ]*}} <col:46, line:[[@LINE-3]]:1>
 // CHECK-NEXT: ReturnStmt 0x{{[^ ]*}} <line:[[@LINE-5]]:5, col:12>
-// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:12> 'struct __Trait_Future<int>':'struct __Trait_Future<int>' <NoOp>
-// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:12> 'struct __Trait_Future<int>':'struct __Trait_Future<int>' lvalue ParmVar 0x{{[^ ]*}} 'a' 'struct __Trait_Future<int>':'struct __Trait_Future<int>'
+// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:12> 'struct __Trait_Future<int>' <NoOp>
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:12> 'struct __Trait_Future<int>' lvalue ParmVar 0x{{[^ ]*}} 'a' 'struct __Trait_Future<int>'
 
 int main() {
     int m = 0;
@@ -124,32 +124,35 @@ int main() {
 // CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:5, col:13> col:9 used m 'int' cinit
 // CHECK-NEXT: IntegerLiteral 0x{{[^ ]*}} <col:13> 'int' 0
 // CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-10]]:5, col:25>
-// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:5, col:25> col:25 used a 'struct __Trait_Future<int>':'struct __Trait_Future<int>' cinit
-// CHECK-NEXT: InitListExpr 0x{{[^ ]*}} <col:29, <invalid sloc>> 'struct __Trait_Future<int>':'struct __Trait_Future<int>'
+// CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:5, col:25> col:25 used a 'struct __Trait_Future<int>' cinit
+// CHECK-NEXT: InitListExpr 0x{{[^ ]*}} <col:29, <invalid sloc>> 'struct __Trait_Future<int>'
 // CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:29, col:30> 'void *' <BitCast>
 // CHECK-NEXT: UnaryOperator 0x{{[^ ]*}} <col:29, col:30> 'int *' prefix '&' cannot overflow
 // CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:30> 'int' lvalue Var 0x{{[^ ]*}} 'm' 'int'
 // CHECK-NEXT: UnaryOperator 0x{{[^ ]*}} <<invalid sloc>> 'struct __Trait_Future_Vtable<int> *' prefix '&' cannot overflow
-// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <<invalid sloc>> 'struct __Trait_Future_Vtable<int>':'struct __Trait_Future_Vtable<int>' lvalue Var 0x{{[^ ]*}} '__int_trait_Future' 'struct __Trait_Future_Vtable<int>':'struct __Trait_Future_Vtable<int>'
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <<invalid sloc>> 'struct __Trait_Future_Vtable<int>' lvalue Var 0x{{[^ ]*}} '__int_trait_Future' 'struct __Trait_Future_Vtable<int>'
 // CHECK-NEXT: DeclStmt 0x{{[^ ]*}} <line:[[@LINE-17]]:5, col:26>
 // CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:5, col:25> col:9 used b 'int' cinit
-// CHECK-NEXT: MemberExpr 0x{{[^ ]*}} <col:13, col:25> 'int' .c 0x{{[^ ]*}}
-// CHECK-NEXT: CallExpr 0x{{[^ ]*}} <col:13, col:23> 'struct PollResult<int>':'struct PollResult<int>'
+// CHECK-NEXT: ExprWithCleanups 0x{{[^ ]*}} <col:13, col:25> 'int'
+// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:13, col:25> 'int' <LValueToRValue>
+// CHECK-NEXT: MemberExpr 0x{{[^ ]*}} <col:13, col:25> 'int' xvalue .c 0x{{[^ ]*}}
+// CHECK-NEXT: MaterializeTemporaryExpr 0x{{[^ ]*}} <col:13, col:23> 'struct PollResult<int>' xvalue
+// CHECK-NEXT: CallExpr 0x{{[^ ]*}} <col:13, col:23> 'struct PollResult<int>'
 // CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:13, col:16> 'struct PollResult<int> (*)(void *, int)' <LValueToRValue>
 // CHECK-NEXT: MemberExpr 0x{{[^ ]*}} <col:13, col:16> 'struct PollResult<int> (*)(void *, int)' lvalue ->poll 0x{{[^ ]*}}
 // CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:13> 'struct __Trait_Future_Vtable<int> *' <LValueToRValue>
 // CHECK-NEXT: MemberExpr 0x{{[^ ]*}} <col:13> 'struct __Trait_Future_Vtable<int> *' lvalue .vtable 0x{{[^ ]*}}
-// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:13> 'struct __Trait_Future<int>':'struct __Trait_Future<int>' lvalue Var 0x{{[^ ]*}} 'a' 'struct __Trait_Future<int>':'struct __Trait_Future<int>'
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:13> 'struct __Trait_Future<int>' lvalue Var 0x{{[^ ]*}} 'a' 'struct __Trait_Future<int>'
 // CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:13> 'void *' <LValueToRValue>
 // CHECK-NEXT: MemberExpr 0x{{[^ ]*}} <col:13> 'void *' lvalue .data 0x{{[^ ]*}}
-// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:13> 'struct __Trait_Future<int>':'struct __Trait_Future<int>' lvalue Var 0x{{[^ ]*}} 'a' 'struct __Trait_Future<int>':'struct __Trait_Future<int>'
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:13> 'struct __Trait_Future<int>' lvalue Var 0x{{[^ ]*}} 'a' 'struct __Trait_Future<int>'
 // CHECK-NEXT: IntegerLiteral 0x{{[^ ]*}} <col:21> 'int' 10
-// CHECK-NEXT: CallExpr 0x{{[^ ]*}} <line:[[@LINE-29]]:5, col:8> 'struct __Trait_Future<int>':'struct __Trait_Future<int>'
+// CHECK-NEXT: CallExpr 0x{{[^ ]*}} <line:[[@LINE-32]]:5, col:8> 'struct __Trait_Future<int>'
 // CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:5> 'struct __Trait_Future<int> (*)(struct __Trait_Future<int>)' <FunctionToPointerDecay>
 // CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:5> 'struct __Trait_Future<int> (struct __Trait_Future<int>)' Function 0x{{[^ ]*}} 'f' 'struct __Trait_Future<int> (struct __Trait_Future<int>)'
-// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:7> 'struct __Trait_Future<int>':'struct __Trait_Future<int>' <NoOp>
-// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:7> 'struct __Trait_Future<int>':'struct __Trait_Future<int>' lvalue Var 0x{{[^ ]*}} 'a' 'struct __Trait_Future<int>':'struct __Trait_Future<int>'
-// CHECK-NEXT: ReturnStmt 0x{{[^ ]*}} <line:[[@LINE-33]]:5, col:16>
+// CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:7> 'struct __Trait_Future<int>' <NoOp>
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:7> 'struct __Trait_Future<int>' lvalue Var 0x{{[^ ]*}} 'a' 'struct __Trait_Future<int>'
+// CHECK-NEXT: ReturnStmt 0x{{[^ ]*}} <line:[[@LINE-36]]:5, col:16>
 // CHECK-NEXT: BinaryOperator 0x{{[^ ]*}} <col:12, col:16> 'int' '-'
 // CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:12> 'int' <LValueToRValue>
 // CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:12> 'int' lvalue Var 0x{{[^ ]*}} 'b' 'int'

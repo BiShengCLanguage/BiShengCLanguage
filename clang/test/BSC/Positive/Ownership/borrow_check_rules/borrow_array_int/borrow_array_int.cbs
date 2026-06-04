@@ -5,6 +5,8 @@
 // RUN: %t-rw.output
 // expected-no-diagnostics
 
+#include <stdlib.h>
+
 void test(int *_Borrow p) {
   int *_Borrow arr[2] = {p};
 }

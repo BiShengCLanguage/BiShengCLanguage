@@ -7,4 +7,4 @@ T foo<T>(T a, T b { // expected-error {{expected ')'}} expected-note {{to match 
 int main() {
   int res = foo<int>(1, 2);
   return 0;
-} // expected-error {{expected ';' at end of declaration}}
+} // expected-error {{expected function body after function declarator}}

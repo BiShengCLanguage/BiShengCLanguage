@@ -18,7 +18,7 @@ enum E {
 
 
 typedef enum E F;
-// CHECK: TypedefDecl 0x{{[^ ]*}} <line:[[@LINE-1]]:1, col:16> col:16 referenced F 'enum E':'enum E'
+// CHECK: TypedefDecl 0x{{[^ ]*}} <line:[[@LINE-1]]:1, col:16> col:16 referenced F 'enum E'
 // CHECK-NEXT: ElaboratedType 0x{{[^ ]*}} 'enum E' sugar
 // CHECK-NEXT: EnumType 0x{{[^ ]*}} 'enum E'
 // CHECK-NEXT: Enum 0x{{[^ ]*}} 'E'

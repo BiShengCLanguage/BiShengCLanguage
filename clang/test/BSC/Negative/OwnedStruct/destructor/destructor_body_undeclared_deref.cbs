@@ -6,7 +6,7 @@
 
 _Owned struct a {
   ~a(a this) {
-    *b // expected-error {{expected ';' after expression}} expected-error {{use of undeclared identifier 'b'}}
+    *b // expected-error {{use of undeclared identifier 'b'}}
   }
 };
 

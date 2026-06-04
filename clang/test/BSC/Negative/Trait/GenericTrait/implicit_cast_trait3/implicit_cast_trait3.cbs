@@ -16,6 +16,6 @@ int int::foo(int* this) {
 _Impl _Trait F<int> for int;
 
 int main() {
-  _Trait F* f = get(); // expected-error {{template 'F' cannot be referenced with a _Trait specifier}}
+  _Trait F* f = get(); // expected-error {{template 'F' cannot be referenced with the '_Trait' specifier}}
   return 0;
 }

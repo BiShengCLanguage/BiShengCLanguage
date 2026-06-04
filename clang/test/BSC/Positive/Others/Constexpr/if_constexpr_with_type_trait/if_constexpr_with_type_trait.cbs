@@ -53,11 +53,9 @@ int main() {
 }
 
 // CHECK:static void foo_int(int a) {
-// CHECK-NEXT:    if (0)
-// CHECK-NEXT:        ;
-// CHECK-NEXT:    else if (0)
-// CHECK-NEXT:        ;
-// CHECK-NEXT:    else {
+// CHECK-NEXT:    if (0) {
+// CHECK-NEXT:    } else if (0) {
+// CHECK-NEXT:    } else {
 // CHECK-NEXT:        printf("T is a generic case\n");
 // CHECK-NEXT:    }
 // CHECK-NEXT:}
@@ -66,23 +64,22 @@ int main() {
 // CHECK-NEXT:    if (1) {
 // CHECK-NEXT:        printf("T is pointer\n");
 // CHECK-NEXT:        void *p = (void *)a;
+// CHECK-NEXT:    } else {
 // CHECK-NEXT:    }
 // CHECK-NEXT:}
 // CHECK-EMPTY:
 // CHECK-NEXT:static void foo_struct_G(struct G a) {
-// CHECK-NEXT:    if (0)
-// CHECK-NEXT:        ;
-// CHECK-NEXT:    else if (1)
+// CHECK-NEXT:    if (0) {
+// CHECK-NEXT:    } else if (1) {
 // CHECK-NEXT:        printf("T is a struct\n");
+// CHECK-NEXT:    } else {
 // CHECK-NEXT:    }
 // CHECK-NEXT:}
 // CHECK-EMPTY:
 // CHECK-NEXT:static void struct_S_int_foo(struct S_int *this) {
-// CHECK-NEXT:    if (0)
-// CHECK-NEXT:        ;
-// CHECK-NEXT:    else if (0)
-// CHECK-NEXT:        ;
-// CHECK-NEXT:    else {
+// CHECK-NEXT:    if (0) {
+// CHECK-NEXT:    } else if (0) {
+// CHECK-NEXT:    } else {
 // CHECK-NEXT:        printf("T is a generic case\n");
 // CHECK-NEXT:    }
 // CHECK-NEXT:}
@@ -91,14 +88,15 @@ int main() {
 // CHECK-NEXT:    if (1) {
 // CHECK-NEXT:        printf("T is pointer\n");
 // CHECK-NEXT:        void *p = (void *)this->a;
+// CHECK-NEXT:    } else {
 // CHECK-NEXT:    }
 // CHECK-NEXT:}
 // CHECK-EMPTY:
 // CHECK-NEXT:static void struct_S_struct_G_foo(struct S_struct_G *this) {
-// CHECK-NEXT:    if (0)
-// CHECK-NEXT:        ;
-// CHECK-NEXT:    else if (1)
+// CHECK-NEXT:    if (0) {
+// CHECK-NEXT:    } else if (1) {
 // CHECK-NEXT:        printf("T is a struct\n");
+// CHECK-NEXT:    } else {
 // CHECK-NEXT:    }
 // CHECK-NEXT:}
 // CHECK-EMPTY:

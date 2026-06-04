@@ -44,18 +44,18 @@ void test_non_pointer_This_call_reborrow() {
 // CHECK-NEXT: CallExpr 0x{{[^ ]*}} <col:13, col:22> 'int'
 // CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:13, col:17> 'int (*)(struct Foo *_Borrow)' _Safe <FunctionToPointerDecay>
 // CHECK-NEXT: MemberExpr 0x{{[^ ]*}} <col:13, col:17> 'int (struct Foo *_Borrow)' _Safe lvalue .getC
-// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:13> 'struct Foo':'struct Foo' lvalue Var 0x{{[^ ]*}} 'foo' 'struct Foo':'struct Foo'
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:13> 'struct Foo' lvalue Var 0x{{[^ ]*}} 'foo' 'struct Foo'
 // CHECK-NEXT: UnaryOperator 0x{{[^ ]*}} <<invalid sloc>, col:13> 'struct Foo *_Borrow' prefix '&_Mut' cannot overflow
-// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:13> 'struct Foo':'struct Foo' lvalue Var 0x{{[^ ]*}} 'foo' 'struct Foo':'struct Foo'
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:13> 'struct Foo' lvalue Var 0x{{[^ ]*}} 'foo' 'struct Foo'
 
 // CHECK: DeclStmt 0x{{[^ ]*}} <line:{{.*}}:5, col:27>
 // CHECK-NEXT: VarDecl 0x{{[^ ]*}} <col:5, col:26> col:9 c_2 'int' cinit
 // CHECK-NEXT: CallExpr 0x{{[^ ]*}} <col:15, col:26> 'int'
 // CHECK-NEXT: ImplicitCastExpr 0x{{[^ ]*}} <col:15, col:19> 'int (*)(const struct Foo *_Borrow)' _Safe <FunctionToPointerDecay>
 // CHECK-NEXT: MemberExpr 0x{{[^ ]*}} <col:15, col:19> 'int (const struct Foo *_Borrow)' _Safe lvalue .getC_2 0x{{[^ ]*}}
-// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:15> 'struct Foo':'struct Foo' lvalue Var 0x{{[^ ]*}} 'foo' 'struct Foo':'struct Foo'
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:15> 'struct Foo' lvalue Var 0x{{[^ ]*}} 'foo' 'struct Foo'
 // CHECK-NEXT: UnaryOperator 0x{{[^ ]*}} <<invalid sloc>, col:15> 'const struct Foo *_Borrow' prefix '&_Const' cannot overflow
-// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:15> 'struct Foo':'struct Foo' lvalue Var 0x{{[^ ]*}} 'foo' 'struct Foo':'struct Foo'
+// CHECK-NEXT: DeclRefExpr 0x{{[^ ]*}} <col:15> 'struct Foo' lvalue Var 0x{{[^ ]*}} 'foo' 'struct Foo'
 
 
 void test_const_raw_pointer_call_reborrow() {

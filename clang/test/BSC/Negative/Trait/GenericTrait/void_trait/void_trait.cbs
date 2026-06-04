@@ -7,7 +7,7 @@ _Trait T{
 };
 
 void void::f(void *this, int a) {   // expected-error {{variable has incomplete type 'void'}}
-    return *this;
+    return *this; // expected-warning {{ISO C does not allow indirection on operand of type 'void *'}}
 }
 
 void void::print(void *this) {  // expected-error {{variable has incomplete type 'void'}}

@@ -26,4 +26,4 @@ struct S<enum E> {};
 // expected-error@-1 {{explicit specialization of undeclared template struct 'S'}}
 T fn<union U, T>(T x));
 // expected-error@-1 {{a non-type template parameter cannot have type union}}
-// expected-error@-2 {{extraneous ')' before ';'}}
+// expected-error@-2 {{expected function body after function declarator}}
