@@ -2327,6 +2327,7 @@ void StmtPrinter::VisitAtomicExpr(AtomicExpr *Node) {
     return;
   }
 #endif
+  OS << Name;
 
   // AtomicExpr stores its subexpressions in a permuted order.
   PrintExpr(Node->getPtr());
