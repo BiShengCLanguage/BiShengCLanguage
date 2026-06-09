@@ -10609,12 +10609,6 @@ AssignConvertType Sema::CheckSingleAssignmentConstraints(QualType LHSType,
     if (!IsSafeConversion(LHSType, RHS.get())) {
       return AssignConvertType::IncompatibleBSCSafeZone;
     }
-
-    if (LHSType->isFunctionPointerType() &&
-        (RHS.get()->getType()->isFunctionPointerType() ||
-         RHS.get()->getType()->isFunctionType())) {
-      CheckEnsureInitFunctionPointerType(LHSType, RHS.get());
-    }
   }
 #endif
 
