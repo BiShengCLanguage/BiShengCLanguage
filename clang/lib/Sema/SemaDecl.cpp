@@ -3601,7 +3601,39 @@ template <class T>
 static unsigned propagateAttribute(ParmVarDecl *To, const ParmVarDecl *From,
                                    Sema &S) {
   unsigned found = 0;
+#if ENABLE_BSC
+  // A heterogeneous redeclaration (one _Safe, one non-safe) keeps the two
+  // function *types* separate — mergeFunctionTypes treats _Safe/non-safe as
+  // incompatible and never fuses them. The safety-bound initialization
+  // contracts ensure_init / ensure_init_if_ret must not leak across that
+  // boundary either: otherwise a non-safe definition's body would inherit a
+  // contract its own (non-safe) type does not carry, and would be checked
+  // against a promise that belongs to the separate _Safe overload. Keep them
+  // independent at the attribute level too.
+  //
+  // The BSC guard only applies when propagating InheritableParamAttr (where
+  // EnsureInitAttr / EnsureInitIfRetAttr live); other attribute kinds
+  // (e.g. LifetimeBoundAttr) propagate unconditionally.
+  bool SkipBSCContractAttrs = false;
+  if constexpr (std::is_same_v<T, InheritableParamAttr>) {
+    if (S.getLangOpts().BSC) {
+      const auto *NewFD = dyn_cast<FunctionDecl>(To->getDeclContext());
+      const auto *OldFD = dyn_cast<FunctionDecl>(From->getDeclContext());
+      if (NewFD && OldFD &&
+          (NewFD->getSafeZoneSpecifier() == SZ_Safe) !=
+              (OldFD->getSafeZoneSpecifier() == SZ_Safe))
+        SkipBSCContractAttrs = true;
+    }
+  }
+#endif
   for (const auto *I : From->specific_attrs<T>()) {
+#if ENABLE_BSC
+    if constexpr (std::is_same_v<T, InheritableParamAttr>) {
+      if (SkipBSCContractAttrs &&
+          (isa<EnsureInitAttr>(I) || isa<EnsureInitIfRetAttr>(I)))
+        continue;
+    }
+#endif
     if (!DeclHasAttr(To, I)) {
       T *newAttr = cast<T>(I->clone(S.Context));
       newAttr->setInherited(true);
