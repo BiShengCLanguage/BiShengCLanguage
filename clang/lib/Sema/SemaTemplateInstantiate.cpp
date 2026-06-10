@@ -4587,7 +4587,9 @@ void Sema::InstantiateClassMembers(
         // Handle local classes which could have substituted template params.
 #if ENABLE_BSC
         RecordDecl *ClassPattern =
-            Instantiation->getTemplateInstantiationPattern();
+            Instantiation->isLocalClass()
+                ? Instantiation->getInstantiatedFromMemberClass()
+                : Instantiation->getTemplateInstantiationPattern();
 #else
         CXXRecordDecl *ClassPattern =
             Instantiation->isLocalClass()

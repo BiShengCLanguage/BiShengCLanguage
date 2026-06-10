@@ -1069,7 +1069,7 @@ Sema::BuildMemberReferenceExpr(Expr *BaseExpr, QualType BaseExprType,
       }
     } else {
       DC = (SS.isSet() ? computeDeclContext(SS, false)
-                       : BaseType->castAs<RecordType>()->getDecl());
+                       : computeDeclContext(BaseType));
     }
 #else
     DeclContext *DC =

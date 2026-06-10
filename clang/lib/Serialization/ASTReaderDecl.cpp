@@ -164,6 +164,11 @@ class ASTDeclReader : public DeclVisitor<ASTDeclReader, void> {
   ///  the entire declaration is deserialized and merged.
   bool IsDeclMarkedUsed = false;
 
+#if ENABLE_BSC
+  Decl *CXXRecordLambdaContext = nullptr;
+  unsigned CXXRecordLambdaIndexInContext = 0;
+#endif
+
   uint64_t GetCurrentCursorOffset();
 
   uint64_t ReadLocalOffset() {
@@ -920,6 +925,11 @@ RedeclarableResult ASTDeclReader::VisitRecordDeclImpl(RecordDecl *RD) {
                               IndexInLambdaContext);
       else
         mergeRedeclarable(RD, Redecl);
+#if ENABLE_BSC
+      // Store for passing to ReadCXXRecordDefinition in VisitCXXRecordDeclImpl
+      CXXRecordLambdaContext = LambdaContext;
+      CXXRecordLambdaIndexInContext = IndexInLambdaContext;
+#endif
     } else {
       // Not a CXXRecordDecl - skip lambda data
       readDecl();
@@ -2389,18 +2399,23 @@ RedeclarableResult ASTDeclReader::VisitCXXRecordDeclImpl(CXXRecordDecl *D) {
 
   bool WasDefinition = Record.readInt();
 #if ENABLE_BSC
-  // In the BSC path, LambdaContext/IndexInLambdaContext are handled
-  // within VisitRecordDeclImpl's CXXRecKind switch, so we use defaults.
+  // In the BSC path, LambdaContext/IndexInLambdaContext are stored
+  // as member variables from VisitRecordDeclImpl's CXXRecKind switch.
   if (WasDefinition)
-    ReadCXXRecordDefinition(D, /*Update=*/false);
+    ReadCXXRecordDefinition(D, /*Update=*/false, CXXRecordLambdaContext,
+                            CXXRecordLambdaIndexInContext);
+  else
+    D->DefinitionData = D->getCanonicalDecl()->DefinitionData;
+  CXXRecordLambdaContext = nullptr;
+  CXXRecordLambdaIndexInContext = 0;
 #else
   if (WasDefinition)
     ReadCXXRecordDefinition(D, /*Update=*/false, LambdaContext,
                             IndexInLambdaContext);
-#endif
   else
     // Propagate DefinitionData pointer from the canonical declaration.
     D->DefinitionData = D->getCanonicalDecl()->DefinitionData;
+#endif
 
   // Lazily load the key function to avoid deserializing every method so we can
   // compute it.

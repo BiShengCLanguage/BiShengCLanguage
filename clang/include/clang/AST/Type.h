@@ -371,7 +371,7 @@ public:
 
 #if ENABLE_BSC
   // this qualifier does not fit in the fast qualifier mask
-  static const uint32_t ArrayElem = 0x40;
+  static const uint64_t ArrayElem = 0x40;
 #endif
 
   enum ObjCLifetime {

@@ -591,7 +591,11 @@ protected:
     unsigned HasTrailingSourceLoc : 1;
   };
 
+#if ENABLE_BSC
+  enum { NumCallExprBits = NumExprBits + 6 };
+#else
   enum { NumCallExprBits = 25 };
+#endif
 
   class MemberExprBitfields {
     friend class ASTStmtReader;

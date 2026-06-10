@@ -791,7 +791,12 @@ void ASTDeclWriter::VisitRecordDecl(RecordDecl *D) {
 
 #if ENABLE_BSC
   Record.push_back(D->isOwnedDecl());
-  enum { CXXRecNotTemplate = 0, CXXRecTemplate, CXXRecMemberSpecialization };
+  enum {
+    CXXRecNotTemplate = 0,
+    CXXRecTemplate,
+    CXXRecMemberSpecialization,
+    CXXLambda
+  };
   if (ClassTemplateDecl *TemplD = D->getDescribedClassTemplate()) {
     Record.push_back(CXXRecTemplate);
     Record.AddDeclRef(TemplD);
@@ -801,6 +806,20 @@ void ASTDeclWriter::VisitRecordDecl(RecordDecl *D) {
     Record.AddDeclRef(MSInfo->getInstantiatedFrom());
     Record.push_back(MSInfo->getTemplateSpecializationKind());
     Record.AddSourceLocation(MSInfo->getPointOfInstantiation());
+  } else if (auto *CXXRD = dyn_cast<CXXRecordDecl>(D);
+             CXXRD && CXXRD->isLambda()) {
+    Record.push_back(CXXLambda);
+    if (auto *Context = CXXRD->getLambdaContextDecl()) {
+      Record.AddDeclRef(Context);
+      Record.push_back(CXXRD->getLambdaIndexInContext());
+    } else {
+      Record.AddDeclRef(nullptr);
+    }
+    if (auto *FD = llvm::dyn_cast_or_null<FunctionDecl>(D->getDeclContext());
+        FD && isDefinitionInDependentContext(FD)) {
+      Writer.RelatedDeclsMap[Writer.GetDeclRef(FD)].push_back(
+          Writer.GetDeclRef(CXXRD->getLambdaCallOperator()));
+    }
   } else {
     Record.push_back(CXXRecNotTemplate);
     Record.AddDeclRef(nullptr);
@@ -2588,8 +2607,10 @@ getFunctionDeclAbbrev(serialization::DeclCode Code) {
 #if ENABLE_BSC
   Abv->Add(BitCodeAbbrevOp(
       BitCodeAbbrevOp::Fixed,
-      31)); // Packed Function Bits + BSC: StorageClass, SafeZoneSpecifier,
-            // Inline, InlineSpecified, AsyncSpecified,
+      28)); // Packed Function Bits: StorageClass, Inline, InlineSpecified,
+  Abv->Add(BitCodeAbbrevOp(
+      BitCodeAbbrevOp::Fixed,
+      3)); // Packed BSC Function Bits: SafeZoneSpecifier, AsyncSpecified
 #else
   Abv->Add(BitCodeAbbrevOp(
       BitCodeAbbrevOp::Fixed,
@@ -3030,9 +3051,11 @@ void ASTWriter::WriteDeclAbbrevs() {
   // FunctionDecl
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 11)); // IDNS
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed,
-                            31)); // Packed FunctionDeclBits + BSC: StorageClass,
-                                  // SafeZoneSpecifier, Inline, InlineSpecified,
-                                  // AsyncSpecified, etc.
+                            28)); // Packed FunctionDeclBits: StorageClass,
+                                  // Inline, InlineSpecified, etc.
+  Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed,
+                            3)); // Packed BSC Function Bits: SafeZoneSpecifier,
+                                  // AsyncSpecified
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6));    // LocEnd
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 32)); // ODRHash
   // BSCMethodDecl

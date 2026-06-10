@@ -108,7 +108,7 @@ const Expr *Expr::skipRValueSubobjectAdjustments(
     } else if (const auto *ME = dyn_cast<MemberExpr>(E)) {
       if (!ME->isArrow()) {
 #if ENABLE_BSC
-        assert(ME->getBase()->getType()->isRecordType()
+        assert(ME->getBase()->getType()->getAsRecordDecl()
                || ME->getBase()->getType()->isEnumeralType()
                || ME->getBase()->getType()->isBuiltinType());
 #else
