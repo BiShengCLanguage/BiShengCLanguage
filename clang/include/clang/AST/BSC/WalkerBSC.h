@@ -92,6 +92,9 @@ public:
         QT->hasBorrowFields() || QT->hasOwnedFields()) {
       return true;
     }
+    if (auto N = QT->getNullability()) {
+      return true;
+    }
     if (IsDesugaredFromTraitType(QT)) {
       return true;
     }
