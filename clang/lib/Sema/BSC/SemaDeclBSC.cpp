@@ -181,15 +181,8 @@ bool Sema::CheckNullabilityQualTypeAssignment(QualType LHSType, QualType RHSType
     std::optional<NullabilityKind> LHSNullability = LHSPointee->getNullability();
     std::optional<NullabilityKind> RHSNullability = RHSPointee->getNullability();
 
-    if (!LHSNullability && (LHSPointee.isOwnedQualified() || LHSPointee.isBorrowQualified()))
-      LHSNullability = NullabilityKind::NonNull;
-
-    if (!RHSNullability && RHSPointee->isPointerType()) {
-      if (RHSPointee.isOwnedQualified() || RHSPointee.isBorrowQualified())
-        RHSNullability = NullabilityKind::NonNull;
-      else
-        RHSNullability = NullabilityKind::Nullable;
-    }
+    if (!RHSNullability && RHSPointee->isPointerType())
+      RHSNullability = NullabilityKind::Nullable;
 
     // Check if nullability qualifiers are incompatible
     // Nullable cannot be assigned to nonnull
