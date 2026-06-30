@@ -317,6 +317,11 @@ let Class = FunctionProtoType in {
   def : Property<"trailingReturn", Bool> {
     let Read = [{ node->hasTrailingReturn() }];
   }
+#ifdef BSC
+  def : Property<"safeZoneSpecifier", SafeZoneSpecifier> {
+    let Read = [{ node->getFunSafeZoneSpecifier() }];
+  }
+#endif
   def : Property<"cfiUncheckedCallee", Bool> {
     let Read = [{ node->hasCFIUncheckedCallee() }];
   }
@@ -356,6 +361,9 @@ let Class = FunctionProtoType in {
     epi.ExtInfo = extInfo;
     epi.Variadic = variadic;
     epi.HasTrailingReturn = trailingReturn;
+#if ENABLE_BSC
+    epi.SafeZoneSpec = safeZoneSpecifier;
+#endif
     epi.CFIUncheckedCallee = cfiUncheckedCallee;
     epi.TypeQuals = methodQualifiers;
     epi.RefQualifier = refQualifier;

@@ -645,6 +645,13 @@ install(
   DESTINATION ${header_install_dir}/zos_wrappers
   COMPONENT clang-resource-headers)
 
+if (ENABLE_BSC)
+  install(
+    FILES ${bsc_include_files}
+    DESTINATION ${header_install_dir}/bsc_include
+    COMPONENT clang-resource-headers)
+endif()
+
 #############################################################
 # Install rules for separate header lists
 install(

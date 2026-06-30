@@ -890,8 +890,7 @@ RedeclarableResult ASTDeclReader::VisitRecordDeclImpl(RecordDecl *RD) {
   case CXXRecTemplate: {
     // Merged when we merge the template.
     auto *Template = readDeclAs<ClassTemplateDecl>();
-    if (auto *CXXRD = dyn_cast<CXXRecordDecl>(RD))
-      CXXRD->TemplateOrInstantiation = Template;
+    RD->TemplateOrInstantiation = Template;
     if (!Template->getTemplatedDecl()) {
       // We've not actually loaded the ClassTemplateDecl yet, because we're
       // currently being loaded as its pattern. Rely on it to set up our
@@ -909,8 +908,7 @@ RedeclarableResult ASTDeclReader::VisitRecordDeclImpl(RecordDecl *RD) {
     SourceLocation POI = readSourceLocation();
     MemberSpecializationInfo *MSI = new (C) MemberSpecializationInfo(CRD, TSK);
     MSI->setPointOfInstantiation(POI);
-    if (auto *CXXRD = dyn_cast<CXXRecordDecl>(RD))
-      CXXRD->TemplateOrInstantiation = MSI;
+    RD->TemplateOrInstantiation = MSI;
     mergeRedeclarable(RD, Redecl);
     break;
   }
@@ -925,11 +923,9 @@ RedeclarableResult ASTDeclReader::VisitRecordDeclImpl(RecordDecl *RD) {
                               IndexInLambdaContext);
       else
         mergeRedeclarable(RD, Redecl);
-#if ENABLE_BSC
       // Store for passing to ReadCXXRecordDefinition in VisitCXXRecordDeclImpl
       CXXRecordLambdaContext = LambdaContext;
       CXXRecordLambdaIndexInContext = IndexInLambdaContext;
-#endif
     } else {
       // Not a CXXRecordDecl - skip lambda data
       readDecl();

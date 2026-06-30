@@ -171,6 +171,35 @@ bool SwapBinaryOperands::prepare(const Selection &Inputs) {
       Op = nullptr;
     }
   }
+#if ENABLE_BSC
+  if (Op && Inputs.AST->getASTContext().getLangOpts().BSC) {
+    // BSC macro and comma-expression ranges can overlap after file mapping.
+    const auto &Ctx = Inputs.AST->getASTContext();
+    const auto &SrcMgr = Inputs.AST->getSourceManager();
+
+    const auto LHSRng = toHalfOpenFileRange(SrcMgr, Ctx.getLangOpts(),
+                                            Op->getLHS()->getSourceRange());
+    const auto RHSRng = toHalfOpenFileRange(SrcMgr, Ctx.getLangOpts(),
+                                            Op->getRHS()->getSourceRange());
+    const auto OpRng =
+        toHalfOpenFileRange(SrcMgr, Ctx.getLangOpts(), Op->getOperatorLoc());
+    if (!LHSRng || !RHSRng || !OpRng)
+      return false;
+
+    auto ToToolingRange = [&](const SourceRange &R) {
+      unsigned Begin = SrcMgr.getFileOffset(R.getBegin());
+      unsigned End = SrcMgr.getFileOffset(R.getEnd());
+      return tooling::Range(Begin, End - Begin);
+    };
+    auto Overlaps = [&](const SourceRange &L, const SourceRange &R) {
+      return SrcMgr.getFileID(L.getBegin()) != SrcMgr.getFileID(R.getBegin()) ||
+             ToToolingRange(L).overlapsWith(ToToolingRange(R));
+    };
+    if (Overlaps(*LHSRng, *RHSRng) || Overlaps(*LHSRng, *OpRng) ||
+        Overlaps(*RHSRng, *OpRng))
+      return false;
+  }
+#endif
   return Op != nullptr;
 }
 

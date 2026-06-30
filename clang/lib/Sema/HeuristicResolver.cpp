@@ -491,6 +491,15 @@ std::vector<const NamedDecl *> HeuristicResolverImpl::resolveDependentMember(
     auto Result = ED->lookup(Name);
     return {Result.begin(), Result.end()};
   }
+#if ENABLE_BSC
+  // Todo: Add BSC processing flow
+  // Below is the analysis process for C++
+  // The shielding may prevent clangd from automatically recognizing generic
+  // struct members
+  if (Ctx.getLangOpts().BSC) {
+    return {};
+  }
+#endif
   if (auto *RD = dyn_cast<CXXRecordDecl>(TD)) {
     if (!RD->hasDefinition())
       return {};
