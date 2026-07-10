@@ -13,6 +13,7 @@
 
 #if ENABLE_BSC
 
+#include "clang/AST/BSC/TypeBSC.h"
 #include "clang/AST/Type.h"
 #include "clang/Basic/Builtins.h"
 #include "clang/Sema/Sema.h"
@@ -528,6 +529,9 @@ Sema::CheckBSCFunctionPointerType(QualType LHSType, Expr *RHSExpr) {
     return AssignConvertType::IncompatibleOwnedPointer;
   if (!CheckBorrowFunctionPointerType(LHSType, RHSExpr))
     return AssignConvertType::IncompatibleBorrowPointer;
+  // Nullability compatibility.
+  if (!AreFunctionTypesNullabilityCompatible(LHSFuncType, RHSFuncType, Context))
+    return AssignConvertType::IncompatibleFunctionPointer;
   return AssignConvertType::Compatible;
 }
 

@@ -80,9 +80,7 @@ void Sema::CheckBSCConstexprVarType(VarDecl* VD) {
 
 bool HasDiffNullabilityQualifiers(QualType LHSType, QualType RHSType,
                                    ASTContext &Ctx) {
-  std::optional<NullabilityKind> LHSNullability = LHSType->getNullability();
-  std::optional<NullabilityKind> RHSNullability = RHSType->getNullability();
-  return LHSNullability != RHSNullability;
+  return getDefNullability(LHSType, Ctx) != getDefNullability(RHSType, Ctx);
 }
 
 bool HasDiffBorrorOrOwnedQualifiers(QualType LHSType, QualType RHSType) {
@@ -174,25 +172,17 @@ bool Sema::CheckNullabilityQualTypeAssignment(QualType LHSType, QualType RHSType
 
   // If both are pointers, check recursively
   if (LHSPtrType && RHSPtrType) {
-    // Get nullability of pointee types
     QualType LHSPointee = LHSPtrType->getPointeeType();
     QualType RHSPointee = RHSPtrType->getPointeeType();
 
-    std::optional<NullabilityKind> LHSNullability = LHSPointee->getNullability();
-    std::optional<NullabilityKind> RHSNullability = RHSPointee->getNullability();
+    // Get effective nullability (explicit or default) for both sides.
+    NullabilityKind LHS = getDefNullability(LHSPointee, Context);
+    NullabilityKind RHS = getDefNullability(RHSPointee, Context);
 
-    if (!RHSNullability && RHSPointee->isPointerType())
-      RHSNullability = NullabilityKind::Nullable;
-
-    // Check if nullability qualifiers are incompatible
-    // Nullable cannot be assigned to nonnull
-    if (LHSNullability && RHSNullability) {
-      if (*LHSNullability == NullabilityKind::NonNull &&
-          (*RHSNullability == NullabilityKind::Nullable ||
-           *RHSNullability == NullabilityKind::NullableResult)) {
-        return false;
-      }
-    }
+    // Nullable cannot be assigned to NonNull.
+    if (LHS == NullabilityKind::NonNull &&
+        RHS == NullabilityKind::Nullable)
+      return false;
 
     // Recursively check nested pointers
     if (LHSPointee->isPointerType() && RHSPointee->isPointerType()) {
