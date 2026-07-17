@@ -460,6 +460,8 @@ static bool CheckUnaryTypeTraitTypeCompleteness(Sema &S, TypeTrait UTT,
   case UTT_IsOwnedPointer:
   case UTT_IsBorrow:
   case UTT_IsOwnedStruct:
+  case UTT_IsNullable:
+  case UTT_IsArrayElem:
 #endif
   case UTT_IsTypedResourceElementCompatible:
     // Fall-through
@@ -780,6 +782,13 @@ static bool EvaluateUnaryTypeTrait(Sema &Self, TypeTrait UTT,
     return T->isPointerType() && T.getCanonicalType().isBorrowQualified();
   case UTT_IsOwnedStruct:
     return T->isOwnedStructureType();
+  case UTT_IsNullable:
+    return T->isPointerType() &&
+           T.getDefNullability() == NullabilityKind::Nullable;
+  case UTT_IsArrayElem:
+    return T->isPointerType() && T.isArrayElemQualified() &&
+           (T.getCanonicalType().isOwnedQualified() ||
+            T.getCanonicalType().isBorrowQualified());
   case UTT_IsTrivialData:
     return T->isTrivialDataType();
 #endif
