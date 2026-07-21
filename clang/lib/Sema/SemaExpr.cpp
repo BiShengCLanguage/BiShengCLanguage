@@ -10115,14 +10115,6 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
       return Result;
     }
 
-    if (OrigLHSType->getAs<PointerType>() &&
-        OrigRHSType->getAs<PointerType>()) {
-      if (!CheckNullabilityQualTypeAssignment(OrigLHSType, RHS.get())) {
-        Kind = CK_NoOp;
-        return AssignConvertType::IncompatiblePointer;
-      }
-    }
-
     if (OrigLHSType->isFunctionPointerType() &&
         (OrigRHSType->isFunctionPointerType() ||
          OrigRHSType->isFunctionType())) {
