@@ -15,6 +15,9 @@
 #include "TypeLocBuilder.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/ASTLambda.h"
+#if ENABLE_BSC
+#include "clang/AST/BSC/TypeBSC.h"
+#endif
 #include "clang/AST/CXXInheritance.h"
 #include "clang/AST/CharUnits.h"
 #include "clang/AST/DeclCXX.h"

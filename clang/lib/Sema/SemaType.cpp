@@ -17,6 +17,7 @@
 #include "clang/AST/ASTStructuralEquivalence.h"
 #if ENABLE_BSC
 #include "clang/AST/BSC/DeclBSC.h"
+#include "clang/AST/BSC/TypeBSC.h"
 #endif
 #include "clang/AST/CXXInheritance.h"
 #include "clang/AST/Decl.h"
@@ -4194,6 +4195,14 @@ classifyPointerDeclarator(Sema &S, QualType type, Declarator &declarator,
 
 static FileID getNullabilityCompletenessCheckFileID(Sema &S,
                                                     SourceLocation loc) {
+#if ENABLE_BSC
+  // BSC has its own nullability defaults (raw→nullable, owned/borrow→nonnull)
+  // and does not require every pointer to carry an explicit specifier. The
+  // ObjC-style -Wnullability-completeness check is therefore disabled.
+  if (S.getLangOpts().BSC)
+    return FileID();
+#endif
+
   // If we're anywhere in a function, method, or closure context, don't perform
   // completeness checks.
   for (DeclContext *ctx = S.CurContext; ctx; ctx = ctx->getParent()) {
@@ -7561,6 +7570,31 @@ static bool CheckNullabilityTypeSpecifier(
     recordNullabilitySeen(S, NullabilityLoc);
 
   // Check for existing nullability attributes on the type.
+#if ENABLE_BSC
+  // BSC stores nullability as qualifier bits; check those before the
+  // AttributedType loop (which only handles ObjC nullability).
+  if (S.getLangOpts().BSC) {
+    Qualifiers Qs = QT.getQualifiers();
+    bool hasNullableBit = Qs.hasNullable();
+    bool hasNonnullBit = Qs.hasNonnull();
+    if ((Nullability == NullabilityKind::Nullable && hasNullableBit) ||
+        (Nullability == NullabilityKind::NonNull && hasNonnullBit)) {
+      S.Diag(NullabilityLoc, diag::warn_nullability_duplicate)
+        << DiagNullabilityKind(Nullability, IsContextSensitive)
+        << FixItHint::CreateRemoval(NullabilityLoc);
+      return true;
+    }
+    if ((hasNullableBit && Nullability == NullabilityKind::NonNull) ||
+        (hasNonnullBit && Nullability == NullabilityKind::Nullable)) {
+      S.Diag(NullabilityLoc, diag::err_nullability_conflicting)
+        << DiagNullabilityKind(Nullability, IsContextSensitive)
+        << DiagNullabilityKind(hasNullableBit ? NullabilityKind::Nullable
+                                              : NullabilityKind::NonNull,
+                               false);
+      return true;
+    }
+  }
+#endif
   QualType Desugared = QT;
   while (auto *Attributed = dyn_cast<AttributedType>(Desugared.getTypePtr())) {
     // Check whether there is already a null
@@ -7653,6 +7687,19 @@ static bool CheckNullabilityTypeSpecifier(
   }
 
   // Form the attributed type.
+#if ENABLE_BSC
+  // In BSC mode, represent _Nullable / _Nonnull as non-fast qualifier bits
+  // (like _ArrayElem) so they survive canonicalization and template argument
+  // deduction.  Do NOT wrap in an AttributedType for BSC — the qualifier bits
+  // are the sole source of truth; ObjC nullability continues to use
+  // AttributedType below.
+  if (S.getLangOpts().BSC &&
+      (Nullability == NullabilityKind::Nullable ||
+       Nullability == NullabilityKind::NonNull)) {
+    QT = applyNullabilityToType(QT, Nullability, S.Context);
+    return false;
+  }
+#endif
   if (State) {
     assert(PAttr);
     Attr *A = createNullabilityAttr(S.Context, *PAttr, Nullability);
