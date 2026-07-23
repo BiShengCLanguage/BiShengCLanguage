@@ -17826,7 +17826,14 @@ Decl *Sema::BuildStaticAssertDeclaration(SourceLocation StaticAssertLoc,
     Expr *BaseExpr = AssertExpr;
     AllowFoldKind FoldKind = AllowFoldKind::No;
 
-    if (!getLangOpts().CPlusPlus) {
+    if (!getLangOpts().CPlusPlus
+#if ENABLE_BSC
+        // BSC: const variables are not constant expressions; do not fold them
+        // in static_assert (a const variable read should be diagnosed, not
+        // silently folded to its value).
+        && !getLangOpts().BSC
+#endif
+        ) {
       // In C mode, allow folding as an extension for better compatibility with
       // C++ in terms of expressions like static_assert("test") or
       // static_assert(nullptr).
