@@ -183,25 +183,6 @@ static NullabilityKind getBSCDefNullability(QualType QT, ASTContext &Ctx) {
   return getDefNullability(QT, Ctx);
 }
 
-static QualType applyNullabilityToType(QualType QT, NullabilityKind NK,
-                                       ASTContext &Ctx) {
-  if (NK != NullabilityKind::Nullable && NK != NullabilityKind::NonNull)
-    return QT;
-
-  std::optional<NullabilityKind> Current = QT->getNullability();
-  if (Current &&
-      (*Current == NK ||
-       (*Current == NullabilityKind::NullableResult &&
-        NK == NullabilityKind::Nullable)))
-    return QT;
-
-  QualType BaseTy = QT;
-  while (BaseTy->getNullability())
-    BaseTy = BaseTy.getSingleStepDesugaredType(Ctx);
-
-  return Ctx.getAttributedType(NK, BaseTy, BaseTy);
-}
-
 /// common checks for __move[_array]_to_raw / __take[_array]_from_raw
 static bool checkBSCRawTransferBuiltinCommon(Sema &S, CallExpr *TheCall,
                                              StringRef Name) {

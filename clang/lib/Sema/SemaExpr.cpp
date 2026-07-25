@@ -18,7 +18,10 @@
 #include "clang/AST/ASTDiagnostic.h"
 #include "clang/AST/ASTLambda.h"
 #include "clang/AST/ASTMutationListener.h"
+#if ENABLE_BSC
 #include "clang/AST/BSC/DeclBSC.h"
+#include "clang/AST/BSC/TypeBSC.h"
+#endif
 #include "clang/AST/CXXInheritance.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclObjC.h"
@@ -834,13 +837,11 @@ ExprResult Sema::DefaultLvalueConversion(Expr *E) {
   #if ENABLE_BSC
   if (getLangOpts().BSC && !T->isNullPtrType() && T->getAsCXXRecordDecl())
     CK = CK_NoOp;
-  if (getLangOpts().BSC && isa<AttributedType>(E->getType())) {
-    auto *AT = dyn_cast<AttributedType>(E->getType());
-    std::optional<NullabilityKind> Kind = AT->getNullability();
-    if (Kind && (*Kind == NullabilityKind::NonNull ||
-                 *Kind == NullabilityKind::Nullable)) {
-      T = Context.getAttributedType(AT->getAttrKind(), T, T);
-    }
+  if (getLangOpts().BSC) {
+    if (std::optional<NullabilityKind> Kind = E->getType()->getNullability())
+      if (*Kind == NullabilityKind::NonNull ||
+          *Kind == NullabilityKind::Nullable)
+        T = applyNullabilityToType(T, *Kind, Context);
   }
   /// For type 'const T * borrow' dereference, the result is type 'T'.
   /// If T is a pointer type, special handling is required.
