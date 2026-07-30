@@ -246,6 +246,7 @@ LANGOPT(HLSL, 1, 0, NotCompatible, "HLSL")
 #if ENABLE_BSC
 LANGOPT(BSC, 1, 0, NotCompatible, "BSC")
 LANGOPT(DumpBSCIR, 1, 0, NotCompatible, "dump BSCIR")
+LANGOPT(BSCExperimental, 1, 0, NotCompatible, "BSC experimental features")
 ENUM_LANGOPT(NullabilityCheck, NullCheckZone, 2, NC_SAFE, NotCompatible, "nullability check")
 ENUM_LANGOPT(UninitCheck, UninitCheckZone, 2, UC_SAFE, NotCompatible, "init analysis check")
 ENUM_LANGOPT(SpatialCheck, SpatialCheckMode, 2, SC_STATIC, NotCompatible, "spatial safety check")
