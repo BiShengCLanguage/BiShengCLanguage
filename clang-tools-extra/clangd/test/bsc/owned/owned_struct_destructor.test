@@ -1,0 +1,9 @@
+// RUN: cp %s %t.cbs
+// RUN: %clangd-bsc --check=%t.cbs 2>&1 | FileCheck %s
+
+_Owned struct A {
+    int a;
+    int f(A this) {return 0;}
+};
+
+// CHECK: All checks completed, 0 errors

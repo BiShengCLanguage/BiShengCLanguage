@@ -1,0 +1,9 @@
+// RUN: cp %s %t.cbs
+// RUN: not %clangd-bsc --check=%t.cbs 2>&1 | FileCheck %s
+
+// CHECK: [trait_is_undefined] Line 8: '_Trait T' must be defined before it can be used
+// CHECK: All checks completed, 1 errors
+
+struct S{
+  _Trait T* t;
+};

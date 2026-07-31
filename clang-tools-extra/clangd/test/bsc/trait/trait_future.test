@@ -1,0 +1,10 @@
+// RUN: cp %s %t.cbs
+// RUN: cp %S/trait_future.hbs %T/trait_future.hbs
+// RUN: %clangd-bsc --check=%t.cbs 2>&1 | FileCheck %s
+
+#include "trait_future.hbs"
+
+void int::f1(int* this) {}
+_Impl _Trait TR1 for int;
+
+// CHECK: All checks completed, 0 errors

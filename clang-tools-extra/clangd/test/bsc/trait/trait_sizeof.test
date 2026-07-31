@@ -1,0 +1,9 @@
+// RUN: cp %s %t.cbs
+// RUN: %clangd-bsc --check=%t.cbs 2>&1 | FileCheck %s
+
+_Trait F {};
+int main() {
+    sizeof(_Trait F);
+}
+
+// CHECK: All checks completed, 0 errors
