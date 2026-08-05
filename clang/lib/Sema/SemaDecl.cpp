@@ -292,6 +292,11 @@ static ParsedType buildNamedType(Sema &S, const CXXScopeSpec *SS, QualType T,
   case Type::ObjCTypeParam:
   case Type::TemplateTypeParm:
     return ParsedType::make(T);
+#if ENABLE_BSC
+  case Type::Trait:
+  case Type::Conditional:
+    break;
+#endif
   default:
     llvm_unreachable("Unexpected Type Class");
   }
@@ -19816,7 +19821,10 @@ void Sema::ActOnTagFinishDefinition(Scope *S, Decl *TagD,
   }
 
   if (auto *RD = dyn_cast<CXXRecordDecl>(Tag)) {
-    FieldCollector->FinishClass();
+#if ENABLE_BSC
+    if (FieldCollector)
+#endif
+      FieldCollector->FinishClass();
     if (RD->hasAttr<SYCLSpecialClassAttr>()) {
       auto *Def = RD->getDefinition();
       assert(Def && "The record is expected to have a completed definition");
