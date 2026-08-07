@@ -1,0 +1,9 @@
+// RUN: cp %s %t.cbs
+// RUN: not clangd --check=%t.cbs 2>&1 | FileCheck %s
+
+int struct MyStruct<T>::foo
+
+// CHECK: [no_template] Line 4: no template named 'MyStruct'
+// CHECK: [invalid_token_after_toplevel_declarator] Line 4: expected ';' after top level declarator
+// CHECK: All checks completed, 4 errors
+
