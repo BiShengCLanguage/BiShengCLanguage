@@ -1977,12 +1977,12 @@ public:
   /// Returns true if incremental processing is enabled
   bool isIncrementalProcessingEnabled() const { return IncrementalProcessing; }
 
+  /// No pending cache, no live CurLexer, and no CurTokenLexer (the latter
+  /// would indicate macro expansion in flight).
   bool isCurrentLexerExhaustedAfterCache() const {
     if (CachedLexPos < CachedTokens.size())
       return false;
-    return (CurLexerCallback == &CLK_Lexer ||
-            CurLexerCallback == &CLK_DependencyDirectivesLexer) &&
-           !CurLexer;
+    return !CurLexer && !CurTokenLexer;
   }
 
   /// Enables the incremental processing

@@ -12497,16 +12497,6 @@ void Sema::CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
   if (TargetBT && TargetBT->isSveVLSBuiltinType())
     Target = TargetBT->getSveEltType(Context).getTypePtr();
 
-#if ENABLE_BSC
-  if (getLangOpts().BSC && IsInSafeZone()) {
-    if ((Source->isArithmeticType() || Source->isEnumeralType()) &&
-        (Target->isArithmeticType() || Target->isEnumeralType())) {
-      if (!IsSafeConversion(T, E, /*IsExplicitCast=*/false))
-        return;
-    }
-  }
-#endif
-
   // If the source is floating point...
   if (SourceBT && SourceBT->isFloatingPoint()) {
     // ...and the target is floating point...
@@ -12933,10 +12923,6 @@ static void CheckBoolLikeConversion(Sema &S, Expr *E, SourceLocation CC) {
   // type for conditional operators.
   if (S.getLangOpts().CPlusPlus)
     return;
-#if ENABLE_BSC
-  if (S.getLangOpts().BSC && S.IsInSafeZone())
-    return;
-#endif
   if (E->IgnoreParenImpCasts()->getType()->isAtomicType())
     return;
   S.CheckImplicitConversion(E->IgnoreParenImpCasts(), S.Context.BoolTy, CC);
