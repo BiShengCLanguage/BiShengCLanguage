@@ -2654,10 +2654,6 @@ int *_Owned _Nullable foo(int *_Owned _Nullable p, int a) {
 虽然堆区的内存分配更为灵活，但却缺乏组织，不正确的内存管理很容易导致堆区的内存泄漏。
 例如，当一次函数调用完成后，其局部变量 p 被销毁，而其指向的堆内存未被显式地调用`free(p)`进行回收，则这块堆内存将永远无法被回收，产生了内存安全错误。
 
-<div align="center">
-    <img src=../BiShengCLanguageUserManualImages/memory-leak-example.png width=60% />
-</div>
-
 利用 BiShengC 语言提供的所有权特性，可以用`_Owned`关键字对那些需要管理的指针进行标识，这样就可以在程序编译时检查出潜在的错误，避免在运行时出现错误。
 以下是 BiShengC 语言所有权的核心规则：
 

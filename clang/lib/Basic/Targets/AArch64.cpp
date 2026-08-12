@@ -128,11 +128,7 @@ static constexpr auto BuiltinAArch64Infos =
 AArch64TargetInfo::AArch64TargetInfo(const llvm::Triple &Triple,
                                      const TargetOptions &Opts)
     : TargetInfo(Triple), ABI("aapcs") {
-  if (getTriple().isOSOpenBSD()
-#if ENABLE_BSC
-      || getTriple().getEnvironment() == llvm::Triple::GNUILP32
-#endif
-  ) {
+  if (getTriple().isOSOpenBSD()) {
     Int64Type = SignedLongLong;
     IntMaxType = SignedLongLong;
   } else {
@@ -151,11 +147,7 @@ AArch64TargetInfo::AArch64TargetInfo(const llvm::Triple &Triple,
   HasFloat16 = true;
   HasStrictFP = true;
 
-  if (Triple.isArch64Bit()
-#if ENABLE_BSC
-      && getTriple().getEnvironment() != llvm::Triple::GNUILP32
-#endif
-  )
+  if (Triple.isArch64Bit())
     LongWidth = LongAlign = PointerWidth = PointerAlign = 64;
   else
     LongWidth = LongAlign = PointerWidth = PointerAlign = 32;
@@ -689,13 +681,6 @@ void AArch64TargetInfo::getTargetDefines(const LangOptions &Opts,
 
   if (HasGCS)
     Builder.defineMacro("__ARM_FEATURE_GCS", "1");
-
-#if ENABLE_BSC
-  if (getTriple().getEnvironment() == llvm::Triple::GNUILP32) {
-    Builder.defineMacro("_ILP32");
-    Builder.defineMacro("__ILP32__");
-  }
-#endif
 
   if (*ArchInfo == llvm::AArch64::ARMV8_1A)
     getTargetDefinesARMV81A(Opts, Builder);
@@ -1649,29 +1634,12 @@ void AArch64leTargetInfo::setDataLayout() {
                       "i128:128-n32:64-S128-Fn32",
                       "_");
     else
-#if ENABLE_BSC
-    if (getTriple().getEnvironment() == llvm::Triple::GNUILP32)
-      resetDataLayout("e-m:o-p:32:32-i64:64-i128:128-n32:64-S128");
-    else
-#endif
       resetDataLayout("e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-"
                       "n32:64-S128-Fn32",
                       "_");
   } else
-#if ENABLE_BSC
-  {
-    if (getTriple().getEnvironment() == llvm::Triple::GNUILP32)
-      resetDataLayout("e-m:e-p:32:32-p270:32:32-p271:32:32-p272:32:32-"
-                      "i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32");
-    else
-      resetDataLayout(
-          "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-"
-          "i64:64-i128:128-n32:64-S128-Fn32");
-  }
-#else
     resetDataLayout("e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-"
                     "i64:64-i128:128-n32:64-S128-Fn32");
-#endif
 }
 
 void AArch64leTargetInfo::getTargetDefines(const LangOptions &Opts,
@@ -1694,14 +1662,8 @@ void AArch64beTargetInfo::getTargetDefines(const LangOptions &Opts,
 
 void AArch64beTargetInfo::setDataLayout() {
   assert(!getTriple().isOSBinFormatMachO());
-#if ENABLE_BSC
-  if (getTriple().getEnvironment() == llvm::Triple::GNUILP32)
-    resetDataLayout("E-m:e-p:32:32-p270:32:32-p271:32:32-p272:32:32-"
-                    "i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32");
-  else
-#endif
-    resetDataLayout("E-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-"
-                    "i64:64-i128:128-n32:64-S128-Fn32");
+  resetDataLayout("E-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-"
+                  "i64:64-i128:128-n32:64-S128-Fn32");
 }
 
 WindowsARM64TargetInfo::WindowsARM64TargetInfo(const llvm::Triple &Triple,
