@@ -5,6 +5,12 @@ set(CLANGD_TEST_DEPS
   split-file
   )
 
+# Propagate ENABLE_BSC to lit configuration so bsc/ test directory
+# can be conditionally excluded when BSC is disabled.
+llvm_canonicalize_cmake_booleans(
+  ENABLE_BSC
+  )
+
 if(CLANGD_BUILD_XPC)
   list(APPEND CLANGD_TEST_DEPS clangd-xpc-test-client)
   list(APPEND CLANGD_TEST_DEPS ClangdXpcUnitTests)
