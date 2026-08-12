@@ -284,6 +284,8 @@ bool DeclPrinter::prettyPrintAttributes(const Decl *D,
         break;
 #if ENABLE_BSC
       case attr::Operator:
+      case attr::EnsureInit:
+      case attr::EnsureInitIfRet:
         if (Policy.RewriteBSC) {
           continue;
         }
