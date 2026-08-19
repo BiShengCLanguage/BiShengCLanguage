@@ -187,6 +187,26 @@ TEST(DiagnosticTest, storedDiagEmptyWarning) {
   Diags.Report(CaptureConsumer.StoredDiags.front());
 }
 
+#if ENABLE_BSC
+// Custom diagnostics cannot be remapped, so an error-level custom diagnostic is
+// always an uncompilable error and must be counted by the BSC-specific counter.
+// On LLVM 21 the generic UncompilableErrorOccurred flag also covers custom
+// diagnostics (isDefaultMappingAsError no longer special-cases them), so both
+// counters are incremented.
+TEST(DiagnosticTest, customErrorIsUncompilable) {
+  DiagnosticOptions DiagOpts;
+  DiagnosticsEngine Diags(new DiagnosticIDs(), DiagOpts,
+                          new IgnoringDiagConsumer());
+  unsigned DiagID =
+      Diags.getCustomDiagID(DiagnosticsEngine::Error, "custom error message");
+  Diags.Report(DiagID);
+
+  EXPECT_TRUE(Diags.hasUncompilableErrorOccurred());
+  EXPECT_EQ(Diags.getNumErrors(), 1u);
+  EXPECT_EQ(Diags.getNumUncompilableErrors(), 1u);
+}
+#endif
+
 class SuppressionMappingTest : public testing::Test {
 public:
   SuppressionMappingTest() {

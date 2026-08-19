@@ -129,12 +129,13 @@ void DiagnosticsEngine::Reset(bool soft /*=false*/) {
 
   NumWarnings = 0;
   NumErrors = 0;
-  #if ENABLE_BSC
+#if ENABLE_BSC
   NumOwnershipErrors = 0;
   NumBorrowCheckErrors = 0;
   NumNullabilityCheckErrors = 0;
   NumInitCheckErrors = 0;
-  #endif
+  NumUncompilableErrors = 0;
+#endif
   TrapNumErrorsOccurred = 0;
   TrapNumUnrecoverableErrorsOccurred = 0;
 
@@ -734,7 +735,22 @@ bool DiagnosticsEngine::ProcessDiag(const DiagnosticBuilder &DiagBuilder) {
 
     ErrorOccurred = true;
     if (Client->IncludeInDiagnosticCounts())
+#if ENABLE_BSC
+    {
+      // Custom diagnostics cannot be remapped, so their reported level is their
+      // registered default level and an error there is always uncompilable.
+      // This only affects the BSC-specific counter
+      bool IsDefaultError =
+          DiagID < diag::DIAG_UPPER_LIMIT
+              ? Diags->isDefaultMappingAsError(DiagID)
+              : DiagLevel >= static_cast<Level>(DiagnosticIDs::Error);
+      if (IsDefaultError)
+        ++NumUncompilableErrors;
+#endif
       ++NumErrors;
+#if ENABLE_BSC
+    }
+#endif
 
     // If we've emitted a lot of errors, emit a fatal error instead of it to
     // stop a flood of bogus errors.
