@@ -255,7 +255,7 @@ static void CheckStringInit(Expr *Str, QualType &DeclT, const ArrayType *AT,
           << ArrayLen << StrLength << Str->getSourceRange();
   } else {
 #if ENABLE_BSC
-    if (S.getLangOpts().BSC && S.IsInSafeZone()) {
+    if (S.getLangOpts().BSC && S.IsInEvaluatedSafeZone()) {
       if (StrLength > ArrayLen) {
         S.Diag(Str->getBeginLoc(), diag::err_safe_string_init_too_long)
             << ArrayLen << StrLength
@@ -1384,7 +1384,7 @@ void InitListChecker::CheckExplicitInitList(const InitializedEntity &Entity,
     bool ExtraInitsIsError = SemaRef.getLangOpts().CPlusPlus ||
           (SemaRef.getLangOpts().OpenCL && T->isVectorType())
 #if ENABLE_BSC
-          || SemaRef.IsInSafeZone()
+          || SemaRef.IsInEvaluatedSafeZone()
 #endif
     ;
     hadError = ExtraInitsIsError;
