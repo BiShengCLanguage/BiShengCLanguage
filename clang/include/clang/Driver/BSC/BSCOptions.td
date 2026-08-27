@@ -20,7 +20,7 @@ def uninit_check : Joined<["-"], "uninit-check=">,
   NormalizedValues<["UC_SAFE", "UC_NONE", "UC_ALL"]>,
   MarshallingInfoEnum<LangOpts<"UninitCheck">, "UC_SAFE">;
 def fbsc_diag : Joined<["-"], "fbsc-diag=">, Visibility<[CC1Option]>,
-  HelpText<"Select BSC analysis diagnostic mode">,
+  HelpText<"Select BSC diagnostic mode (default: standard diagnostics, exhaustive: more detailed diagnostics)">,
   Values<"default,exhaustive">, NormalizedValuesScope<"LangOptions">,
   NormalizedValues<["BSCDiagDefault", "BSCDiagExhaustive"]>,
   MarshallingInfoEnum<LangOpts<"BSCDiag">, "BSCDiagDefault">;
