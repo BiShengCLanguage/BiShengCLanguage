@@ -16887,6 +16887,11 @@ ExprResult Sema::BuildBinOp(Scope *S, SourceLocation OpLoc,
   if (!LHSExpr || !RHSExpr)
     return ExprError();
 
+#if ENABLE_BSC
+  if (getLangOpts().BSC && Opc == BO_Assign)
+    CheckMoveFromBorrow(RHSExpr, RHSExpr->getExprLoc());
+#endif
+
   // We want to end up calling one of SemaPseudoObject::checkAssignment
   // (if the LHS is a pseudo-object), BuildOverloadedBinOp (if
   // both expressions are overloadable or either is type-dependent),

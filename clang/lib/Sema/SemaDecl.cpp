@@ -14592,6 +14592,15 @@ void Sema::AddInitializerToDecl(Decl *RealDecl, Expr *Init, bool DirectInit) {
     return;
   }
 
+#if ENABLE_BSC
+  if (getLangOpts().BSC && Init && isa<VarDecl>(RealDecl))
+    CheckMoveFromBorrow(Init, Init->getExprLoc());
+
+  if (RealDecl->isInvalidDecl()) {
+    return;
+  }
+#endif
+
   if (auto *Method = dyn_cast<CXXMethodDecl>(RealDecl)) {
     if (!Method->isInvalidDecl()) {
       // Pure-specifiers are handled in ActOnPureSpecifier.
