@@ -2577,7 +2577,7 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
     if (checkBSCRawTransferBuiltinCommon(*this, TheCall, "__move_to_raw")
         || checkMoveToRawArgumentShape(*this, TheCall, false))
       return ExprError();
-    CheckMoveVarMemoryLeak(TheCall->getArg(0),
+    CheckMoveFromBorrow(TheCall->getArg(0),
                            TheCall->getArg(0)->getBeginLoc());
     handleBSCRawTransferBuiltin(*this, TheCall, BuiltinID);
     break;
@@ -2585,7 +2585,7 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
     if (checkBSCRawTransferBuiltinCommon(*this, TheCall, "__move_array_to_raw")
         || checkMoveToRawArgumentShape(*this, TheCall, true))
       return ExprError();
-    CheckMoveVarMemoryLeak(TheCall->getArg(0),
+    CheckMoveFromBorrow(TheCall->getArg(0),
                            TheCall->getArg(0)->getBeginLoc());
     handleBSCRawTransferBuiltin(*this, TheCall, BuiltinID);
     break;
