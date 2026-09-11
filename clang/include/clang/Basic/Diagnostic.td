@@ -221,6 +221,11 @@ multiclass CXX17Compat<string message, bit ext_warn = true> : CXXCompat<message,
 multiclass CXX20Compat<string message, bit ext_warn = true> : CXXCompat<message, 20, ext_warn>;
 multiclass CXX23Compat<string message, bit ext_warn = true> : CXXCompat<message, 23, ext_warn>;
 multiclass CXX26Compat<string message, bit ext_warn = true> : CXXCompat<message, 26, ext_warn, "2c">;
+#ifdef BSC
+// This defines the metadata used by -gen-bsc-diag-docs to generate the BSC
+// diagnostic reference (bsc-errors.md).
+include "clang/Basic/BSC/BSCDiagDocs.td"
+#endif
 
 // Definitions for Diagnostics.
 include "DiagnosticASTKinds.td"

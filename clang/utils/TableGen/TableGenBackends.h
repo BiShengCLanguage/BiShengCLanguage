@@ -179,6 +179,10 @@ void EmitCdeBuiltinSema(const llvm::RecordKeeper &Records,
 void EmitCdeBuiltinCG(const llvm::RecordKeeper &Records, llvm::raw_ostream &OS);
 void EmitCdeBuiltinAliases(const llvm::RecordKeeper &Records,
                            llvm::raw_ostream &OS);
+#if ENABLE_BSC
+void EmitBSCDiagDocs(const llvm::RecordKeeper &Records,
+                     llvm::raw_ostream &OS);
+#endif
 
 void EmitClangAttrDocs(const llvm::RecordKeeper &Records,
                        llvm::raw_ostream &OS);

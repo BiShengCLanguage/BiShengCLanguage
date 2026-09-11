@@ -233,6 +233,7 @@ set_target_properties(clang-test PROPERTIES FOLDER "Clang/Tests")
 set(BSC_TEST_DEPS
   clang
   clang-resource-headers
+  clang-tblgen
   FileCheck
   count
   not
