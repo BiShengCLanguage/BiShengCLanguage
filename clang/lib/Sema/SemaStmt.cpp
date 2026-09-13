@@ -1819,24 +1819,22 @@ Sema::DiagnoseAssignmentEnum(QualType DstType, QualType SrcType,
 void Sema::DiagnoseAssignmentOwnedStruct(QualType DstType, Expr *SrcExpr) {
   if (!getLangOpts().BSC)
     return;
-  FunctionDecl *CurFD = getCurFunctionDecl();
-  if (!CurFD || !CurFD->getParent())
-    return;
-  auto *MD = dyn_cast<BSCMethodDecl>(CurFD);
-  auto *RD = dyn_cast<RecordDecl>(CurFD->getParent());
-  if (!MD || !RD)
-    return;
-
-  QualType ClassType = Context.getTypeDeclType(RD);
-  ClassType.addFastQualifiers(Qualifiers::Owned);
-  if (!MD->isDestructor() ||
-      !Context.hasSameType(DstType.getCanonicalType(),
-                           ClassType.getCanonicalType()))
-    return;
-
-  if (auto *DRE = dyn_cast<DeclRefExpr>(SrcExpr->IgnoreParenImpCasts()))
-    if (isa<ParmVarDecl>(DRE->getDecl()))
-      Diag(SrcExpr->getExprLoc(), diag::err_assignment_in_destructor);
+  if (getCurScope()->isFunctionScope() && getCurFunctionDecl() &&
+      getCurFunctionDecl()->getParent()) {
+    if (isa<BSCMethodDecl>(getCurFunctionDecl()) &&
+        isa<RecordDecl>(getCurFunctionDecl()->getParent())) {
+      auto *MD = cast<BSCMethodDecl>(getCurFunctionDecl());
+      auto RD = cast<RecordDecl>(getCurFunctionDecl()->getParent());
+      QualType ClassType = Context.getTypeDeclType(RD);
+      if (MD->isDestructor() &&
+          Context.hasSameUnqualifiedType(ClassType, DstType)) {
+        if (auto DRF = dyn_cast<DeclRefExpr>(SrcExpr)) {
+          if (isa<ParmVarDecl>(DRF->getDecl()))
+            Diag(SrcExpr->getExprLoc(), diag::err_assignment_in_destructor);
+        }
+      }
+    }
+  }
 }
 #endif
 
