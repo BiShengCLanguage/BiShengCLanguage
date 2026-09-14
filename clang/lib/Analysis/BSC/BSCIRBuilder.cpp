@@ -173,6 +173,11 @@ Place BSCIRBuilder::lowerToPlace(const Expr *E) {
 }
 
 Operand BSCIRBuilder::lowerToOperand(const Expr *E) {
+  // The C evaluator decides what is an integer constant; a variable never is.
+  Expr::EvalResult Result;
+  if (E->getType()->isIntegerType() && !E->isValueDependent() &&
+      E->EvaluateAsInt(Result, Ctx))
+    return Operand::createConstant(APValue(Result.Val.getInt()), E->getType());
   return Visit(const_cast<Expr *>(E));
 }
 
@@ -447,16 +452,14 @@ void BSCIRBuilder::emitBoolSwitch(Operand Cond, BasicBlockId TrueBB,
 
 void BSCIRBuilder::emitCondBranch(const Expr *Cond, BasicBlockId BodyBB,
                                       BasicBlockId ExitBB) {
-  Expr::EvalResult Result;
-  if (Cond->EvaluateAsInt(Result, Ctx)) {
-    // Constant condition — emit direct goto, skip switchInt.
+  Operand CondOp = lowerToOperand(Cond);
+  if (CondOp.K == Operand::Constant && CondOp.getConstVal().isInt()) {
     BasicBlockId Target =
-        Result.Val.getInt().getBoolValue() ? BodyBB : ExitBB;
+        CondOp.getConstVal().getInt() != 0 ? BodyBB : ExitBB;
     setTerminator(Terminator::createGoto(Target, currentSafeZone()));
-  } else {
-    Operand CondOp = lowerToOperand(Cond);
-    emitBoolSwitch(std::move(CondOp), BodyBB, ExitBB);
+    return;
   }
+  emitBoolSwitch(std::move(CondOp), BodyBB, ExitBB);
 }
 
 void BSCIRBuilder::lowerWhileStmt(const WhileStmt *WS) {
@@ -865,8 +868,22 @@ Operand BSCIRBuilder::VisitBinaryOperator(BinaryOperator *BO) {
     return lowerToOperand(BO->getRHS());
   }
 
-  Operand LHS = lowerToOperand(BO->getLHS());
-  Operand RHS = lowerToOperand(BO->getRHS());
+  const Expr *LhsE = BO->getLHS();
+  const Expr *RhsE = BO->getRHS();
+  // LLVM 21 wraps a null pointer constant in <NullToPointer> when it is
+  // compared against a pointer (LLVM 15 attached the literal directly).
+  // Lower the literal itself so the null constant stays inline in the
+  // comparison (BinOp(==, copy(p), const 0)) instead of materializing a
+  // Cast temp.
+  if (BO->isComparisonOp() || BO->isEqualityOp()) {
+    for (const Expr **E : {&LhsE, &RhsE})
+      if (const auto *ICE = dyn_cast<ImplicitCastExpr>(*E))
+        if (ICE->getCastKind() == CK_NullToPointer &&
+            isa<CXXNullPtrLiteralExpr>(ICE->getSubExpr()))
+          *E = ICE->getSubExpr();
+  }
+  Operand LHS = lowerToOperand(LhsE);
+  Operand RHS = lowerToOperand(RhsE);
 
   // For comparison operators, force copy — comparing reads values without
   // consuming ownership. Convert any Move to Copy.
