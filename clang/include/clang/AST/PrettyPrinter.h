@@ -82,7 +82,8 @@ struct PrintingPolicy {
         UseEnumerators(true), UseHLSLTypes(LO.HLSL)
 #if ENABLE_BSC
         , RewriteBSC(false), MangleWithSafeQualifier(false),
-        FunctionDeclarationOnly(false), NullptrTypeInBSC(LO.BSC)
+        FunctionDeclarationOnly(false), NullptrTypeInBSC(LO.BSC),
+        SuppressSafeSpecifier(false)
 #endif
         {}
 
@@ -385,6 +386,9 @@ struct PrintingPolicy {
   /// Whether 'nullptr_t' is in BSC.
   LLVM_PREFERRED_TYPE(bool)
   unsigned NullptrTypeInBSC : 1;
+
+  /// The declarator's leading _Safe was already printed by the caller.
+  unsigned SuppressSafeSpecifier : 1;
 #endif
 
   /// Callbacks to use to allow the behavior of printing to be customized.

@@ -872,7 +872,7 @@ void ASTDeclWriter::VisitDeclaratorDecl(DeclaratorDecl *D) {
 
 void ASTDeclWriter::VisitFunctionDecl(FunctionDecl *D) {
 #if ENABLE_BSC
-  static_assert(DeclContext::NumFunctionDeclBits == 48,
+  static_assert(DeclContext::NumFunctionDeclBits == 46,
 #else
   static_assert(DeclContext::NumFunctionDeclBits == 45,
 #endif
@@ -990,7 +990,6 @@ void ASTDeclWriter::VisitFunctionDecl(FunctionDecl *D) {
 
 #if ENABLE_BSC
   BitsPacker BSCFunctionDeclBits;
-  BSCFunctionDeclBits.addBits(D->getSafeZoneSpecifier(), /*BitWidth=*/2);
   BSCFunctionDeclBits.addBit(D->isAsyncSpecified());
   Record.push_back(BSCFunctionDeclBits);
 #endif
@@ -1884,7 +1883,7 @@ void ASTDeclWriter::VisitCXXMethodDecl(CXXMethodDecl *D) {
 
 void ASTDeclWriter::VisitCXXConstructorDecl(CXXConstructorDecl *D) {
 #if ENABLE_BSC
-  static_assert(DeclContext::NumCXXConstructorDeclBits == 67,
+  static_assert(DeclContext::NumCXXConstructorDeclBits == 65,
 #else
   static_assert(DeclContext::NumCXXConstructorDeclBits == 64,
 #endif
@@ -2610,7 +2609,7 @@ getFunctionDeclAbbrev(serialization::DeclCode Code) {
       28)); // Packed Function Bits: StorageClass, Inline, InlineSpecified,
   Abv->Add(BitCodeAbbrevOp(
       BitCodeAbbrevOp::Fixed,
-      3)); // Packed BSC Function Bits: SafeZoneSpecifier, AsyncSpecified
+      1)); // Packed BSC Function Bits: AsyncSpecified
 #else
   Abv->Add(BitCodeAbbrevOp(
       BitCodeAbbrevOp::Fixed,
@@ -3054,8 +3053,7 @@ void ASTWriter::WriteDeclAbbrevs() {
                             28)); // Packed FunctionDeclBits: StorageClass,
                                   // Inline, InlineSpecified, etc.
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed,
-                            3)); // Packed BSC Function Bits: SafeZoneSpecifier,
-                                  // AsyncSpecified
+                            1)); // Packed BSC Function Bits: AsyncSpecified
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6));    // LocEnd
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 32)); // ODRHash
   // BSCMethodDecl
@@ -3266,9 +3264,6 @@ void ASTWriter::WriteDeclAbbrevs() {
   // CompoundStmt
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Num Stmts
   Abv->Add(BitCodeAbbrevOp(0));                       // hasStoredFPFeatures
-#if ENABLE_BSC
-  Abv->Add(BitCodeAbbrevOp(0));                       // CompSafeZoneSpecifier == SZ_None
-#endif
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Source Location
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // Source Location
   CompoundStmtAbbrev = Stream.EmitAbbrev(std::move(Abv));

@@ -17163,8 +17163,15 @@ ExprResult Sema::FixOverloadedFunctionReference(Expr *E, DeclAccessPair Found,
     if (SubExpr.get() == PE->getSubExpr())
       return PE;
 
+#if ENABLE_BSC
+    auto *NewPE =
+        new (Context) ParenExpr(PE->getLParen(), PE->getRParen(), SubExpr.get());
+    NewPE->setSafeZoneSpec(PE->getSafeZoneSpec());
+    return NewPE;
+#else
     return new (Context)
         ParenExpr(PE->getLParen(), PE->getRParen(), SubExpr.get());
+#endif
   }
 
   if (ImplicitCastExpr *ICE = dyn_cast<ImplicitCastExpr>(E)) {

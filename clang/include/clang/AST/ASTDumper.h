@@ -44,9 +44,8 @@ public:
   void VisitFunctionTemplateDecl(const FunctionTemplateDecl *D);
   void VisitClassTemplateDecl(const ClassTemplateDecl *D);
   void VisitVarTemplateDecl(const VarTemplateDecl *D);
-  #if ENABLE_BSC
+#if ENABLE_BSC
   void VisitTraitTemplateDecl(const TraitTemplateDecl *D);
-  void VisitCompoundStmt(const CompoundStmt *Node);
 #endif
 };
 

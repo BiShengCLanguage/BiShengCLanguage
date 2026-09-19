@@ -1826,11 +1826,6 @@ protected:
     LLVM_PREFERRED_TYPE(bool)
     uint64_t WillHaveBody : 1;
 
-#if ENABLE_BSC
-    LLVM_PREFERRED_TYPE(SafeZoneSpecifier)
-    uint64_t SafeZoneSpecifier : 2;
-#endif
-
     /// Indicates that this function is a multiversioned
     /// function using attribute 'target'.
     LLVM_PREFERRED_TYPE(bool)
@@ -1858,7 +1853,7 @@ protected:
 
   /// Number of inherited and non-inherited bits in FunctionDeclBitfields.
 #if ENABLE_BSC
-  enum { NumFunctionDeclBits = NumDeclContextBits + 35 };
+  enum { NumFunctionDeclBits = NumDeclContextBits + 33 };
 #else
   enum { NumFunctionDeclBits = NumDeclContextBits + 32 };
 #endif

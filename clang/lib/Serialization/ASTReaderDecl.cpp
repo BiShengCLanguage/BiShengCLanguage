@@ -1189,7 +1189,6 @@ void ASTDeclReader::VisitFunctionDecl(FunctionDecl *FD) {
 
 #if ENABLE_BSC
   BitsUnpacker BSCFunctionDeclBits(Record.readInt());
-  FD->setSafeZoneSpecifier(static_cast<SafeZoneSpecifier>(BSCFunctionDeclBits.getNextBits(/*Width=*/2)));
   FD->setAsyncSpecified(BSCFunctionDeclBits.getNextBit());
 #endif
 

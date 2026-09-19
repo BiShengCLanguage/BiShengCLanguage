@@ -5724,12 +5724,6 @@ recurse:
     E = cast<ParenExpr>(E)->getSubExpr();
     goto recurse;
 
-#if ENABLE_BSC
-  case Expr::SafeExprClass:
-    E = cast<SafeExpr>(E)->getSubExpr();
-    goto recurse;
-#endif
-
   case Expr::ConceptSpecializationExprClass: {
     auto *CSE = cast<ConceptSpecializationExpr>(E);
     if (isCompatibleWith(LangOptions::ClangABI::Ver17)) {

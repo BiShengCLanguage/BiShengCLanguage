@@ -26,7 +26,6 @@
 #if ENABLE_BSC
 #include "clang/AST/BSC/DeclBSC.h"
 #include "clang/AST/BSC/ExprBSC.h"
-#include "clang/AST/BSC/StmtBSC.h"
 #endif
 #include "clang/AST/DeclarationName.h"
 #include "clang/AST/Expr.h"
@@ -1292,21 +1291,6 @@ public:
   DiagnosticsEngine &Diags;
   SourceManager &SourceMgr;
   api_notes::APINotesManager APINotes;
-
-#if ENABLE_BSC
-  /// A RAII object to enter safe or unsafe zone of a compound statement.
-  class InsSafeZoneRAII {
-  public:
-    InsSafeZoneRAII(Sema &S, SafeZoneSpecifier SafeZoneSpec) : S(S) {
-      S.PushInsSafeZone(SafeZoneSpec);
-    }
-
-    ~InsSafeZoneRAII() { S.PopInsSafeZone(); }
-
-  private:
-    Sema &S;
-  };
-#endif
 
   /// A RAII object to enter scope of a compound statement.
   class CompoundScopeRAII {
@@ -8219,7 +8203,6 @@ public:
   /// param). Used by call-expression diagnostics.
   void noteMixedModeCallCandidates(FunctionDecl *FD,
                                        MultiExprArg ArgExprs);
-  bool IsSafeFunctionPointerType(QualType Type);
   bool IsUnsafeType(QualType Type);
   bool CanBeUninitializedInSafeZone(QualType Type);
 
@@ -8240,11 +8223,6 @@ public:
   void DiagnoseRawPtrIncDec(SourceLocation OpLoc, bool IsInc, Expr *Op);
   void DiagnoseBSCPtrArithmetic(SourceLocation OpLoc, StringRef OpSpelling,
                                 Expr *Op);
-  void PushInsSafeZone(SafeZoneSpecifier SafeZoneSpec);
-  void PopInsSafeZone();
-  sema::InsCompoundSafeZoneInfo &getCurInsCompoundSafeZone() const;
-  SafeZoneSpecifier getInstantiationSafeZoneSpecifier() const;
-  void setInstantiationSafeZoneSpecifier(SafeZoneSpecifier SZ);
   ExprResult CheckBSCConstexprCondition(SourceLocation Loc, Expr *CondExpr, bool IsConstexpr);
   // borrow
   bool IsAddrBorrowDerefOp(ExprResult &Operand);
@@ -11242,8 +11220,8 @@ public:
 #if ENABLE_BSC
   StmtResult ActOnSafeStmt(SourceLocation SafeZoneLoc,
                            SafeZoneSpecifier safeZoneSpec, Stmt *SubStmt);
-  ExprResult ActOnSafeExpr(SourceLocation SafeZoneLoc,
-                           SafeZoneSpecifier safeZoneSpec, Expr *SubExpr);
+  ExprResult ActOnSafeExpr(SafeZoneSpecifier safeZoneSpec, SourceLocation LParen,
+                           SourceLocation RParen, Expr *SubExpr);
 #endif
 
   StmtResult BuildAttributedStmt(SourceLocation AttrsLoc,
