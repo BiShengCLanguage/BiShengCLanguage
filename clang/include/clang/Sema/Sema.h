@@ -10201,7 +10201,9 @@ private:
 #if ENABLE_BSC
   // global nullability check
   NullabilityKind GetExprNK(Expr *E);
-  void CheckGlobalInit(VarDecl *VD, QualType QT, Expr *Init, std::string Path);
+  void CheckGlobalInit(
+      llvm::PointerUnion<VarDecl *, CompoundLiteralExpr *> InitOwner,
+      QualType QT, Expr *Init, std::string Path);
 #endif
 
   struct ModuleScope {
