@@ -719,6 +719,15 @@ class BorrowCheckerPrologue : public TreeTransform<BorrowCheckerPrologue> {
       PE->setSubExpr(SubExpr.get());
       return MaybeDecayArrayToPointer(PE, NeedDecay);
     }
+    case Stmt::MaterializeTemporaryExprClass: {
+      // LLVM 21 materializes the temporary when a member is accessed on a
+      // struct-returning call (c.get().a); LLVM 15 had no such node here.
+      // LLVM 21 also provides no sub-expression setter, so rewrite through
+      // and drop the wrapper: downstream sees the 15 shape.
+      MaterializeTemporaryExpr *MTE = cast<MaterializeTemporaryExpr>(E);
+      ExprResult SubExpr = AsPlace(MTE->getSubExpr());
+      return MaybeDecayArrayToPointer(SubExpr.get(), NeedDecay);
+    }
     case Stmt::ImplicitCastExprClass: {
       ImplicitCastExpr *ICE = cast<ImplicitCastExpr>(E);
       if (ICE->getCastKind() == CK_ArrayToPointerDecay) {
@@ -910,6 +919,20 @@ class BorrowCheckerPrologue : public TreeTransform<BorrowCheckerPrologue> {
       ExprIntoDest(Dest, CLE->getInitializer());
       return;
     }
+    case Stmt::ExprWithCleanupsClass: {
+      // LLVM 21 wraps full-expressions that need cleanups (e.g. a member
+      // access on a struct-returning call like c.get().a) in
+      // ExprWithCleanups; LLVM 15 attached no such node in these positions.
+      // Lower the wrapped expression.
+      ExprWithCleanups *ECE = cast<ExprWithCleanups>(E);
+      ExprIntoDest(Dest, ECE->getSubExpr());
+      return;
+    }
+    case Stmt::MaterializeTemporaryExprClass: {
+      MaterializeTemporaryExpr *MTE = cast<MaterializeTemporaryExpr>(E);
+      ExprIntoDest(Dest, MTE->getSubExpr());
+      return;
+    }
     case Stmt::ConditionalOperatorClass: {
       ConditionalOperator *CO = cast<ConditionalOperator>(E);
       ExprResult Cond = AsCondition(CO->getCond());
@@ -1078,7 +1101,9 @@ class BorrowCheckerPrologue : public TreeTransform<BorrowCheckerPrologue> {
       PushAssignOrExpr(Dest, E);
       return;
     case Stmt::AwaitExprClass:
-      llvm_unreachable("await expression is not implemented yet");
+      SemaRef.Diag(E->getBeginLoc(), diag::err_bsc_unimplemented)
+          << "borrow checking of '_Await' expressions";
+      return;
     default:
       llvm_unreachable("unsupported expression");
     }
