@@ -1,0 +1,95 @@
+// RUN: %clang_cc1 -verify %s
+
+_Safe void take(int *_Owned *_Take);
+_Safe void take1(int *_Owned _Nullable *_Take);
+_Safe void drop(int *_Owned _Nullable);
+typedef _Safe void (*F)(int *_Owned *_Take);
+
+_Safe void test(int *_Owned _Nullable p) { take(&_Take p); } // expected-error {{cannot pass possibly-null status pointer 'p' to a '_Nonnull' parameter}}
+_Safe void test1(int *_Owned _Nullable p, F f) {
+  f(&_Take p); // expected-error {{cannot pass possibly-null status pointer 'p' to a '_Nonnull' parameter}}
+}
+_Safe void test2(void) { take1(nullptr); } // expected-error {{cannot pass a possibly-null status pointer to a '_Nonnull' parameter}}
+
+// Outer null constants use the ordinary nullability argument diagnostics.
+_Safe void test3(void) { take1(0); } // expected-error {{cannot pass a possibly-null status pointer to a '_Nonnull' parameter}}
+typedef _Safe void (*F1)(int *_Owned _Nullable *_Take);
+_Safe void test4(F1 f) {
+  f(nullptr); // expected-error {{cannot pass a possibly-null status pointer to a '_Nonnull' parameter}}
+}
+
+// Implicit forwarding uses the same address diagnostic as a written Take.
+_Safe void test5(int *_Owned _Nullable *_Take p) {
+  take(p); // expected-error {{cannot pass a possibly-null status pointer to a '_Nonnull' parameter}}
+}
+
+_Safe void test6(int *_Owned _Nullable *_Take p) {
+  take(&_Take *p); // expected-error {{cannot pass a possibly-null status pointer to a '_Nonnull' parameter}}
+}
+
+// Checking the Take address does not prove its inner pointer nonnull.
+_Safe void test7(int *_Owned _Nullable *_Take p) {
+  if (p == nullptr)
+    return;
+  take(p); // expected-error {{cannot pass a possibly-null status pointer to a '_Nonnull' parameter}}
+}
+
+// The null branch must not acquire a nonnull fact for the referent.
+_Safe void test8(int *_Owned _Nullable *_Take p) {
+  if (*p == nullptr)
+    take(p); // expected-error {{cannot pass a possibly-null status pointer to a '_Nonnull' parameter}}
+  else
+    take1(p);
+}
+
+// A write invalidates the nonnull fact established by the guard.
+_Safe void test9(int *_Owned _Nullable *_Take p) {
+  if (!*p) {
+    take1(p);
+    return;
+  }
+  drop(*p);
+  *p = nullptr;
+  take(p); // expected-error {{cannot pass a possibly-null status pointer to a '_Nonnull' parameter}}
+}
+
+// A possible null write survives the control-flow join.
+_Safe void test10(int *_Owned _Nullable *_Take p, int c) {
+  if (!*p) {
+    take1(p);
+    return;
+  }
+  if (c) {
+    drop(*p);
+    *p = nullptr;
+  }
+  take(p); // expected-error {{cannot pass a possibly-null status pointer to a '_Nonnull' parameter}}
+}
+
+// Indirect calls and parentheses retain the inner nullability check.
+_Safe void test11(int *_Owned _Nullable *_Take p, F _Nonnull f) {
+  f(((p))); // expected-error {{cannot pass a possibly-null status pointer to a '_Nonnull' parameter}}
+}
+
+// A nonnull first inner pointer does not hide a deeper mismatch.
+_Safe void take2(int *_Nonnull *_Owned *_Take);
+_Safe void test12(int *_Nullable *_Owned *_Take p) {
+  take2(p); // expected-error {{nested pointer nullability mismatch: cannot use 'int *_Nullable *_Owned *_Take' as 'int *_Nonnull *_Owned *_Take'}} expected-note {{inner pointer nullability differs between 'int *_Nullable' and 'int *_Nonnull'}}
+}
+
+// Both written orders conflict on the same pointer, including outside safe code.
+void test13(int *_Take _Nullable p); // expected-error {{'_Nullable' cannot be combined with '_Take'}}
+void test14(int *_Nullable _Take p); // expected-error {{'_Nullable' cannot be combined with '_Take'}}
+
+// Inner nullable ownership remains distinct from the forbidden outer layer.
+void test15(int *_Owned _Nullable *_Take _Nullable p); // expected-error {{'_Nullable' cannot be combined with '_Take'}}
+
+// A typedef cannot hide an explicitly nullable layer from Take qualification.
+typedef int *_Nullable P;
+void test16(P _Take p); // expected-error {{'_Nullable' cannot be combined with '_Take'}}
+
+// Callback parameter construction follows the same rule.
+typedef void (*F2)(int *_Take _Nullable); // expected-error {{'_Nullable' cannot be combined with '_Take'}}
+
+// A dependent layer with both written properties is already invalid.
+void test17<T>(T _Take _Nullable p); // expected-error {{'_Nullable' cannot be combined with '_Take'}}

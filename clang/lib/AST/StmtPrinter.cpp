@@ -1816,6 +1816,8 @@ void StmtPrinter::VisitUnaryOperator(UnaryOperator *Node) {
           }
         }
         OS << UnaryOperator::getOpcodeStr(UO_AddrOf);
+      } else if (Node->getOpcode() == UO_AddrTake) {
+        OS << UnaryOperator::getOpcodeStr(UO_AddrOf);
       } else if (Node->getOpcode() == UO_AddrConstDeref ||
                  Node->getOpcode() == UO_AddrMutDeref) {
         OS << UnaryOperator::getOpcodeStr(UO_AddrOf);
@@ -1831,6 +1833,14 @@ void StmtPrinter::VisitUnaryOperator(UnaryOperator *Node) {
     // it might be concatenated incorrectly like '+'.
     switch (Node->getOpcode()) {
     default: break;
+#if ENABLE_BSC
+    case UO_AddrMut:
+    case UO_AddrConst:
+    case UO_AddrTake:
+      if (!Policy.RewriteBSC)
+        OS << ' ';
+      break;
+#endif
     case UO_Real:
     case UO_Imag:
     case UO_Extension:
@@ -2024,7 +2034,7 @@ void StmtPrinter::VisitCallExpr(CallExpr *Call) {
       return;
     }
   }
-  if (Policy.RewriteBSC && Call->isEvaluatable(*Context)) {
+  if (Policy.RewriteBSC && Context && Call->isEvaluatable(*Context)) {
     Expr::EvalResult Res;
     if (Call->EvaluateAsRValue(Res, *Context) &&
         Res.Val.getKind() == APValue::ValueKind::Int)

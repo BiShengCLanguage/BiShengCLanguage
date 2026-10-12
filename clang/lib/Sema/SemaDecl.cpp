@@ -5849,6 +5849,8 @@ Decl *Sema::ParsedFreeStandingDeclSpec(Scope *S, AccessSpecifier AS,
       Diag(DS.getOwnedSpecLoc(), DiagID) << "_Owned";
     if (DS.getBSCQualifiers() & DeclSpec::BSCQ_borrow)
       Diag(DS.getBorrowSpecLoc(), DiagID) << "_Borrow";
+    if (DS.getBSCQualifiers() & DeclSpec::BSCQ_take)
+      Diag(DS.getTakeSpecLoc(), DiagID) << "_Take";
     if (DS.getBSCQualifiers() & DeclSpec::BSCQ_arrayelem)
       Diag(DS.getArrayElemSpecLoc(), DiagID) << "_ArrayElem";
 #endif
@@ -9357,6 +9359,14 @@ void Sema::CheckVariableDeclarationType(VarDecl *NewVD) {
     return;
 
   QualType T = NewVD->getType();
+#if ENABLE_BSC
+  if (getLangOpts().BSC &&
+      DiagnoseTakeDeclarationTypeError(T, NewVD->getLocation(),
+                                       isa<ParmVarDecl>(NewVD))) {
+    NewVD->setInvalidDecl();
+    return;
+  }
+#endif
 
   // Defer checking an 'auto' type until its initializer is attached.
   if (T->isUndeducedType())
@@ -12872,6 +12882,13 @@ bool Sema::CheckFunctionDeclaration(Scope *S, FunctionDecl *NewFD,
   assert(!NewFD->getReturnType()->isVariablyModifiedType() &&
          "Variably modified return types are not handled here");
 
+#if ENABLE_BSC
+  if (getLangOpts().BSC && !NewFD->isInvalidDecl() &&
+      DiagnoseTakeDeclarationTypeError(NewFD->getType(), NewFD->getLocation())) {
+    NewFD->setInvalidDecl();
+    return false;
+  }
+#endif
   // Determine whether the type of this function should be merged with
   // a previous visible declaration. This never happens for functions in C++,
   // and always happens in C if the previous declaration was visible.
@@ -16203,6 +16220,13 @@ Sema::BuildDeclaratorGroup(MutableArrayRef<Decl *> Group) {
     }
   }
 
+#if ENABLE_BSC
+  if (getLangOpts().BSC && CurContext->isFileContext()) {
+    for (Decl *D : Group)
+      if (auto *VD = dyn_cast_or_null<VarDecl>(D))
+        CheckTakeAddressUsage(VD->getInit());
+  }
+#endif
   ActOnDocumentableDecls(Group);
 
   return DeclGroupPtrTy::make(
@@ -17844,6 +17868,8 @@ Decl *Sema::ActOnFinishFunctionBody(Decl *dcl, Stmt *Body,
 
   if (LangOpts.BSC) {
     if (auto FD = dyn_cast_or_null<FunctionDecl>(dcl)) {
+      if (!FD->isDependentContext())
+        CheckTakeAddressUsage(Body);
       BSCDataflowAnalysisFlag = true;
       if (LangOpts.getBSCDiag() == LangOptions::BSCDiagExhaustive) {
         bool DoAnalysis = true;
@@ -20189,6 +20215,11 @@ FieldDecl *Sema::CheckFieldDecl(DeclarationName Name, QualType T,
     T = Context.IntTy;
   }
 
+#if ENABLE_BSC
+  if (getLangOpts().BSC && !InvalidDecl &&
+      DiagnoseTakeDeclarationTypeError(T, Loc))
+    InvalidDecl = true;
+#endif
   QualType EltTy = Context.getBaseElementType(T);
   if (!EltTy->isDependentType() && !EltTy->containsErrors()) {
     bool isIncomplete =

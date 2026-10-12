@@ -1,0 +1,36 @@
+// RUN: %clang_cc1 -fbsc-experimental -fsyntax-only -verify %s
+
+_Owned struct Inner {
+_Public:
+  int *_Owned p;
+  ~Inner(Inner this) { __forget(this.p); }
+};
+
+struct Outer { Inner inner; };
+
+void forget_member(struct Outer *_Take s) {
+  __forget(s->inner);
+} // expected-error {{ownership of 's' must be consumed before returning}}
+
+struct S { int *_Owned _Nullable q; int a; };
+typedef struct S A[2];
+void drop(struct S s);
+
+void forget_element(A *_Take p) {
+  for (int i = 0; i < 2; ++i) {
+    if ((*p)[i].q == nullptr) {
+      __forget((*p)[i]);
+      drop((*p)[i]); // expected-error {{use of moved value: '*p'}}
+    } else {
+      drop((*p)[i]);
+    }
+  }
+}
+
+void forget_local_element(void) {
+  A a = {{nullptr, 0}, {nullptr, 0}};
+  for (int i = 0; i < 2; ++i) {
+    __forget(a[i]);
+    drop(a[i]); // expected-error {{use of moved value: 'a'}}
+  }
+}

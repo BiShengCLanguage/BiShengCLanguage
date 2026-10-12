@@ -1,0 +1,36 @@
+// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -emit-llvm -o - %s | FileCheck %s
+// RUN: %clang -g %s -o %t && %t
+// RUN: %clang -rewrite-bsc %s -o %t.c
+// RUN: FileCheck --check-prefix=C --input-file=%t.c %s
+// RUN: %clang -x c %t.c -o %t-c && %t-c
+// RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -emit-pch -o %t.pch %s
+// RUN: %clang_cc1 -x bsc -triple x86_64-unknown-linux-gnu -include-pch %t.pch -emit-llvm -o - /dev/null | FileCheck %s
+
+void fn(int *_Take p) {
+  *p += 1;
+}
+int fn1<T>(T p) { return *p; }
+void fn2(int *_Take p) {
+  fn(p);
+}
+int main(void) {
+  int a[2] = {1, 2};
+  int i = 0;
+  fn2(&_Take a[i++]);
+  int x = fn1(&_Take a[1]);
+  return i != 1 || a[0] != 2 || x != 2;
+}
+
+// CHECK: define{{.*}} void @fn(ptr
+// CHECK: define{{.*}} void @fn2(ptr
+// CHECK: call void @fn(ptr
+// CHECK: define{{.*}} i32 @main()
+// CHECK: call void @fn2(ptr
+// CHECK: call i32 @fn1{{.*}}Take
+// C-NOT: &_Take
+// C-NOT: *_Take
+// C: void fn(int * p)
+// C: void fn2(int * p)
+// C: fn(&*p);
+// C: fn2(&a[i++]);
+// C: fn1{{.*}}Take(&a[1]);

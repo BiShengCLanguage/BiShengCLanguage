@@ -254,3 +254,10 @@ void test_use_after_forget_bop_deref_cell(void) {
   safe_free((void *_Owned)*pp); // expected-error {{cannot cast '*pp' to 'void * _Owned' because it was moved}}
   safe_free((void *_Owned)pp);
 }
+
+// A field forgotten on one branch remains possibly moved after the join.
+void test(struct S s, _Bool c) {
+  if (c)
+    __forget(s);
+  sink_field(s.p); // expected-error {{use of moved value: 's.p'}}
+}

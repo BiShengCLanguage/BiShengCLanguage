@@ -1,0 +1,42 @@
+// RUN: %clang_cc1 -verify %s
+// expected-no-diagnostics
+
+void use_bool(_Bool);
+void drop(int *_Owned);
+void read(const int *_Borrow);
+
+_Bool to_bool(int *_Take p) {
+  _Bool b = p;
+  b = p;
+  use_bool(p);
+  use_bool((_Bool)p);
+  return p;
+}
+
+_Bool cast_bool(int *_Take p) { return (_Bool)p; }
+
+// Reading the pointer neither consumes nor borrows its referent.
+void pointer_only(int *_Owned *_Take p, int *_Take q) {
+  _Bool b = p;
+  use_bool((_Bool)p);
+  drop(*p);
+  const int *_Borrow r = &_Const *q;
+  use_bool(q);
+  read(r);
+}
+
+// An implicit boolean conversion preserves the direct-argument source form.
+void addresses(int x, void (*cb)(_Bool)) {
+  use_bool(&_Take x);
+  use_bool(((&_Take x)));
+  cb(_Unsafe(&_Take x));
+  x = 1;
+}
+
+void address_owner(int *_Owned p) {
+  use_bool(&_Take p);
+  drop(p);
+}
+
+void generic<T>(T *_Take p) { use_bool(p); }
+void instantiate(int *_Take p) { generic(p); }

@@ -269,7 +269,11 @@ public:
     return false;
   }
 
-  bool VisitUnaryOperator(const UnaryOperator *UOp) { return false; }
+  bool VisitUnaryOperator(const UnaryOperator *UOp) {
+    if (UOp->getOpcode() == UO_AddrTake)
+      RecursiveASTVisitor<DeclRefFinder>::TraverseStmt(UOp->getSubExpr());
+    return false;
+  }
 
   bool VisitMemberExpr(const MemberExpr *MA) { return false; }
   bool VisitInitListExpr(InitListExpr *ILE) {

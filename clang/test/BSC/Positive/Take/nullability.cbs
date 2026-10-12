@@ -1,0 +1,77 @@
+// RUN: %clang_cc1 -verify %s
+// RUN: %clang_cc1 -nullability-check=all -verify %s
+// expected-no-diagnostics
+
+_Safe void take(int *_Owned *_Take);
+_Safe void take1(int *_Owned _Nullable *_Take);
+_Safe void drop(int *_Owned _Nullable);
+typedef _Safe void (*F)(int *_Owned *_Take);
+
+// Address construction keeps the path-sensitive nullability of the slot.
+_Safe void test(int *_Owned _Nullable p) {
+  if (p)
+    take(&_Take p);
+  else
+    drop(p);
+}
+
+_Safe void test1(int *_Owned _Nullable p, F f) {
+  if (p)
+    f(&_Take p);
+  else
+    drop(p);
+}
+
+// A null inner resource does not make the Take address nullable.
+_Safe void test2(void) {
+  int *_Owned _Nullable p = nullptr;
+  take1(&_Take p);
+  p = nullptr;
+}
+
+// Nonnull Owned and Take pointers both honor a proved-null branch.
+_Safe void test3(int *_Owned p) {
+  if (p == nullptr)
+    return;
+  drop(p);
+}
+
+_Safe void test4(int *_Owned *_Take p) {
+  if (p == nullptr)
+    return;
+  drop(*p);
+}
+
+// Forwarding preserves the nonnull fact established for the inner pointer.
+_Safe void test5(int *_Owned _Nullable *_Take p) {
+  if (*p)
+    take(p);
+  else
+    take1(p);
+}
+
+_Safe void test6(int *_Owned _Nullable *_Take p) {
+  if (*p)
+    take(&_Take *p);
+  else
+    take1(p);
+}
+
+// An indirect call uses the same path-sensitive check as a direct call.
+_Safe void test7(int *_Owned _Nullable *_Take p, F _Nonnull f) {
+  if (*p)
+    f(p);
+  else
+    take1(p);
+}
+
+// The source type and its path facts survive template substitution.
+_Safe void forward<T>(T p) {
+  if (*p)
+    take(p);
+  else
+    take1(p);
+}
+_Safe void test8(int *_Owned _Nullable *_Take p) {
+  forward(p);
+}

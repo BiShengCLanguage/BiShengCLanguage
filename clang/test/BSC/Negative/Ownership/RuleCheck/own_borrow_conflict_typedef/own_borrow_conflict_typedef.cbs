@@ -16,14 +16,14 @@ typedef int *_Borrow BorrowPtr;
 typedef int *_Owned OwnedPtr;
 
 void requalify(void) {
-  _Owned BorrowPtr a;  // expected-error {{cannot combine '_Owned' and '_Borrow' qualifiers on the same type}}
+  _Owned BorrowPtr a;  // expected-error {{cannot combine '_Borrow' and '_Owned' qualifiers on the same type}}
   _Borrow OwnedPtr b;  // expected-error {{cannot combine '_Owned' and '_Borrow' qualifiers on the same type}}
   _Owned OwnedPtr c;
   _Borrow BorrowPtr d;
 }
 
 void generic<T>(void) {
-  T _Owned a; // expected-error {{cannot combine '_Owned' and '_Borrow' qualifiers on the same type}}
+  T _Owned a; // expected-error {{cannot combine '_Borrow' and '_Owned' qualifiers on the same type}}
 }
 void instantiate(void) {
   generic<BorrowPtr>(); // expected-note {{in instantiation of function template specialization 'generic<int *_Borrow>' requested here}}

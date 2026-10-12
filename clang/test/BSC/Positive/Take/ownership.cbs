@@ -1,0 +1,413 @@
+// RUN: %clang_cc1 -fbsc-experimental -fsyntax-only -verify %s
+
+void drop(int *_Owned _Nullable p);
+
+// Move a pointer slot; the null-resource branch keeps the original return code.
+int take(int *_Owned _Nullable *_Take p) {
+  int *_Owned _Nullable q = *p;
+  if (q == nullptr)
+    return -1;
+  drop(q);
+  return 0;
+}
+
+void test(int *_Owned _Nullable p) {
+  take(&_Take p);
+  p = nullptr;
+}
+
+// Indirect calls use the same consumption contract.
+void test1(int *_Owned _Nullable p,
+           void (*f)(int *_Owned _Nullable *_Take)) {
+  f(&_Take p);
+}
+
+struct S { int *_Owned _Nullable p; int *_Owned _Nullable q; int n; };
+void take1(struct S *_Take s) {
+  drop(s->p);
+  drop(s->q);
+  // Both ordinary fields and consumed owned slots can be assigned.
+  s->n = 1;
+  s->p = nullptr;
+}
+void test2(struct S s) {
+  take1(&_Take s);
+  int n = s.n;
+  s.p = nullptr;
+  s.q = nullptr;
+}
+
+// Raw provenance remains outside caller alias tracking.
+void test3(int *_Owned _Nullable *raw) { take(&_Take *raw); }
+
+void test4(void) {
+  int *_Owned _Nullable p = nullptr;
+  take(&_Take p);
+  p = nullptr;
+}
+
+// A nullable owned unit may be discharged by proving it empty.
+void test5(int *_Owned _Nullable *_Take p) {
+  if (*p == nullptr)
+    return;
+  drop(*p);
+}
+
+// An absent source has no aggregate consumption units, including arrays.
+struct T { int *_Owned _Nullable a[2]; };
+void test6(struct T *_Take p) {
+  if (p == nullptr)
+    return;
+  for (int i = 0; i < 2; ++i)
+    drop(p->a[i]);
+}
+
+void fill(int *_Owned _Nullable *_Borrow p);
+void test7(int *_Owned _Nullable *_Take p) {
+  if (*p == nullptr) {
+    int *_Owned _Nullable *_Borrow r = &_Mut *p;
+    fill(r);
+  }
+  drop(*p);
+}
+
+void test8(struct S *_Take s) {
+  if (s->p == nullptr)
+    fill(&_Mut s->p);
+  drop(s->p);
+  drop(s->q);
+}
+
+struct U { int *_Owned *raw; int *_Owned p; };
+void test9(struct U *_Take s) {
+  int n = **s->raw;
+  int m = **(*s).raw;
+  drop(s->p);
+}
+
+struct V { struct S *raw; int *_Owned p; };
+void test10(struct V *_Take s) {
+  drop(s->raw->p);
+  drop(s->p);
+}
+
+void use(int *_Borrow p);
+struct W { int *raw; int *_Owned p; };
+void test11(struct W *_Take s) {
+  use(&_Mut s->raw[0]);
+  drop(s->p);
+}
+
+// Moving a Take referent into a local preserves fields proved null.
+void test12(struct S *_Take s) {
+  if (s->p == nullptr) {
+    struct S t = *s;
+    drop(t.q);
+  } else {
+    drop(s->p);
+    drop(s->q);
+  }
+}
+
+// Assignment snapshots the null fields before moving the Take referent.
+void test13(struct S *_Take s) {
+  if (s->p == nullptr) {
+    struct S t = {nullptr, nullptr, 0};
+    t = *s;
+    drop(t.q);
+  } else {
+    drop(s->p);
+    drop(s->q);
+  }
+}
+
+void release(void *_Owned _Nullable p);
+
+// Casting the referent to void consumes the pointer slot itself.
+void test14(int *_Owned *_Take p) {
+  release((void *_Owned)*p);
+}
+
+// A nullable slot uses the same cast transition, including a proved-null path.
+void test15(int *_Owned _Nullable *_Take p) {
+  if (*p == nullptr) {
+    release((void *_Owned _Nullable)*p);
+    return;
+  }
+  release((void *_Owned _Nullable)*p);
+}
+
+// Querying or discarding the pointer leaves its referent available to consume.
+void test16(int *_Owned _Nullable *_Take p) {
+  p; // expected-warning {{expression result unused}}
+  (void)sizeof(p);
+  (void)p;
+  take(p);
+}
+
+// An unevaluated call neither consumes nor freezes its source.
+void test17(int *_Owned _Nullable p) {
+  (void)sizeof(take(&_Take p));
+  take(&_Take p);
+}
+
+void side(void);
+
+// A preceding call consumes a different object before forwarding.
+void test18(int *_Owned _Nullable *_Take p, int *_Owned _Nullable q) {
+  drop(q);
+  take(p);
+}
+
+// Discarded values and conditions do not consume the Take source.
+void test19(int *_Owned _Nullable *_Take p, int c) {
+  (void)p;
+  c ? side() : side();
+  take(p);
+}
+
+// A statement expression may contain a direct Take call.
+void test20(int *_Owned _Nullable *_Take p, int *_Owned _Nullable q) {
+  ({ drop(q); take(p); });
+}
+
+// Parentheses retain the same ownership source.
+void test21(int *_Owned _Nullable *_Take p) {
+  take(((p)));
+}
+
+// Only the compile-time selected association contributes effects and ownership.
+void test22(int *_Owned _Nullable *_Take p, int *_Owned _Nullable q) {
+  _Generic(0, int: (drop(q), take(p)), default: (drop(*p), take(p)));
+}
+
+// A saved scalar read remains valid after consuming its owner.
+void fn(int, int *_Take);
+void test23(int *_Take p, int *_Owned _Nullable q) {
+  int n = *q;
+  drop(q);
+  fn(n, p);
+}
+
+// Rule 3.2(1): an owned unit may be moved out and accessed through its receiver.
+void test24(int *_Owned *_Owned *_Take p) {
+  int *_Owned *_Owned q = *p;
+  int n = **q;
+  drop(*q);
+  release((void *_Owned)q);
+  (void)p;
+}
+
+// Both Take parameters must be consumed on either branch.
+void test25(int *_Owned _Nullable *_Take p,
+            int *_Owned _Nullable *_Take q, int c) {
+  if (c) {
+    take(p);
+    drop(*q);
+  } else {
+    take(q);
+    drop(*p);
+  }
+}
+
+int *_Owned _Nullable make(void);
+
+// Replacing a consumed slot creates a resource that must be consumed again.
+void test26(int *_Owned _Nullable *_Take p) {
+  take(p);
+  *p = make();
+  drop(*p);
+}
+
+void fn1(struct S *_Take);
+
+// Rule 3.3(3): both Owned/Owned and Owned/Null aggregates are valid sources.
+void test27(void) {
+  struct S s1 = {make(), make(), 0};
+  fn1(&_Take s1);
+  struct S s2 = {make(), nullptr, 0};
+  fn1(&_Take s2);
+}
+
+// Consuming the inner pointer leaves q responsible for the outer allocation.
+void test28(int *_Owned _Nullable *_Owned q) {
+  take(&_Take *q);
+  release((void *_Owned)q);
+}
+
+void test29(int *_Owned _Nullable *_Take p, int c) {
+  if (c)
+    take(p);
+  else
+    take(p);
+}
+
+// The selected source is still owned on its corresponding branch.
+void test30(int *_Owned _Nullable *_Take p,
+            int *_Owned _Nullable *_Take q, int c) {
+  if (c) {
+    drop(*q);
+    take(p);
+  } else {
+    drop(*p);
+    take(q);
+  }
+}
+
+void pair(int *_Owned _Nullable *_Take, int *_Owned _Nullable *_Take, int);
+void test31(int *_Owned _Nullable *_Take p,
+            int *_Owned _Nullable *_Take q,
+            int *_Owned _Nullable *_Take r,
+            int *_Owned _Nullable *_Take s,
+            int *_Owned _Nullable t, int c, int d) {
+  if (c) {
+    drop(*q);
+    if (d) {
+      drop(*s);
+      pair(p, r, (drop(t), 0));
+    } else {
+      drop(*r);
+      pair(p, s, (drop(t), 0));
+    }
+  } else {
+    drop(*p);
+    if (d) {
+      drop(*s);
+      pair(q, r, (drop(t), 0));
+    } else {
+      drop(*r);
+      pair(q, s, (drop(t), 0));
+    }
+  }
+}
+
+// Null facts from the condition apply before checking the selected source.
+void test32(int *_Owned _Nullable *_Take p,
+            int *_Owned _Nullable *_Take q) {
+  if (*p == nullptr)
+    take(q);
+  else {
+    drop(*q);
+    take(p);
+  }
+}
+
+void test33(int *_Owned _Nullable *_Take p,
+            int *_Owned _Nullable *_Take q) {
+  if (p == nullptr)
+    take(q);
+  else {
+    drop(*q);
+    take(p);
+  }
+}
+
+void fn2(struct S *_Take);
+void test34(struct S *_Owned p) {
+  fn2(&_Take *p);
+  release((void *_Owned)p);
+}
+
+// Taking the pointee consumes its owned fields, while retaining the outer allocation.
+struct Z { struct S *_Owned p; };
+void test35(struct Z s) {
+  fn2(&_Take *s.p);
+  release((void *_Owned)s.p);
+}
+
+// An already moved sibling does not prevent taking the remaining field.
+void test36(struct S s) {
+  drop(s.p);
+  take(&_Take s.q);
+}
+
+_Owned struct H { _Public: int n; ~H(H this) {} };
+void take28(H *_Take p) { H h = *p; }
+
+// Taking a handle-only pointee permits restoration and retains its allocation.
+void test37(H *_Owned p) {
+  take28(&_Take *p);
+  H h = {1};
+  *p = h;
+  take28(&_Take *p);
+  release((void *_Owned)p);
+}
+
+typedef H D[2];
+void take29(D *_Take p) {
+  for (int i = 0; i < 2; ++i) {
+    H h = (*p)[i];
+  }
+}
+void test38(void) {
+  D a = {{1}, {2}};
+  take29(&_Take a);
+}
+
+// Constant conditions do not execute ownership effects in the unselected arm.
+void test39(int *_Owned _Nullable *_Take p,
+            int *_Owned _Nullable *_Take q) {
+  if (1)
+    take(p);
+  else {
+    drop(*p);
+    take(p);
+  }
+  if (0) {
+    drop(*q);
+    take(q);
+  } else
+    take(q);
+}
+
+// Builtins may update ownership units themselves without traversing them.
+void test40(int *_Owned _Nullable *_Take p, struct S *_Take s) {
+  __assume_null(*p);
+  take(p);
+  __assume_null(s->p);
+  __forget(s->q);
+  take(&_Take s->p);
+}
+
+// Testing the Take address must not restore ownership of a null referent.
+void test41(int *_Owned _Nullable *_Take p) {
+  if (*p == nullptr) {
+    if (p)
+      return;
+    return;
+  }
+  drop(*p);
+}
+
+void test42(int *_Owned _Nullable *_Take p) {
+  if (*p == nullptr) {
+    if (!p)
+      return;
+    return;
+  }
+  drop(*p);
+}
+
+struct E { int *_Owned child; };
+struct F { struct E *_Owned ptr; };
+void drop_inner(struct E *_Owned);
+
+// Moving the pointer unit discharges the obligation without traversing it.
+void test43(struct F *_Take p) {
+  drop_inner(p->ptr);
+}
+
+void fn3(struct F *_Take);
+void test44(struct F s) {
+  fn3(&_Take s);
+}
+
+// Both occurrences of the same record type contribute distinct units.
+struct G { struct E left; struct E right; };
+void fn4(struct G *_Take p) {
+  drop(p->left.child);
+  drop(p->right.child);
+}
+void test45(struct G p) {
+  fn4(&_Take p);
+}

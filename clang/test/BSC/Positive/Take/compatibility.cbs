@@ -1,0 +1,123 @@
+// RUN: %clang_cc1 -Wno-deprecated-non-prototype -fsyntax-only -verify %s
+
+// Parameter adjustment drops top-level const and fills default nonnull.
+_Safe void fn(int *_Take p);
+_Safe void fn(int *_Take const _Nonnull p);
+
+// Unsafe declarations may omit Take, including inside callback signatures.
+void fn1(int *p);
+_Safe void fn1(int *_Take p);
+void fn2(void (*cb)(int *));
+_Safe void fn2(void (*cb)(int *_Take));
+
+void fn3(int *_Take p);
+void test(void) {
+  void (*p)(int *_Take) = fn3;
+  void (*q)(int *_Take) = p;
+  // This is a raw function-pointer cast, not conversion of a Take pointer.
+  void (*r)(int *) = (void (*)(int *))q;
+  q = (void (*)(int *_Take))r;
+  (void)sizeof(void (*)(int *_Take));
+}
+
+// Direct null arguments permit parentheses and safety wrappers.
+#define NULL ((void *)0)
+void test1(void) {
+  fn3(0);
+  fn3(nullptr);
+  fn3(NULL);
+  fn3(((0)));
+  fn3(_Safe(nullptr));
+  fn3(_Unsafe(nullptr));
+}
+
+// A callback's Take parameter does not make the callback itself a Take pointer.
+void test2(cb)
+void (*cb)(int *_Take);
+{}
+
+_Safe void fn4(int *_Take p);
+
+// Identical Take pointers support forwarding in safe code.
+_Safe void test3(int *_Take p) {
+  fn4(p);
+  fn4(((p)));
+  // Reborrowing constructs a borrow; it is not a C-style pointer conversion.
+  { int *_Borrow q = &_Mut *p; }
+  { const int *_Borrow q = &_Const *p; }
+}
+
+void fn5(void *_Take p);
+void fn6(int *_Take p);
+// Explicit casts can remove Take when converting to or from void pointers.
+void test4(int *_Take p, void *_Take q) {
+  (void)(void *)p;
+  (void)(int *)q;
+  fn5(q);
+  fn6(p);
+  int *raw = (int *)p;
+}
+
+// Removing the outer Take explicitly preserves an inner Borrow or Owned.
+void fn7(int *_Owned *_Take p);
+void fn8(int *_Borrow *_Take p);
+void test5(int *_Borrow *_Take p, int *_Owned *_Take q) {
+  int *_Borrow *r = (int *_Borrow *)p;
+  int *_Owned *s = (int *_Owned *)q;
+  fn7(q);
+  fn8(p);
+}
+
+_Safe void fn9(int *_Take p);
+
+// A conditional with matching Take arms preserves Take on its result.
+_Safe void test6(int c, int *_Take p, int *_Take q) {
+  (void)(c ? p : q);
+  if (c)
+    fn9(p);
+  else
+    fn9(q);
+}
+
+// Incompatible raw pointers still use the warning and void-pointer fallback.
+void *test7(int c, int *p, float *q) {
+  return c ? p : q; // expected-warning {{pointer type mismatch ('int *' and 'float *')}}
+}
+
+void fn10(int *_Owned *_Take p);
+void fn11(int *_Borrow *_Take p);
+
+// Null pointer constants bypass checks for the slot's inner pointer kind.
+void test8(void) {
+  fn10(nullptr);
+  fn11(0);
+}
+
+// Direct void conversions do not require equal pointer depth.
+void test9(int **_Take p, void *_Take q) {
+  (void)(void *)p;
+  (void)(int **)q;
+}
+
+void fn12(int *_Owned *_Take p);
+
+// Explicit direct void casts also accept slots with an inner pointer kind.
+void test10(int *_Owned *_Take p, int *_Borrow *_Take q) {
+  (void)(void *)p;
+  (void)(void *)q;
+  fn12(p);
+}
+
+// Qualified and aliased void pointees use the same conversion rule.
+typedef const void *P;
+void test11(const int *_Take p, const void *_Take q) {
+  (void)(P)p;
+  (void)(const int *)q;
+}
+
+// An unsafe block permits the explicit raw void cast inside a safe function.
+_Safe void test12(int *_Take p) {
+  _Unsafe {
+    (void)(void *)p;
+  }
+}

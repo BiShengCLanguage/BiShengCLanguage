@@ -436,6 +436,7 @@ struct Rvalue {
     Use,       // copy/move an operand
     Ref,       // &_Mut place or &_Const place (BSC borrow)
     AddressOf, // C-style & (raw pointer, not a borrow)
+    AddrTake,  // &_Take place
     BinaryOp,
     UnaryOp,
     Aggregate,
@@ -468,7 +469,10 @@ struct Rvalue {
   UseData &getUse() { assert(K == Use); return Data.use; }
   const RefData &getRef() const { assert(K == Ref); return Data.ref; }
   RefData &getRef() { assert(K == Ref); return Data.ref; }
-  const AddressOfData &getAddrOf() const { assert(K == AddressOf); return Data.addrOf; }
+  const AddressOfData &getAddrOf() const {
+    assert(K == AddressOf || K == AddrTake);
+    return Data.addrOf;
+  }
   const BinaryOpData &getBinOp() const { assert(K == BinaryOp); return Data.binOp; }
   const UnaryOpData &getUnOp() const { assert(K == UnaryOp); return Data.unOp; }
   const AggregateData &getAgg() const { assert(K == Aggregate); return Data.agg; }
@@ -494,6 +498,11 @@ struct Rvalue {
   }
   static Rvalue createAddressOf(Place P) {
     Rvalue R(AddressOf);
+    R.Data.addrOf.P = std::move(P);
+    return R;
+  }
+  static Rvalue createAddrTake(Place P) {
+    Rvalue R(AddrTake);
     R.Data.addrOf.P = std::move(P);
     return R;
   }
@@ -578,6 +587,7 @@ private:
     switch (K) {
     case Use:       new (&Data.use) UseData(); break;
     case Ref:       new (&Data.ref) RefData(); break;
+    case AddrTake:
     case AddressOf: new (&Data.addrOf) AddressOfData(); break;
     case BinaryOp:  new (&Data.binOp) BinaryOpData(); break;
     case UnaryOp:   new (&Data.unOp) UnaryOpData(); break;
@@ -593,6 +603,7 @@ private:
     switch (K) {
     case Use:       Data.use.~UseData(); break;
     case Ref:       Data.ref.~RefData(); break;
+    case AddrTake:
     case AddressOf: Data.addrOf.~AddressOfData(); break;
     case BinaryOp:  Data.binOp.~BinaryOpData(); break;
     case UnaryOp:   Data.unOp.~UnaryOpData(); break;
@@ -608,6 +619,7 @@ private:
     switch (K) {
     case Use:       new (&Data.use) UseData(O.Data.use); break;
     case Ref:       new (&Data.ref) RefData(O.Data.ref); break;
+    case AddrTake:
     case AddressOf: new (&Data.addrOf) AddressOfData(O.Data.addrOf); break;
     case BinaryOp:  new (&Data.binOp) BinaryOpData(O.Data.binOp); break;
     case UnaryOp:   new (&Data.unOp) UnaryOpData(O.Data.unOp); break;
@@ -623,6 +635,7 @@ private:
     switch (K) {
     case Use:       new (&Data.use) UseData(std::move(O.Data.use)); break;
     case Ref:       new (&Data.ref) RefData(std::move(O.Data.ref)); break;
+    case AddrTake:
     case AddressOf: new (&Data.addrOf) AddressOfData(std::move(O.Data.addrOf)); break;
     case BinaryOp:  new (&Data.binOp) BinaryOpData(std::move(O.Data.binOp)); break;
     case UnaryOp:   new (&Data.unOp) UnaryOpData(std::move(O.Data.unOp)); break;

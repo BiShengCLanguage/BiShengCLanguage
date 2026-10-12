@@ -135,6 +135,10 @@ void clang::bscir::dumpRvalue(const Rvalue &R, const Body &B,
     OS << "&";
     dumpPlace(R.getAddrOf().P, OS);
     break;
+  case Rvalue::AddrTake:
+    OS << "&_Take ";
+    dumpPlace(R.getAddrOf().P, OS);
+    break;
   case Rvalue::BinaryOp: {
     const auto &Bin = R.getBinOp();
     OS << "BinOp(";

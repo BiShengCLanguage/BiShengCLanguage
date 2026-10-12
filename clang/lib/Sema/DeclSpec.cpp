@@ -1053,10 +1053,21 @@ const char *DeclSpec::getSpecifierName(BSCQual Q) {
   switch (Q) {
   case BSCQ_owned:     return "_Owned";
   case BSCQ_borrow:    return "_Borrow";
+  case BSCQ_take:      return "_Take";
   case BSCQ_arrayelem: return "_ArrayElem";
   case BSCQ_unspecified: break;
   }
   llvm_unreachable("Unknown BSC qualifier!");
+}
+
+const char *DeclSpec::getSpecifierName(BSCPointerKind Kind) {
+  switch (Kind) {
+  case BPK_Owned:  return getSpecifierName(BSCQ_owned);
+  case BPK_Borrow: return getSpecifierName(BSCQ_borrow);
+  case BPK_Take:   return getSpecifierName(BSCQ_take);
+  case BPK_None:   break;
+  }
+  llvm_unreachable("Unknown BSC pointer kind!");
 }
 
 void DeclSpec::forEachBSCQualifier(
@@ -1065,6 +1076,8 @@ void DeclSpec::forEachBSCQualifier(
     Handle(BSCQ_owned, getSpecifierName(BSCQ_owned), BSCQ_ownedLoc);
   if (BSCQualifiers & BSCQ_borrow)
     Handle(BSCQ_borrow, getSpecifierName(BSCQ_borrow), BSCQ_borrowLoc);
+  if (BSCQualifiers & BSCQ_take)
+    Handle(BSCQ_take, getSpecifierName(BSCQ_take), BSCQ_takeLoc);
   if (BSCQualifiers & BSCQ_arrayelem)
     Handle(BSCQ_arrayelem, getSpecifierName(BSCQ_arrayelem), BSCQ_arrayelemLoc);
 }
@@ -1076,11 +1089,11 @@ bool DeclSpec::SetBSCQual(BSCQual Q, SourceLocation Loc, const char *&PrevSpec,
     DiagID = diag::warn_duplicate_declspec;
     return true;
   }
-  // Kind holds one of _Owned/_Borrow; every spelling writes through here.
-  if ((Q == BSCQ_owned && (BSCQualifiers & BSCQ_borrow)) ||
-      (Q == BSCQ_borrow && (BSCQualifiers & BSCQ_owned))) {
-    PrevSpec = getSpecifierName(Q);
-    DiagID = diag::err_owned_and_borrow_conflict;
+  // Kinds holds one of _Owned/_Borrow/_Take; every spelling writes through here.
+  unsigned Kinds = BSCQ_owned | BSCQ_borrow | BSCQ_take;
+  if ((Q & Kinds) && (BSCQualifiers & Kinds & ~Q)) {
+    PrevSpec = getSpecifierName(getBSCPointerProperties().Kind);
+    DiagID = diag::err_bsc_kind_conflict;
     return true;
   }
   BSCQualifiers |= Q;
@@ -1088,6 +1101,7 @@ bool DeclSpec::SetBSCQual(BSCQual Q, SourceLocation Loc, const char *&PrevSpec,
   switch (Q) {
   case BSCQ_owned:     BSCQ_ownedLoc = Loc; break;
   case BSCQ_borrow:    BSCQ_borrowLoc = Loc; break;
+  case BSCQ_take:      BSCQ_takeLoc = Loc; break;
   case BSCQ_arrayelem: BSCQ_arrayelemLoc = Loc; break;
   case BSCQ_unspecified: break;
   }

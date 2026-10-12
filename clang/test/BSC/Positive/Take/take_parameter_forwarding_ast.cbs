@@ -1,0 +1,97 @@
+// RUN: %clang_cc1 -fbsc-experimental -ast-print %s | FileCheck %s --check-prefix=PRINT --implicit-check-not=_borrowck_tmp_
+// RUN: %clang_cc1 -fbsc-experimental -ast-dump %s | FileCheck %s --check-prefix=AST --implicit-check-not=_borrowck_tmp_
+// RUN: %clang_cc1 -fbsc-experimental -emit-pch -o %t %s
+// RUN: %clang_cc1 -fbsc-experimental -x bsc -include-pch %t -ast-dump-all /dev/null | FileCheck %s --check-prefix=AST --implicit-check-not=_borrowck_tmp_
+
+void take(int *_Take);
+
+// Sema forwarding survives borrow checking and PCH serialization.
+// PRINT-LABEL: void forward(int *_Take p) {
+// PRINT-NEXT: take(&_Take *p);
+// PRINT-NEXT: take(&_Take *((p)));
+// PRINT-NEXT: take(&_Take *_Unsafe(p));
+// PRINT-NEXT: take(&_Take *p);
+// PRINT-NEXT: take(nullptr);
+// PRINT-NEXT: }
+// AST-LABEL: FunctionDecl {{.*}} forward 'void (int *_Take)'
+// AST: CallExpr
+// AST: UnaryOperator {{.*}} 'int *_Take' prefix '&_Take'
+// AST-NEXT: {{.*}}UnaryOperator {{.*}} 'int' lvalue prefix '*'
+// AST-NEXT: {{.*}}ImplicitCastExpr {{.*}} 'int *_Take' <LValueToRValue>
+// AST-NEXT: {{.*}}DeclRefExpr {{.*}} 'int *_Take' lvalue ParmVar {{.*}} 'p'
+void forward(int *_Take p) {
+  take(p);
+  take(((p)));
+  take(_Unsafe(p));
+  take(&_Take *p);
+  take(nullptr);
+}
+
+// PRINT-LABEL: void forward_indirect(int *_Take p, void (*cb)(int *_Take)) {
+// PRINT-NEXT: cb(&_Take *p);
+// PRINT-NEXT: cb(&_Take *((p)));
+// PRINT-NEXT: }
+// AST-LABEL: FunctionDecl {{.*}} forward_indirect
+// AST: CallExpr
+// AST: UnaryOperator {{.*}} 'int *_Take' prefix '&_Take'
+// AST-NEXT: {{.*}}UnaryOperator {{.*}} 'int' lvalue prefix '*'
+// AST-NEXT: {{.*}}ImplicitCastExpr {{.*}} 'int *_Take' <LValueToRValue>
+void forward_indirect(int *_Take p, void (*cb)(int *_Take)) {
+  cb(p);
+  cb(((p)));
+}
+
+// Borrow checking must not treat forwarding as a read of the referent's value.
+struct Incomplete;
+void take_void(void *_Take);
+void take_const(const int *_Take);
+void take_array(int (*_Take)[2]);
+void take_incomplete(struct Incomplete *_Take);
+// AST-LABEL: FunctionDecl {{.*}} forward_types
+// AST: CallExpr
+void forward_types(void *_Take p, const int *_Take q,
+                   int (*_Take a)[2], struct Incomplete *_Take r) {
+  take_void(p);
+  take_const(q);
+  take_array(a);
+  take_incomplete(r);
+}
+
+void take_nested(int *_Borrow *_Take);
+// Parameter conversions wrap forwarding; its operand keeps the source type.
+// AST-LABEL: FunctionDecl {{.*}} forward_qualified
+// AST: CallExpr
+// AST: ImplicitCastExpr {{.*}} 'const int *_Take' <NoOp>
+// AST-NEXT: {{.*}}UnaryOperator {{.*}} 'int *_Take' prefix '&_Take'
+// AST-NEXT: {{.*}}UnaryOperator {{.*}} 'int' lvalue prefix '*'
+// AST-NEXT: {{.*}}ImplicitCastExpr {{.*}} 'int *_Take' <LValueToRValue>
+// AST: CallExpr
+// AST: UnaryOperator {{.*}} 'int *_Borrow *_Take' prefix '&_Take'
+// AST-NEXT: {{.*}}UnaryOperator {{.*}} 'int *_Borrow' lvalue prefix '*'
+void forward_qualified(int *_Take p, int *_Borrow *_Take q) {
+  take_const(p);
+  take_nested(q);
+}
+
+void forward_generic<T>(T *_Take p) { take(p); }
+// AST-LABEL: FunctionDecl {{.*}} forward_generic 'void (int *_Take)'
+// AST: CallExpr
+// AST: UnaryOperator {{.*}} 'int *_Take' prefix '&_Take'
+// AST-NEXT: {{.*}}UnaryOperator {{.*}} 'int' lvalue prefix '*'
+// AST-NEXT: {{.*}}ImplicitCastExpr {{.*}} 'int *_Take' <LValueToRValue>
+void instantiate(int *_Take p) { forward_generic(p); }
+
+struct S { int n; };
+void struct S::consume(This *_Take this, int n) {}
+
+// The implicit receiver bypasses ordinary parameter copy-initialization.
+// AST-LABEL: FunctionDecl {{.*}} forward_receiver
+// AST: UnaryOperator {{.*}} 'struct S *_Take' prefix '&_Take'
+// AST-NEXT: {{.*}}UnaryOperator {{.*}} 'struct S' lvalue prefix '*'
+void forward_receiver(struct S *_Take p) { p->consume(1); }
+
+// Defer even nondependent parameters until the template is instantiated.
+void forward_nondependent<T>(T x, int *_Take p) { take(p); }
+// AST-LABEL: FunctionDecl {{.*}} forward_nondependent 'void (int, int *_Take)'
+// AST: UnaryOperator {{.*}} 'int *_Take' prefix '&_Take'
+void instantiate_nondependent(int *_Take p) { forward_nondependent(0, p); }

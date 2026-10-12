@@ -222,7 +222,7 @@ private:
   /// are intentionally read from this `QualType`, not duplicated in `Ty`.
   QualType QT;
 
-  /// Valid only for borrow pointer nodes. Points into the precomputed region
+  /// Valid only for borrow and take pointer nodes. Points into the region
   /// vector owned by Environment, or to the process-lifetime untracked region
   /// for borrow pointers reached through a raw pointer. This pointer must not
   /// be used after the backing storage is destroyed unless it is untracked.
@@ -298,6 +298,7 @@ public:
 
   // A Pointer node always carries the pointer QualType it was built from.
   bool isBorrowPointer() const { return QT.isBorrowPointer(); }
+  bool isTakePointer() const { return QT.isTakePointer(); }
   bool isOwnedPointer() const { return QT.isOwnedPointer(); }
   bool isRawPointer() const { return QT.isRawPointer(); }
 
@@ -307,8 +308,9 @@ public:
   }
 
   RegionName getRegion() const {
-    assert(isBorrowPointer() && "only borrow pointer has region");
-    assert(RN && "borrow pointer should reference a region");
+    assert((isBorrowPointer() || isTakePointer()) &&
+           "only borrow or take pointer has region");
+    assert(RN && "borrow or take pointer should reference a region");
     return *RN;
   }
 

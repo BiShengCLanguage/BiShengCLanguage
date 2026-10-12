@@ -1,0 +1,72 @@
+// RUN: %clang_cc1 -triple x86_64-unknown-unknown -ast-dump %s | FileCheck %s
+// RUN: %clang_cc1 -triple x86_64-unknown-unknown -emit-pch -o %t %s
+// RUN: %clang_cc1 -x bsc -triple x86_64-unknown-unknown -include-pch %t -ast-dump-all /dev/null | FileCheck %s
+
+void fn<T>(T *_Take p);
+void fn1<T>(T _Take p);
+// A captured Take type permits pointee assignment after substitution.
+void fn2<T>(T p) { *p = 1; }
+
+// Explicit and deduced substitution preserve the pointer layers.
+void test(int *_Take p) {
+  fn<int>(p);
+  fn1<int *>(p);
+  fn(p);
+  fn1(p);
+  fn2(p);
+}
+
+// CHECK: FunctionDecl {{.*}} fn 'void (T *_Take)'
+// CHECK: FunctionDecl {{.*}} fn 'void (int *_Take)'
+// CHECK: FunctionDecl {{.*}} fn1 'void (_Take T)'
+// CHECK: FunctionDecl {{.*}} fn1 'void (int *_Take)'
+// CHECK: FunctionDecl {{.*}} fn1 'void (int *_Take _Nonnull)'
+// CHECK: FunctionDecl {{.*}} fn1 'void (int *_Owned _Nullable *_Take)'
+// CHECK: FunctionDecl {{.*}} fn2 'void (T)'
+// CHECK: FunctionDecl {{.*}} fn2 'void (int *_Take)'
+
+// A captured callback type remains legal because Take belongs to its parameter.
+void fn3<T>(T p) {
+  T cb = p;
+}
+void test1(void (*cb)(int *_Take)) {
+  fn3<void (*)(int *_Take)>(cb);
+  fn3(cb);
+}
+
+// Written nullability survives explicit and deduced qualifier substitution.
+void fn4<T>(T _Take _Nonnull p);
+void test2(int *_Take _Nonnull p) {
+  fn4<int *>(p);
+  fn4(p);
+  fn1<int *_Nonnull>(p);
+}
+
+// CHECK: FunctionDecl {{.*}} fn4 'void (_Take _Nonnull T)'
+// CHECK: FunctionDecl {{.*}} fn4 'void (int *_Take _Nonnull)'
+
+// Nullable belongs to the inner owned pointer, not T's outer pointer.
+void test3(int *_Owned _Nullable *_Take p) {
+  fn1<int *_Owned _Nullable *>(p);
+}
+
+// Dependent calls recheck their final signature after substitution.
+void fn5<T>(T *_Take p) {
+  fn(((p)));
+  fn(_Unsafe(p));
+  (void)sizeof(fn(p));
+}
+void test4(int *_Take p) { fn5(p); }
+
+// sizeof accepts a direct address after substitution.
+void fn6<T>(T t) {
+  (void)sizeof(&_Take t);
+}
+void test5(void) { fn6(0); }
+
+// Direct arguments survive dependent callees inside sizeof.
+void fn7<T, F>(T t, F cb, int *_Take p) {
+  (void)sizeof(fn(&_Take t));
+  (void)sizeof(cb(p));
+}
+void test6(int *_Take p) { fn7(0, &fn<int>, p); }

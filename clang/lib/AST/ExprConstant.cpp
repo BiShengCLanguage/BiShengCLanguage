@@ -9538,6 +9538,7 @@ public:
   bool VisitCastExpr(const CastExpr* E);
   bool VisitUnaryAddrOf(const UnaryOperator *E);
 #if ENABLE_BSC
+  bool VisitUnaryAddrTake(const UnaryOperator *E);
   bool VisitUnaryAddrMut(const UnaryOperator *E);
   bool VisitUnaryAddrConst(const UnaryOperator *E);
   bool VisitUnaryAddrMutDeref(const UnaryOperator *E);
@@ -9680,6 +9681,10 @@ bool PointerExprEvaluator::VisitUnaryAddrOf(const UnaryOperator *E) {
 }
 
 #if ENABLE_BSC
+bool PointerExprEvaluator::VisitUnaryAddrTake(const UnaryOperator *E) {
+  return evaluateLValue(E->getSubExpr(), Result);
+}
+
 bool PointerExprEvaluator::VisitUnaryAddrMut(const UnaryOperator *E) {
   return evaluateLValue(E->getSubExpr(), Result);
 }
@@ -17537,6 +17542,7 @@ static ICEDiag CheckICE(const Expr* E, const ASTContext &Ctx) {
     case UO_PreDec:
     case UO_AddrOf:
 #if ENABLE_BSC
+    case UO_AddrTake:
     case UO_AddrMut:
     case UO_AddrConst:
     case UO_AddrMutDeref:

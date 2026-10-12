@@ -1,0 +1,66 @@
+// RUN: %clang_cc1 -verify %s
+// expected-no-diagnostics
+
+typedef int *_Owned A[2];
+typedef int *_Owned B[2][2];
+void drop(int *_Owned);
+void take(int *_Owned *_Take);
+int *_Owned make(void);
+
+// A Take referent supplies the array's real extent to loop classification.
+void test1(A *_Take p) {
+  for (int i = 0; i < 2; ++i)
+    drop((*p)[i]);
+}
+
+// Taking an element consumes its slot, using the original array site proof.
+void test2(void) {
+  A a = {make(), make()};
+  for (int i = 0; i < 2; ++i)
+    take(&_Take a[i]);
+}
+
+// A nested full-range nest retains both declared dimensions.
+void test3(B *_Take p) {
+  for (int i = 0; i < 2; ++i)
+    for (int j = 0; j < 2; ++j)
+      drop((*p)[i][j]);
+}
+
+// Host array indices do not become member-field path components.
+struct S { int *_Owned p; };
+typedef struct S C[2];
+void test4(C *_Take p) {
+  for (int i = 0; i < 2; ++i)
+    drop((*p)[i].p);
+}
+
+// sizeof bounds resolve the referent rather than the outer pointer type.
+void test5(A *_Take p) {
+  for (int i = 0; i < sizeof(*p) / sizeof((*p)[0]); ++i)
+    drop((*p)[i]);
+}
+
+// Arrow-member roots retain the host's ownership state and array field path.
+struct T { A a; };
+void test6(struct T *_Take p) {
+  for (int i = 0; i < 2; ++i)
+    drop(p->a[i]);
+}
+
+// Null checks and loop proofs share the projected root of nested array fields.
+struct U { int *_Owned _Nullable p; int *_Owned _Nullable q; };
+struct V { struct U a[2]; };
+void test7(struct V *_Take p) {
+  for (int i = 0; i < 2; ++i) {
+    if (p->a[i].p != nullptr)
+      drop(p->a[i].p);
+    drop(p->a[i].q);
+  }
+}
+
+// Explicit dereference retains the Take host during array-field loop matching.
+void test8(struct T *_Take p) {
+  for (int i = 0; i < 2; ++i)
+    drop((*p).a[i]);
+}

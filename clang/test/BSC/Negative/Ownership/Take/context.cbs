@@ -1,0 +1,222 @@
+// RUN: %clang_cc1 -Wno-unused-value -Wno-deprecated-non-prototype -fsyntax-only -verify %s
+
+int fn(int *_Take p);
+void fn1(int n, ...);
+void test(int *_Take p, int c) { // expected-note {{pointer 'p' declared here}}
+  int x = 0;
+  &_Take x; // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+  (void)*(&_Take x); // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+  fn((0, &_Take x)); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+  fn(c ? &_Take x : &_Take x); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+  fn1(0, &_Take x); // expected-error {{'_Take' pointers cannot be passed as variadic arguments}}
+  p = nullptr; // expected-error {{cannot reassign a Take parameter}}
+  (void)(p + 1); // expected-error {{'+' is not supported on 'int *_Take'}} expected-note {{declare 'p' as a raw pointer for pointer arithmetic}}
+}
+void test1(int *_Take p) { // expected-note {{pointer 'p' declared here}}
+  ++p; // expected-error {{'++' is not supported on 'int *_Take'}} expected-note {{declare 'p' as a raw pointer for pointer arithmetic}}
+  (void)p[0]; // expected-error {{array subscript is not supported on 'int *_Take'}}
+  fn1(0, p); // expected-error {{'_Take' pointers cannot be passed as variadic arguments}}
+}
+int *test2(void) {
+  int x = 0;
+  return &_Take x; // expected-error {{incompatible _Take types, cannot cast 'int *_Take' to 'int *'}}
+}
+void test3(int *_Take p) {
+  int x = 0;
+  p = &_Take x; // expected-error {{cannot reassign a Take parameter}}
+}
+
+// A Take address in a condition is not a standalone call argument.
+void test4(void) {
+  int x = 0;
+  if (&_Take x) {} // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+}
+
+// Each arithmetic entry owns its diagnostic, including reversed operands.
+void test5(int *_Take p, int *_Take q) { // expected-note 8 {{pointer 'p' declared here}}
+  p++; // expected-error {{'++' is not supported on 'int *_Take'}} expected-note {{declare 'p' as a raw pointer for pointer arithmetic}}
+  --p; // expected-error {{'--' is not supported on 'int *_Take'}} expected-note {{declare 'p' as a raw pointer for pointer arithmetic}}
+  p--; // expected-error {{'--' is not supported on 'int *_Take'}} expected-note {{declare 'p' as a raw pointer for pointer arithmetic}}
+  (void)(1 + p); // expected-error {{'+' is not supported on 'int *_Take'}} expected-note {{declare 'p' as a raw pointer for pointer arithmetic}}
+  (void)(p - 1); // expected-error {{'-' is not supported on 'int *_Take'}} expected-note {{declare 'p' as a raw pointer for pointer arithmetic}}
+  (void)(p - q); // expected-error {{'-' is not supported on 'int *_Take'}} expected-note {{declare 'p' as a raw pointer for pointer arithmetic}}
+  p += 1; // expected-error {{'+=' is not supported on 'int *_Take'}} expected-note {{declare 'p' as a raw pointer for pointer arithmetic}}
+  p -= 1; // expected-error {{'-=' is not supported on 'int *_Take'}} expected-note {{declare 'p' as a raw pointer for pointer arithmetic}}
+}
+
+// Comparisons follow the ordinary pointer rules.
+void test6(int *_Take p, int *_Take q) {
+  (void)(p == q);
+  (void)(p != q);
+  (void)(p < q);
+  (void)(0 < p);
+}
+
+// The parameter itself cannot be rebound or addressed.
+void test7(int *_Take p, int *_Take q) {
+  (p) = q; // expected-error {{cannot reassign a Take parameter}}
+  (void)&p; // expected-error {{cannot take the address of a Take parameter}}
+  (void)&_Mut p; // expected-error {{cannot take the address of a Take parameter}}
+  (void)&_Const p; // expected-error {{cannot take the address of a Take parameter}}
+}
+
+// Function pointers also reject variadic Take arguments.
+void test8(int *_Take p, void (*cb)(int, ...)) {
+  cb(0, p); // expected-error {{'_Take' pointers cannot be passed as variadic arguments}}
+}
+
+int fn2(int *_Take p);
+
+// A statement expression hides the direct Take address.
+void test9(void) {
+  int x = 0;
+  fn2(({ &_Take x; })); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+}
+
+// Owned pointer arithmetic remains forbidden through a Take parameter.
+void test10(int *_Owned *_Take p) {
+  ++*p; // expected-error {{'++' is not supported on 'int *_Owned'}} expected-note {{use a raw pointer for pointer arithmetic}}
+  (*p)--; // expected-error {{'--' is not supported on 'int *_Owned'}} expected-note {{use a raw pointer for pointer arithmetic}}
+}
+
+void side(void);
+int fn3(int *_Take p);
+
+// Forwarded Take parameters must occupy the argument directly.
+void test11(int *_Take p, int *_Take q, int c) {
+  fn3(({ side(); p; })); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+  fn3((side(), p)); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+  fn3(c ? p : q); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+  fn3(p ?: q); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+  fn3(_Generic(0, int: p)); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+}
+
+// A safety-zone wrapper cannot hide a non-direct source.
+void test12(int *_Take p) {
+  fn3(_Unsafe((side(), p))); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+}
+
+// Indirect calls use the same argument-shape restriction.
+void test13(int *_Take p, void (*cb)(int *_Take)) {
+  cb(({ p; })); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+}
+
+int fn4(int *_Take p);
+
+// Selected associations enforce the argument form.
+void test14(int *_Take p) {
+  (void)_Generic(0, int: fn4(((void)0, p)), default: 0); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+}
+
+// Comma and conditional Take arguments have one diagnostic regardless of source.
+void test15(int *_Take p, int c) {
+  int x = 0;
+  fn4((p, &_Take x)); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+  fn4(c ? p : &_Take x); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+}
+
+// The result statement may be labelled or followed by empty statements.
+void test16(int *_Take p) {
+  fn4(({ here: p; })); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+  fn4(({ p; ; })); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+}
+
+// Calls inside statement expressions retain the argument-form check.
+void test17(int *_Take p) {
+  (void)({ fn4((0, p)); 0; }); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+}
+
+// Address usage is still checked in non-Take arguments and direct address operands.
+void use(int n);
+void test18(void) {
+  int x = 0;
+  use(*(&_Take x)); // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+  fn4(&_Take *(&_Take x)); // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+}
+
+// Generic controls and unselected associations still enforce argument forms.
+void test19(int *_Take p) {
+  int x = 0;
+  (void)_Generic(fn4((0, p)), int: 0); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+  (void)_Generic(0, int: 0, default: fn4((0, &_Take x))); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+  (void)_Generic(0, int: 0, default: fn4(({ p; }))); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+}
+
+// Generic selections retain their address-context checks.
+void test20(void) {
+  int x = 0;
+  (void)_Generic(&_Take x, default: 0); // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+  (void)_Generic(0, int: 0, default: *(&_Take x)); // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+}
+
+// Both named and returned function pointers share the converted-argument check.
+int (*get(void))(int *_Take);
+void test21(int *_Take p, int (*cb)(int *_Take)) {
+  cb((0, p)); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+  (void)_Generic(0, int: 0, default: get()((0, p))); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+}
+
+void use1(int n);
+
+// Address checks reach nested bodies and initializers.
+void test22(void) {
+  int x = 0;
+  (void)({ { &_Take x; } 0; }); // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+  use1(({ int y = *(&_Take x); y; })); // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+}
+
+int fn5(int *_Take p);
+void side1(void);
+
+// An invalid inner call follows normal call-expression error recovery.
+void test23(int *_Take p) {
+  int x = 0;
+  fn5((fn5((side1(), p)), p)); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+  // Safety wrappers do not make their inner comma expression direct.
+  fn5(_Safe(((void)0, &_Take x))); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+}
+
+// sizeof permits only a direct address operand; nested uses remain checked.
+void test24(int n) {
+  int x = 0;
+  (void)sizeof(*(&_Take x)); // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+  (void)sizeof((side1(), &_Take x)); // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+  (void)sizeof(({ &_Take x; })); // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+  (void)sizeof(&_Take *(&_Take x)); // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+  int a[n];
+  (void)sizeof(*(&_Take a)); // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+  (void)sizeof(*({ &_Take a; })); // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+}
+
+int fn6(int *_Take p);
+
+// Calls in sizeof enforce the same forms, including VLA operands.
+void test25(int *_Take p, int (*cb)(int *_Take), int n) {
+  int x = 0;
+  (void)sizeof(fn6((side1(), p))); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+  (void)sizeof(cb((side1(), &_Take x))); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+  (void)sizeof(fn6(({ &_Take x; }))); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+  (void)sizeof(({ fn6((side1(), p)); })); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+  int a[n];
+  (void)sizeof(*(fn6((side1(), p)), &_Mut a)); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+}
+
+int fn7(int *_Take p);
+
+// A raw void pointer null constant is valid even inside safety wrappers.
+void test26(void) {
+  fn7((void *)0);
+  fn7(_Safe(_Unsafe(((void *)0))));
+}
+
+// Conversion to a null Take argument still checks nested address uses.
+void test27(int x) {
+  fn7((void *)(0 * sizeof(&_Take x)));
+  fn7(0 * sizeof(*(&_Take x))); // expected-warning {{expression which evaluates to zero treated as a null pointer constant}} expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+  fn7((void *)(0 * sizeof(*(&_Take x)))); // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+  fn7(_Generic(x, int: 0, default: sizeof(*(&_Take x)))); // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+}
+
+// File-scope variable initializers retain the address-usage check.
+int g;
+int *r = (int *)&_Take g; // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}

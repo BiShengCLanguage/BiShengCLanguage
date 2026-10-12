@@ -3980,7 +3980,7 @@ QualType ASTContext::getPointerType(QualType T,
   // Manual 3.3.1: _ArrayElem only qualifies an _Owned or _Borrow pointer.  A
   // dependent BSCQualifiedType may hold it alone until its Kind is known; a
   // pointer never may.
-  assert((!P.ArrayElem || P.Kind != BPK_None) &&
+  assert((!P.ArrayElem || P.Kind == BPK_Owned || P.Kind == BPK_Borrow) &&
          "_ArrayElem without _Owned/_Borrow on a pointer");
   // Unique pointers, to guarantee there is only one pointer of a particular
   // structure.

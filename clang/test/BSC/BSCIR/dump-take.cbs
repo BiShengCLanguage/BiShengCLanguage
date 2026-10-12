@@ -1,0 +1,48 @@
+// RUN: %clang_cc1 -fsyntax-only -dump-bscir %s 2>&1 | FileCheck %s
+
+void take(int *_Owned *_Take p);
+void use(int *_Take p);
+
+// Taking an owned slot preserves the Take operation without moving the slot.
+// CHECK-LABEL: fn test(
+// CHECK: _2: int *_Owned *_Take [temp]
+// CHECK: bb0:
+// CHECK-NEXT: _2 = &_Take _1
+// CHECK-NEXT: _3 = call take(copy(_2))
+void test(int *_Owned p) {
+  take(&_Take p);
+}
+
+// Take parameters retain their type and support dereference and forwarding.
+// CHECK-LABEL: fn test1(_1: int *_Take /* p */)
+// CHECK: (*_1) = const 1
+// CHECK-NEXT: _2 = &_Take (*_1)
+// CHECK-NEXT: _3 = call use(copy(_2))
+void test1(int *_Take p) {
+  *p = 1;
+  use(p);
+}
+
+struct S { int *_Owned p; };
+
+// The Take address includes the pointer dereference and field projection.
+// CHECK-LABEL: fn test2(
+// CHECK: _2: int *_Owned *_Take [temp]
+// CHECK: bb0:
+// CHECK-NEXT: _2 = &_Take (*_1).p
+// CHECK-NEXT: _3 = call take(copy(_2))
+void test2(struct S *s) {
+  take(&_Take s->p);
+}
+
+void read(const int *_Take p);
+
+// Const sources retain their qualification without becoming shared borrows.
+// CHECK-LABEL: fn test3(
+// CHECK: _2: const int *_Take [temp]
+// CHECK: _2 = &_Take _1
+// CHECK-NEXT: _3 = call read(copy(_2))
+void test3(void) {
+  const int n = 1;
+  read(&_Take n);
+}

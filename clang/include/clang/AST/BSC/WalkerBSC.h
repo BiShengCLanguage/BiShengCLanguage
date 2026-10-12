@@ -47,6 +47,12 @@ static bool IsBSCDesugared(Decl *D, ASTContext *Context) {
   return false;
 }
 
+static inline bool isBSCAddressOpcode(UnaryOperatorKind Opcode) {
+  return Opcode == UO_AddrTake || Opcode == UO_AddrMut ||
+         Opcode == UO_AddrMutDeref || Opcode == UO_AddrConst ||
+         Opcode == UO_AddrConstDeref;
+}
+
 class BSCFeatureFinder : public StmtVisitor<BSCFeatureFinder, bool>,
                          public DeclVisitor<BSCFeatureFinder, bool>,
                          public TypeVisitor<BSCFeatureFinder, bool> {
@@ -68,6 +74,12 @@ public:
 
     if (isa<ParenType>(T)) {
       if (VisitQualType(cast<ParenType>(T)->getInnerType())) {
+        return true;
+      }
+    }
+
+    if (const auto *AT = dyn_cast<ArrayType>(T)) {
+      if (VisitQualType(AT->getElementType())) {
         return true;
       }
     }
@@ -99,7 +111,8 @@ public:
 
   bool VisitQualType(QualType QT) {
     if (QT.isOrContainsOwned(BSCLookThrough::AnyPointer) ||
-        QT.isOrContainsBorrow(BSCLookThrough::AnyPointer)) {
+        QT.isOrContainsBorrow(BSCLookThrough::AnyPointer) ||
+        QT.isOrContainsTake(BSCLookThrough::AnyPointer)) {
       return true;
     }
     if (QT.getExplicitNullability()) {
@@ -203,6 +216,12 @@ public:
     }
     if (RD->isOwnedDecl()) {
       return true;
+    }
+    // Nested record definitions contribute syntax to the enclosing declaration.
+    for (auto *Member : RD->decls()) {
+      if (isa<RecordDecl>(Member) && Visit(Member)) {
+        return true;
+      }
     }
     for (auto Member : RD->fields()) {
       if (Visit(Member)) {
@@ -311,10 +330,7 @@ public:
   }
 
   bool VisitUnaryOperator(UnaryOperator *UO) {
-    if (UO->getOpcode() >= UO_AddrMut &&
-        UO->getOpcode() <= UO_AddrConstDeref)
-      return true;
-    return VisitStmt(UO);
+    return isBSCAddressOpcode(UO->getOpcode()) || VisitStmt(UO);
   }
 
   bool VisitDeclRefExpr(DeclRefExpr *DRE) {
@@ -416,7 +432,8 @@ public:
 
   bool VisitQualType(QualType QT) {
     return QT.isOrContainsOwned(BSCLookThrough::AnyPointer) ||
-           QT.isOrContainsBorrow(BSCLookThrough::AnyPointer);
+           QT.isOrContainsBorrow(BSCLookThrough::AnyPointer) ||
+           QT.isOrContainsTake(BSCLookThrough::AnyPointer);
   }
 
   bool VisitFunctionDecl(FunctionDecl *FD) {
@@ -494,7 +511,7 @@ public:
   }
 
   bool VisitUnaryOperator(UnaryOperator *UO) {
-    return UO->getOpcode() >= UO_AddrMut && UO->getOpcode() <= UO_AddrConstDeref;
+    return isBSCAddressOpcode(UO->getOpcode()) || VisitStmt(UO);
   }
 
   bool FindOwnedOrBorrow(FunctionDecl *FD) { return VisitFunctionDecl(FD); }

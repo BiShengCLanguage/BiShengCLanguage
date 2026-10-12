@@ -4121,6 +4121,23 @@ LexStart:
             SizeTmp3, Result), SizeTmp4, Result);
       }
     } else if (LangOpts.BSC && Char == '_' &&
+             getCharAndSize(CurPtr + SizeTmp, SizeTmp2) == 'T' &&
+             getCharAndSize(CurPtr + SizeTmp + SizeTmp2, SizeTmp3) == 'a' &&
+             getCharAndSize(CurPtr + SizeTmp + SizeTmp2 + SizeTmp3, SizeTmp4) == 'k' &&
+             getCharAndSize(CurPtr + SizeTmp + SizeTmp2 + SizeTmp3 + SizeTmp4, SizeTmp5) == 'e') {
+      unsigned SizeTmpAfter;
+      char After = getCharAndSize(
+          CurPtr + SizeTmp + SizeTmp2 + SizeTmp3 + SizeTmp4 + SizeTmp5, SizeTmpAfter);
+      if (isAsciiIdentifierContinueChar(After, LangOpts) || !isASCII(After) ||
+          After == '\\') {
+        Kind = tok::amp;
+      } else {
+        Kind = tok::amptake;
+        CurPtr = ConsumeChar(ConsumeChar(ConsumeChar(ConsumeChar(
+            ConsumeChar(CurPtr, SizeTmp, Result), SizeTmp2, Result),
+            SizeTmp3, Result), SizeTmp4, Result), SizeTmp5, Result);
+      }
+    } else if (LangOpts.BSC && Char == '_' &&
              getCharAndSize(CurPtr + SizeTmp, SizeTmp2) == 'C' &&
              getCharAndSize(CurPtr + SizeTmp + SizeTmp2, SizeTmp3) == 'o' &&
              getCharAndSize(CurPtr + SizeTmp + SizeTmp2 + SizeTmp3, SizeTmp4) == 'n' &&

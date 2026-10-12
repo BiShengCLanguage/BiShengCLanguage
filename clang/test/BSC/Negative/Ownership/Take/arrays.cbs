@@ -1,0 +1,29 @@
+// RUN: %clang_cc1 -verify %s
+
+typedef int *_Owned A[2];
+void take(int *_Owned *_Take);
+void fn(int *_Take);
+int *_Owned make(void);
+
+// A short loop cannot turn one element consumption into whole-array movement.
+void test1(void) {
+  A a = {make(), make()};
+  for (int i = 0; i < 1; ++i) // expected-note {{loop bound must equal the array length}}
+    take(&_Take a[i]); // expected-error {{cannot transfer ownership of array element `a` outside a qualifying for-loop}}
+} // expected-error {{memory leak because 'a' is not freed or moved before it goes out of scope}}
+
+// Taking the counter permits mutation, so the full-range proof is lost.
+void test2(void) {
+  A a = {make(), make()};
+  for (int i = 0; i < 2; ++i) {
+    fn(&_Take i); // expected-note {{loop variable must not be modified or have its address taken outside the increment}}
+    take(&_Take a[i]); // expected-error {{cannot transfer ownership of array element `a` outside a qualifying for-loop}}
+  }
+} // expected-error {{memory leak because 'a' is not freed or moved before it goes out of scope}}
+
+// A short loop over a Take referent cannot discharge the whole array.
+void drop(int *_Owned);
+void test3(A *_Take p) {
+  for (int i = 0; i < 1; ++i) // expected-note {{loop bound must equal the array length}}
+    drop((*p)[i]); // expected-error {{cannot transfer ownership of array element `*p` outside a qualifying for-loop}}
+} // expected-error {{ownership of 'p' must be consumed before returning}}

@@ -1,0 +1,30 @@
+// RUN: %clang_cc1 -triple x86_64-unknown-unknown -ast-dump %s | FileCheck %s
+// RUN: %clang_cc1 -triple x86_64-unknown-unknown -emit-pch -o %t %s
+// RUN: %clang_cc1 -x bsc -triple x86_64-unknown-unknown -include-pch %t -ast-dump-all /dev/null | FileCheck %s
+// RUN: %clang -rewrite-bsc %s -o %t.c
+// RUN: FileCheck --check-prefix=C --implicit-check-not=_Take --input-file=%t.c %s
+// RUN: %clang -x c -fsyntax-only %t.c
+
+void fn(int *_Owned *_Take p);
+void fn1(int *_Take _Nonnull p);
+typedef void (*T)(int *_Take);
+T callback;
+struct S { void (*run)(int *_Take); };
+union U { void (*run)(int *_Take); };
+// The outer record must be rewritten even when Take only occurs in a nested one.
+struct V { union { void (*run)(int *_Take); } inner; };
+void fn2(int *_Owned _ArrayElem *_Take p);
+void fn3(int *_Borrow _Nullable *_Take p);
+void (*callbacks[2])(int *_Take);
+void fn4(int (**_Take p)(int));
+
+// CHECK: FunctionDecl {{.*}} fn 'void (int *_Owned *_Take)'
+// CHECK: FunctionDecl {{.*}} fn1 'void (int *_Take _Nonnull)'
+// CHECK: TypedefDecl {{.*}} T 'void (*)(int *_Take)'
+// CHECK: FieldDecl {{.*}} run 'void (*)(int *_Take)'
+// CHECK: FieldDecl {{.*}} run 'void (*)(int *_Take)'
+// CHECK: FunctionDecl {{.*}} fn2 'void (int *_Owned _ArrayElem *_Take)'
+// CHECK: FunctionDecl {{.*}} fn3 'void (int *_Borrow _Nullable *_Take)'
+// CHECK: VarDecl {{.*}} callbacks 'void (*[2])(int *_Take)'
+// CHECK: FunctionDecl {{.*}} fn4 'void (int (**_Take)(int))'
+// C: callbacks

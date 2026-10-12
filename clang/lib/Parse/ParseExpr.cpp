@@ -1217,6 +1217,7 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
     return Res;
   }
 #if ENABLE_BSC
+  case tok::amptake:
   case tok::ampmut:
   case tok::ampconst:
 #endif
@@ -1227,13 +1228,15 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
     SourceLocation SavedLoc = ConsumeToken();
 #if ENABLE_BSC
     if (getLangOpts().BSC && SavedKind == tok::amp) {
-      if (Tok.getKind() == tok::identifier &&
-          Tok.getIdentifierInfo()->getName() == "_Const") {
+      if (Tok.is(tok::kw__Take)) {
+        ConsumeToken();
+        SavedKind = tok::amptake;
+      } else if (Tok.getKind() == tok::identifier &&
+                 Tok.getIdentifierInfo()->getName() == "_Const") {
         ConsumeToken();
         SavedKind = tok::ampconst;
-      }
-      if (Tok.getKind() == tok::identifier &&
-          Tok.getIdentifierInfo()->getName() == "_Mut") {
+      } else if (Tok.getKind() == tok::identifier &&
+                 Tok.getIdentifierInfo()->getName() == "_Mut") {
         ConsumeToken();
         SavedKind = tok::ampmut;
       }

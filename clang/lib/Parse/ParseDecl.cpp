@@ -4752,6 +4752,10 @@ void Parser::ParseDeclarationSpecifiers(
       isInvalid = DS.SetBSCQual(DeclSpec::BSCQ_owned, Loc, PrevSpec, DiagID);
       break;
 
+    // take-qualifier:
+    case tok::kw__Take:
+      isInvalid = DS.SetBSCQual(DeclSpec::BSCQ_take, Loc, PrevSpec, DiagID);
+      break;
     // borrow-qualifier:
     case tok::kw__Borrow:
       isInvalid = DS.SetBSCQual(DeclSpec::BSCQ_borrow, Loc, PrevSpec, DiagID);
@@ -4929,6 +4933,10 @@ void Parser::ParseDeclarationSpecifiers(
       else if (DiagID == diag::err_opencl_unknown_type_specifier) {
         Diag(Loc, DiagID) << getLangOpts().getOpenCLVersionString() << PrevSpec
                           << isStorageClass;
+#if ENABLE_BSC
+      } else if (DiagID == diag::err_bsc_kind_conflict) {
+        Diag(Loc, DiagID) << PrevSpec << Tok.getName();
+#endif
       } else
         Diag(Loc, DiagID) << PrevSpec;
     }
@@ -5928,6 +5936,7 @@ bool Parser::isTypeSpecifierQualifier() {
   case tok::kw__Sat:
 #if ENABLE_BSC
   case tok::kw__Owned:
+  case tok::kw__Take:
   case tok::kw__Borrow:
   case tok::kw__ArrayElem:
 #endif
@@ -6153,6 +6162,7 @@ bool Parser::isDeclarationSpecifier(
   case tok::kw_restrict:
 #if ENABLE_BSC
   case tok::kw__Owned:
+  case tok::kw__Take:
   case tok::kw__Borrow:
   case tok::kw__ArrayElem:
 #endif
@@ -6482,6 +6492,10 @@ void Parser::ParseTypeQualifierListOpt(
     case tok::kw__Owned:
       isInvalid = DS.SetBSCQual(DeclSpec::BSCQ_owned, Loc, PrevSpec, DiagID);
       break;
+    // take-qualifier:
+    case tok::kw__Take:
+      isInvalid = DS.SetBSCQual(DeclSpec::BSCQ_take, Loc, PrevSpec, DiagID);
+      break;
     // borrow-qualifier:
     case tok::kw__Borrow:
       isInvalid = DS.SetBSCQual(DeclSpec::BSCQ_borrow, Loc, PrevSpec, DiagID);
@@ -6616,6 +6630,11 @@ void Parser::ParseTypeQualifierListOpt(
     // If the specifier combination wasn't legal, issue a diagnostic.
     if (isInvalid) {
       assert(PrevSpec && "Method did not return previous specifier!");
+#if ENABLE_BSC
+      if (DiagID == diag::err_bsc_kind_conflict)
+        Diag(Tok, DiagID) << PrevSpec << Tok.getName();
+      else
+#endif
       Diag(Tok, DiagID) << PrevSpec;
     }
     EndLoc = ConsumeToken();

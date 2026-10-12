@@ -1,0 +1,70 @@
+// RUN: %clang_cc1 -fbsc-experimental -fsyntax-only -verify %s
+
+// The schema limits depth; Take must not expand the remaining binary tree.
+struct Leaf { int *_Owned value; };
+#define NODE(Name, Child) struct Name { struct Child left; struct Child right; }
+NODE(Level1, Leaf);
+NODE(Level2, Level1);
+NODE(Level3, Level2);
+NODE(Level4, Level3);
+NODE(Level5, Level4);
+NODE(Level6, Level5);
+NODE(Level7, Level6);
+NODE(Level8, Level7);
+NODE(Level9, Level8);
+NODE(Level10, Level9);
+NODE(Level11, Level10);
+NODE(Level12, Level11);
+NODE(Level13, Level12);
+NODE(Level14, Level13);
+NODE(Level15, Level14);
+NODE(Level16, Level15);
+NODE(Level17, Level16);
+NODE(Level18, Level17);
+NODE(Level19, Level18);
+NODE(Level20, Level19);
+NODE(Level21, Level20);
+NODE(Level22, Level21);
+NODE(Level23, Level22);
+NODE(Level24, Level23);
+NODE(Level25, Level24);
+NODE(Level26, Level25);
+NODE(Level27, Level26);
+NODE(Level28, Level27);
+NODE(Level29, Level28);
+NODE(Level30, Level29);
+
+struct Object {
+  int *_Owned shallow;
+  struct Level30 deep;
+};
+void consume(struct Object *_Take);
+
+void call(struct Object value) {
+  consume(&_Take value);
+}
+
+// A retained shallow unit must still impose a consumption obligation.
+void unconsumed(struct Object *_Take p) {
+} // expected-error {{ownership of 'p' must be consumed before returning}}
+
+// Reach the path budget within the schema's depth limit.
+#define WIDE(Name, Child) \
+  struct Name { \
+    int *_Owned shallow; \
+    struct Child a, b, c, d, e; \
+  }
+WIDE(Wide1, Leaf);
+WIDE(Wide2, Wide1);
+WIDE(Wide3, Wide2);
+WIDE(Wide4, Wide3);
+WIDE(Wide5, Wide4);
+WIDE(Wide6, Wide5);
+WIDE(Wide7, Wide6);
+WIDE(Wide8, Wide7);
+void consume_wide(struct Wide8 *_Take);
+void call_wide(struct Wide8 value) {
+  consume_wide(&_Take value);
+}
+void unconsumed_wide(struct Wide8 *_Take p) {
+} // expected-error {{ownership of 'p' must be consumed before returning}}

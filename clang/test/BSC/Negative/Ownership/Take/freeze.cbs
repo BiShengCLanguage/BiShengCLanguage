@@ -1,0 +1,95 @@
+// RUN: %clang_cc1 -verify %s
+
+void fn(int *_Take, int);
+void pair(int *_Take, int *_Take);
+void fn1(int *_Take, const int *_Borrow);
+int read(int *_Borrow);
+
+// The ownership set is empty, but later scalar access must still be frozen.
+void test1(int n) {
+  fn(&_Take n, n); // expected-error {{cannot use 'n' because it was mutably borrowed}} expected-note {{'n' is borrowed here}}
+}
+
+// Duplicate address acquisition is a second exclusive loan.
+void test2(int n) {
+  pair(&_Take n, &_Take n); // expected-error {{cannot borrow 'n' as mutable more than once at a time}} expected-note {{first mut borrow occurs here}}
+}
+
+// Taking a Borrow after Take conflicts during argument evaluation.
+void test3(int n) {
+  fn1(&_Take n, &_Const n); // expected-error {{cannot borrow 'n' as immutable because it is also borrowed as mutable}} expected-note {{mutable borrow occurs here}}
+}
+
+// Nested argument calls observe the pending outer Take loan.
+void test4(int n) {
+  fn(&_Take n, read(&_Mut n)); // expected-error {{cannot borrow 'n' as mutable more than once at a time}} expected-note {{first mut borrow occurs here}}
+}
+
+void take(int *_Take);
+void use(const int *_Borrow);
+
+// A live local Borrow prevents forwarding the Take source.
+void test5(int *_Take p) {
+  const int *_Borrow q = &_Const *p; // expected-note {{immutable borrow occurs here}}
+  take(p); // expected-error {{cannot borrow '*p' as mutable because it is also borrowed as immutable}}
+  use(q);
+}
+
+// An earlier Borrow argument prevents acquiring Take of the same object.
+void fn2(const int *_Borrow, int *_Take);
+void test6(int n) {
+  fn2(&_Const n, &_Take n); // expected-error {{cannot borrow 'n' as mutable because it is also borrowed as immutable}} expected-note {{immutable borrow occurs here}}
+}
+
+// A whole object overlaps an ownership-free scalar field.
+struct S { int a, b; };
+void fn3(struct S *_Take, int);
+void test7(struct S s) {
+  fn3(&_Take s, s.a); // expected-error {{cannot use 's.a' because it was mutably borrowed}} expected-note {{'s' is borrowed here}}
+}
+
+void fn4(int *_Take, int);
+
+// A later write to an ancestor would replace the pending Take source.
+void test8(struct S s) {
+  fn4(&_Take s.a, (s = (struct S){0, 0}).b); // expected-error {{cannot assign to 's' because it is borrowed}} expected-note {{'s' is borrowed here}}
+}
+
+// Forwarding acquires a loan before evaluating the remaining arguments.
+void test9(int *_Take p) {
+  fn4(p, *p); // expected-error {{cannot use '*p' because it was mutably borrowed}} expected-note {{'*p' is borrowed here}}
+}
+
+// Parentheses preserve the original referent of a forwarded argument.
+void test10(int *_Take p) {
+  fn4(((p)), *p); // expected-error {{cannot use '*p' because it was mutably borrowed}} expected-note {{'*p' is borrowed here}}
+}
+
+// A safety-zone expression is a transparent wrapper, not a new source.
+void test11(int *_Take p) {
+  fn4(_Unsafe(p), *p); // expected-error {{cannot use '*p' because it was mutably borrowed}} expected-note {{'*p' is borrowed here}}
+}
+
+// Explicit Take address construction uses the same referent loan.
+void test12(int *_Take p) {
+  fn4(&_Take *p, *p); // expected-error {{cannot use '*p' because it was mutably borrowed}} expected-note {{'*p' is borrowed here}}
+}
+
+// Forwarding the same Take twice acquires overlapping exclusive loans.
+void fn5(int *_Take, int *_Take);
+void test13(int *_Take p) {
+  fn5(p, p); // expected-error {{cannot borrow '*p' as mutable more than once at a time}} expected-note {{first mut borrow occurs here}}
+}
+
+// An outer null check does not exempt Take forwarding from exclusive loans.
+void test14(int *_Take p) {
+  if (p == nullptr)
+    fn5(p, p); // expected-error {{cannot borrow '*p' as mutable more than once at a time}} expected-note {{first mut borrow occurs here}}
+}
+
+void fn6(struct S *_Take, int);
+
+// A directly forwarded aggregate freezes its members as well as the whole.
+void test15(struct S *_Take p) {
+  fn6(p, p->b); // expected-error {{cannot use '(*p).b' because it was mutably borrowed}} expected-note {{'*p' is borrowed here}}
+}

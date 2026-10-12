@@ -23,6 +23,7 @@
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/Support/SaveAndRestore.h"
 #include <algorithm>
 #include <queue>
 #include <utility>
@@ -64,6 +65,40 @@ public:
 //===----------------------------------------------------------------------===//
 // Common static functions.
 //===----------------------------------------------------------------------===//
+
+static std::string GetOwnershipObjectName(const VarDecl *VD) {
+  return (VD->getType().isTakePointer() ? "*" : "") + VD->getNameAsString();
+}
+
+static const VarDecl *GetTakeRoot(const Expr *E) {
+  E = E->IgnoreParenImpCasts();
+  if (E->getType().isTakePointer())
+    E = E->IgnoreParenCasts();
+  if (const auto *DRE = dyn_cast<DeclRefExpr>(E)) {
+    const auto *Param = dyn_cast<ParmVarDecl>(DRE->getDecl());
+    return Param && Param->getType().isTakePointer() ? Param : nullptr;
+  }
+  if (const auto *UO = dyn_cast<UnaryOperator>(E)) {
+    QualType Ty = UO->getSubExpr()->IgnoreParenImpCasts()->getType();
+    if (UO->getOpcode() != UO_Deref ||
+        (Ty->isPointerType() && !Ty.isOwnedPointer() && !Ty.isTakePointer()))
+      return nullptr;
+    return GetTakeRoot(UO->getSubExpr());
+  }
+  if (const auto *ME = dyn_cast<MemberExpr>(E)) {
+    QualType Ty = ME->getBase()->IgnoreParenImpCasts()->getType();
+    if (ME->isArrow() && !Ty.isOwnedPointer() && !Ty.isTakePointer())
+      return nullptr;
+    return GetTakeRoot(ME->getBase());
+  }
+  if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(E)) {
+    QualType Ty = ASE->getBase()->IgnoreParenImpCasts()->getType();
+    if (!Ty->isArrayType() && !Ty.isOwnedPointer() && !Ty.isTakePointer())
+      return nullptr;
+    return GetTakeRoot(ASE->getBase());
+  }
+  return nullptr;
+}
 
 // Collect every CallExpr that appears as a (possibly parenthesized/cast)
 // argument of an enclosing CallExpr. The CFG built with setAllAlwaysAdd()
@@ -477,6 +512,8 @@ static FieldKey getMemberFieldPlace(const MemberExpr *ME, ASTContext &Ctx) {
   const Expr *Base = ME;
   while (true) {
     Base = Base->IgnoreParenImpCasts();
+    if (Base->getType().isTakePointer())
+      Base = Base->IgnoreParenCasts();
     // A deref may appear at any point of the chain: peek through it so the
     // explicit-deref spelling `(*w->pp).p` resolves like its arrow twin
     // `w->pp->p` (C11 6.5.2.3 makes them the same lvalue).
@@ -523,6 +560,36 @@ static const bsc::Place *BuildHostRelativePlace(ASTContext &Ctx, const Expr *E) 
   if (PeelHostAndFieldPlace(PB, E, Path))
     return Path;
   return PB.Build(E);
+}
+
+// Ownership places are relative to the object tracked by Vars. Only Take's
+// outer dereference disappears; ordinary pointer dereferences remain distinct.
+static const bsc::Place *BuildOwnershipPlace(ASTContext &Ctx, const Expr *E) {
+  E = E->IgnoreParenImpCasts();
+  bsc::PlaceBuilder PB(Ctx);
+  if (const auto *DRE = GetOwnershipObjectRoot(E))
+    if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl()))
+      return PB.Build(VD, E->getExprLoc());
+  if (const auto *DRE = dyn_cast<DeclRefExpr>(E))
+    if (DRE->getType().isTakePointer())
+      return nullptr;
+  if (const auto *UO = dyn_cast<UnaryOperator>(E)) {
+    if (UO->getOpcode() == UO_Deref) {
+      const auto *Base = BuildOwnershipPlace(Ctx, UO->getSubExpr());
+      return Base ? PB.BuildDeref(Base, E->getType(), E->getExprLoc())
+                  : nullptr;
+    }
+  }
+  const bsc::Place *Place = nullptr;
+  if (const auto *ME = dyn_cast<MemberExpr>(E))
+    Place = getMemberFieldPlace(ME, Ctx);
+  if (!Place)
+    Place = BuildHostRelativePlace(Ctx, E);
+  if (!Place || !Place->getRoot())
+    return nullptr;
+  if (Place->getRoot()->getType().isTakePointer() && !GetTakeRoot(E))
+    return nullptr;
+  return Place;
 }
 
 // A `*`-chain expression peeled down to its root variable. Place is the
@@ -584,7 +651,7 @@ static const VarDecl *PeelArrayElemBase(const Expr *E) {
   } else {
     return nullptr;
   }
-  if (const DeclRefExpr *DRE = dyn_cast<DeclRefExpr>(Base))
+  if (const DeclRefExpr *DRE = GetOwnershipObjectRoot(Base))
     return dyn_cast<VarDecl>(DRE->getDecl());
   return nullptr;
 }
@@ -654,36 +721,35 @@ static string moveAsterisksToFront(string str) {
   return str;
 }
 
-// Join the old key spellings of a field set for a diagnostic. Iteration is
-// the FieldSet order contract (insertion order up to 10 elements, then the
-// historical sorted-overflow order), matching the old SmallSet iteration.
-// Rendering per element matches the historical output: BOP form
-// "element + var", struct form "moveAsterisksToFront(var.element)".
+static string ownershipFieldName(const VarDecl *VD, FieldKey Field,
+                                 const string &Key) {
+  QualType Ty = GetOwnershipObjectType(VD);
+  string Name = GetOwnershipObjectName(VD);
+  if (Field->getKind() == bsc::Place::Kind::Var ||
+      (Ty->isPointerType() && !Ty->getPointeeType()->isRecordType()))
+    return Key + Name;
+  return moveAsterisksToFront(Name + "." + Key);
+}
+
+// Keep diagnostics sorted by the root-relative field spelling.
 static string concatFields(const VarDecl *VD, const FieldSet &fields) {
-  llvm::SmallVector<string, 16> orderedFields;
+  llvm::SmallVector<std::pair<string, FieldKey>, 16> orderedFields;
   for (FieldKey P : fields)
-    orderedFields.push_back(placeToKeyString(P));
-  std::sort(orderedFields.begin(), orderedFields.end());
+    orderedFields.emplace_back(placeToKeyString(P), P);
+  llvm::sort(orderedFields, llvm::less_first());
   string contactedFields = "";
   size_t count = 0;
-  for (const string &element : orderedFields) {
+  for (const auto &[Key, Field] : orderedFields) {
     if (count++ != 0) {
       contactedFields += ", ";
     }
-    if (VD->getType()->isPointerType() &&
-        !VD->getType()->getPointeeType().getCanonicalType()->isRecordType()) {
-      contactedFields = contactedFields + element + VD->getNameAsString();
-    } else {
-      contactedFields =
-          contactedFields +
-          moveAsterisksToFront(VD->getNameAsString() + "." + element);
-    }
+    contactedFields += ownershipFieldName(VD, Field, Key);
     if (count > 8) {
       break;
     }
   }
   if (count == 0) {
-    contactedFields += "*" + VD->getNameAsString();
+    contactedFields += "*" + GetOwnershipObjectName(VD);
   }
   if (count < fields.size()) {
     contactedFields += "...";
@@ -856,10 +922,59 @@ bool Ownership::OwnershipStatus::canAssign(const VarDecl *VD) const {
   return (VS->Root & ~Clearable) == None;
 }
 
+// Collect the Take target's ownership units into Units:
+// - T *_Owned p: the pointer slot p.
+// - struct S *_Owned t: the pointer slot t, without the pointee's fields.
+// - Ordinary struct S s: its _Owned pointer and _Owned struct members,
+//   including those nested in ordinary structs and arrays. Each is one unit.
+// - _Owned struct S s: the entire object s as one unit.
+static void collectTakeUnits(
+    const Ownership::OwnershipStatus::VarState &VS, QualType Ty,
+    FieldSet &Units, bsc::PlaceBuilder &PB, FieldKey Path) {
+  while (const auto *AT = Ty->getAsArrayTypeUnsafe()) {
+    if (Path->getKind() != bsc::Place::Kind::Var)
+      Path = PB.BuildIndex(Path, AT->getElementType(), "[]",
+                           Path->getLocation());
+    Ty = AT->getElementType();
+  }
+  if (Ty.isOwnedPointer() || Ty->isOwnedStruct()) {
+    // Root units may keep their state in VS.Root without an All entry.
+    Units.insert(Path);
+    return;
+  }
+  if (!Ty->isRecordType())
+    return;
+
+  // Use initStruct's depth- and budget-limited schema. Re-expanding the type
+  // here could visit exponentially many paths that the schema omitted.
+  for (FieldKey Unit : VS.All) {
+    QualType UnitTy = Unit->getType()->getQualType();
+    if (!UnitTy.isOwnedPointer() && !UnitTy->isOwnedStruct())
+      continue;
+    if (Unit->equals(Path))
+      continue;
+
+    const bsc::Place *P = Unit;
+    for (; P && !P->equals(Path); P = P->getBase()) {
+      if (P->getKind() == bsc::Place::Kind::Deref)
+        break;
+      if (P != Unit) {
+        QualType ParentTy = P->getType()->getQualType();
+        if (ParentTy.isOwnedPointer() || ParentTy->isOwnedStruct())
+          break;
+      }
+    }
+    // Stop at the prefix itself: taking *s.ptr consumes its fields even
+    // though the schema stores them below the owned pointer s.ptr.
+    if (P && P->equals(Path))
+      Units.insert(Unit);
+  }
+}
+
 void Ownership::OwnershipStatus::init(const VarDecl *VD, ASTContext &Ctx) {
   if (isTracked(VD))
     return;
-  QualType VDType = VD->getType();
+  QualType VDType = GetOwnershipObjectType(VD);
   bsc::PlaceBuilder PB(Ctx);
   const bsc::Place *Root = PB.Build(VD, VD->getLocation());
   if (VDType->isPointerType()) {
@@ -892,6 +1007,10 @@ void Ownership::OwnershipStatus::init(const VarDecl *VD, ASTContext &Ctx) {
         return;
       Vars[VD].Kind = HostKind::S;
       initStruct(RT->getDecl(), VD, Ctx, 10, Root);
+      // Owned struct elements carry a whole-unit responsibility even when
+      // their records contain no owned fields, just like array-field units.
+      if (ElemTy->isOwnedStruct())
+        allFields(VD).insert(Root);
     } else {
       return;
     }
@@ -917,7 +1036,7 @@ static bool StripArrayFieldLevels(bsc::PlaceBuilder &PB, QualType FieldTy,
                                   QualType &ElemTy) {
   bool IsArray = false;
   ElemTy = FieldTy;
-  while (const auto *AT = dyn_cast<ArrayType>(ElemTy)) {
+  while (const auto *AT = ElemTy->getAsArrayTypeUnsafe()) {
     FieldPlace = PB.BuildIndex(FieldPlace, AT->getElementType(), "[]", Loc);
     IsArray = true;
     ElemTy = AT->getElementType();
@@ -1099,6 +1218,14 @@ void Ownership::OwnershipStatus::resetAll(const VarDecl *VD) {
     Vars[VD].Root = None;
 }
 
+void Ownership::OwnershipStatus::setFieldStates(const VarDecl *VD, Status S,
+                                                const bsc::Place *Prefix) {
+  VarState &VS = Vars[VD];
+  for (FieldKey Field : VS.All)
+    if (!Prefix || Field->hasPrefix(Prefix))
+      VS.Cells[Field] = S;
+}
+
 void Ownership::OwnershipStatus::setToOwned(const VarDecl *VD) {
   // The pointer families (OPS / BOP) share one transition. Clearing the null
   // set is not a formality for a BOP host: a deref cell can carry an
@@ -1136,7 +1263,7 @@ void Ownership::OwnershipStatus::setToAllMoved(const VarDecl *VD) {
 
 void Ownership::OwnershipStatus::setToAllMoved(const Expr *E, ASTContext &Ctx) {
   E = E->IgnoreParenImpCasts();
-  if (const DeclRefExpr *DRE = dyn_cast<DeclRefExpr>(E)) {
+  if (const DeclRefExpr *DRE = GetOwnershipObjectRoot(E)) {
     const VarDecl *VD = dyn_cast<VarDecl>(DRE->getDecl());
     setToAllMoved(VD);
     return;
@@ -1190,11 +1317,29 @@ void Ownership::OwnershipStatus::setToAllMoved(const Expr *E, ASTContext &Ctx) {
 }
 
 void Ownership::OwnershipStatus::setToNull(const VarDecl *VD) {
-  if (isHost(VD, HostKind::OPS) || isHost(VD, HostKind::BOP)) {
+  if (isHost(VD, HostKind::S)) {
+    // An absent Take referent has no units, including its array fields.
+    // __assume_null on a struct expression uses assumeFieldsNull instead.
+    setFieldStates(VD, Null);
+  } else if (isHost(VD, HostKind::OPS) || isHost(VD, HostKind::BOP)) {
     ownedFields(VD).clear();
-    resetAll(VD);
-    set(VD, Ownership::Status::Null);
   }
+  resetAll(VD);
+  set(VD, Ownership::Status::Null);
+}
+
+void Ownership::OwnershipStatus::setTakeNull(const ParmVarDecl *VD) {
+  if (!isTracked(VD))
+    return;
+  // An absent referent has no remaining obligations, but a null test
+  // must not make an already consumed member available again.
+  auto NullUnlessMoved = [](Status S) {
+    return (S & Moved) != None ? Moved : Null;
+  };
+  VarState &VS = Vars[VD];
+  VS.Root = NullUnlessMoved(VS.Root);
+  for (FieldKey Field : VS.All)
+    VS.Cells[Field] = NullUnlessMoved(VS.Cells.lookup(Field));
 }
 
 // __assume_null on a struct-typed target: drop ownership of every owned field
@@ -1352,24 +1497,21 @@ void Ownership::OwnershipStatus::applyExplicitDrop(Status S, const Expr *E,
                                                    ASTContext &Ctx) {
   E = E->IgnoreParenImpCasts();
   const bool ToNull = S == Ownership::Status::Null;
-  if (const DeclRefExpr *DRE = dyn_cast<DeclRefExpr>(E)) {
+  if (const DeclRefExpr *DRE = GetOwnershipObjectRoot(E)) {
     const VarDecl *VD = dyn_cast<VarDecl>(DRE->getDecl());
-    // A struct-value variable (struct S t, or an owned struct) owns nothing
-    // itself: drop every owned field of the object. A plain `t = nullptr` is
-    // ill-formed for a struct value, so this shape is only reached via
-    // __assume_null / __forget. Pointer variables fall through to the scalar
-    // form below.
+    // Drop every owned field of a whole struct expression. A plain
+    // `t = nullptr` is ill-formed for a struct value, so this shape is only
+    // reached via __assume_null / __forget. Pointer variables fall through
+    // to the scalar form below.
     if (E->getType()->isRecordType() && isHost(VD, HostKind::S)) {
       // The whole-object form takes the static schema directly. It must NOT be
       // written as the descendants of the variable's own place:
       // fieldDescendants() answers empty for a Var-kind prefix, which would
       // silently turn the whole-object form into a no-op.
       dropFields(S, VD, allFields(VD));
-      // __forget of the whole object abandons the variable itself, not just
-      // its fields: the manual mandates no diagnostic afterwards and the
-      // injected destructor must not run. Without consuming the variable the
-      // field stamps leave the object "partially moved" at scope end.
-      if (!ToNull) {
+      // An owned struct also carries whole-object ownership. Consume it so
+      // the abandoned fields do not count as a partial move at scope exit.
+      if (!ToNull && E->getType()->isOwnedStruct()) {
         resetAll(VD);
         set(VD, Ownership::Status::Moved);
         // The root Moved bit is the whole-object signal: it flag-guards the
@@ -1399,9 +1541,9 @@ void Ownership::OwnershipStatus::applyExplicitDrop(Status S, const Expr *E,
     const Expr *Base = ASE->getBase()->IgnoreParenImpCasts();
     while (const ArraySubscriptExpr *Inner = dyn_cast<ArraySubscriptExpr>(Base))
       Base = Inner->getBase()->IgnoreParenImpCasts();
-    if (const DeclRefExpr *DRE = dyn_cast<DeclRefExpr>(Base)) {
+    if (const DeclRefExpr *DRE = GetOwnershipObjectRoot(Base)) {
       if (const VarDecl *VD = dyn_cast<VarDecl>(DRE->getDecl())) {
-        if (IsOwnedElementArrayType(VD->getType()))
+        if (IsOwnedElementArrayType(GetOwnershipObjectType(VD)))
           setArrayAggregate(VD, nullptr, S);
         return;
       }
@@ -1426,9 +1568,9 @@ void Ownership::OwnershipStatus::applyExplicitDrop(Status S, const Expr *E,
     const Expr *Base = ME->getBase()->IgnoreParenImpCasts();
     while (const ArraySubscriptExpr *ASE = dyn_cast<ArraySubscriptExpr>(Base))
       Base = ASE->getBase()->IgnoreParenImpCasts();
-    if (const DeclRefExpr *BaseDRE = dyn_cast<DeclRefExpr>(Base)) {
+    if (const DeclRefExpr *BaseDRE = GetOwnershipObjectRoot(Base)) {
       if (const VarDecl *VD = dyn_cast<VarDecl>(BaseDRE->getDecl())) {
-        if (IsOwnedElementArrayType(VD->getType())) {
+        if (IsOwnedElementArrayType(GetOwnershipObjectType(VD))) {
           bsc::PlaceBuilder PB(Ctx);
           const bsc::Place *SArrFieldPath = nullptr;
           if (PeelHostAndFieldPlace(PB, ME, SArrFieldPath) &&
@@ -1484,7 +1626,7 @@ void Ownership::OwnershipStatus::applyExplicitDrop(Status S, const Expr *E,
       // every trackable owned field here is _Nullable.
       if (Chain.Place->getBase()->getKind() == bsc::Place::Kind::Var &&
           isHost(RootVD, HostKind::OPS)) {
-        QualType PointeeTy = RootVD->getType()->getPointeeType();
+        QualType PointeeTy = GetOwnershipObjectType(RootVD)->getPointeeType();
         if (PointeeTy->isRecordType())
           dropFields(S, RootVD, allFields(RootVD));
       }
@@ -1521,6 +1663,98 @@ void Ownership::OwnershipStatus::setToMoved(const VarDecl *VD) {
     resetAll(VD);
     set(VD, Ownership::Status::Moved);
   }
+}
+
+void Ownership::OwnershipStatus::consumeTake(const bsc::Place *Object,
+                                             QualType Ty) {
+  if (!Object || !IsTrackedType(Ty))
+    return;
+  const VarDecl *VD = Object->getRoot();
+  if (!isTracked(VD))
+    return;
+  if (Object->getKind() == bsc::Place::Kind::Var) {
+    if (isHost(VD, HostKind::S)) {
+      setFieldStates(VD, Moved);
+      if (Ty->isOwnedStruct()) {
+        resetAll(VD);
+        set(VD, Moved);
+      }
+    } else {
+      // Take consumes null slots as well as slots that own a resource.
+      setToMoved(VD);
+    }
+    return;
+  }
+  if (IsOwnedArrayFieldPath(Object)) {
+    setArrayAggregate(VD, Object, Moved);
+    return;
+  }
+  if (Object->getKind() == bsc::Place::Kind::Deref) {
+    if (isHost(VD, HostKind::BOP)) {
+      dropBOPDerefField(Moved, VD, Object);
+      return;
+    }
+    if (Object->getBase()->getKind() == bsc::Place::Kind::Var &&
+        isHost(VD, HostKind::OPS)) {
+      setFieldStates(VD, Moved);
+      resetAll(VD);
+      set(VD, AllMoved);
+      return;
+    }
+    if (Ty->isRecordType()) {
+      // Pointee fields use the pointer field as their schema prefix. Keep
+      // that pointer's own allocation responsibility when taking its pointee.
+      dropFields(Moved, VD, fieldDescendants(allFields(VD), Object->getBase()));
+    }
+  }
+  setFieldStates(VD, Moved, Object);
+  // A field-level consumption moves ownership units out of the host without
+  // touching its aggregate bit (the whole-host branches above set it
+  // themselves). Keep the host from still looking wholly owned, so a later
+  // whole-host use reports the partially/all moved state the cells already
+  // describe.
+  refreshPointerHostState(VD);
+}
+
+// Before returning, check that the ownership states of the Take parameter
+// are all Moved or Null.
+// Return TakeNotConsumed if any ownership unit is not Moved or Null.
+llvm::SmallVector<OwnershipDiagInfo>
+Ownership::OwnershipStatus::checkTakeConsumed(const VarDecl *VD,
+                                              SourceLocation Loc) const {
+  llvm::SmallVector<OwnershipDiagInfo> Diags;
+  const VarState *VS = lookupVar(VD);
+  if (!VS)
+    return Diags;
+  QualType Ty = GetOwnershipObjectType(VD);
+  bool Pending = false;
+  switch (VS->Kind) {
+  case HostKind::BOP:
+  case HostKind::OPS:
+    Pending =
+        (VS->Root & (Owned | Uninitialized | PartialMoved | AllMoved)) != None;
+    break;
+  case HostKind::S: {
+    if (Ty->isOwnedStruct()) {
+      Pending =
+          (VS->Root & (Owned | Uninitialized | PartialMoved | AllMoved)) != None;
+      break;
+    }
+    // The field schema also tracks descendants beyond Take's consumption units.
+    bsc::PlaceBuilder PB(VD->getASTContext());
+    FieldSet Units;
+    collectTakeUnits(*VS, Ty, Units, PB, PB.Build(VD, VD->getLocation()));
+    for (FieldKey Unit : Units)
+      Pending |= (VS->Cells.lookup(Unit) & (Owned | Uninitialized)) != None;
+    break;
+  }
+  case HostKind::Unset:
+    llvm_unreachable("untracked Take parameter");
+  }
+  if (Pending)
+    Diags.emplace_back(Loc, OwnershipDiagKind::TakeNotConsumed,
+                       VD->getNameAsString());
+  return Diags;
 }
 
 void Ownership::OwnershipStatus::setToMoved(const Expr *E, ASTContext &Ctx) {
@@ -1570,9 +1804,7 @@ void Ownership::OwnershipStatus::setArrayAggregate(const VarDecl *VD,
         resetAll(VD);
         set(VD, Ownership::Status::AllMoved);
       } else { // Moved
-        for (FieldKey F : allFields(VD))
-          ownedFields(VD).erase(F);
-        movedFields(VD) = allFields(VD);
+        setFieldStates(VD, Moved);
         resetAll(VD);
         set(VD, Ownership::Status::AllMoved);
       }
@@ -1778,6 +2010,29 @@ void Ownership::OwnershipStatus::refreshArrayFieldState(
   }
 }
 
+void Ownership::OwnershipStatus::refreshPointerHostState(const VarDecl *VD) {
+  // S hosts derive their aggregate state from Cells; only the pointer families
+  // keep a Root summary that a field-level transition must maintain.
+  if (!isHost(VD, HostKind::OPS) && !isHost(VD, HostKind::BOP))
+    return;
+  // A whole-host move/forget owns the aggregate state; don't downgrade it.
+  if (is(VD, Ownership::Status::Moved))
+    return;
+  // Mirrors the post-move refresh of checkOPSFieldUse / checkBOPFieldUse: a
+  // field consumed by Take leaves the host with some units gone (PartialMoved)
+  // or none left (AllMoved). The owned-struct pointee keeps its whole-unit
+  // state, as it does in checkOPSFieldUse.
+  if (allFields(VD).size() != ownedFields(VD).size()) {
+    resetAll(VD);
+    set(VD, Ownership::Status::PartialMoved);
+  }
+  if (!allFields(VD).empty() && ownedFields(VD).empty() &&
+      !GetOwnershipObjectType(VD)->getPointeeType()->isOwnedStruct()) {
+    resetAll(VD);
+    set(VD, Ownership::Status::AllMoved);
+  }
+}
+
 void Ownership::OwnershipStatus::removeArraysOne(const VarDecl *VD) {
   Vars.erase(VD);
 }
@@ -1818,17 +2073,10 @@ string Ownership::OwnershipStatus::collectMovedFields(const VarDecl *VD) {
     } else if ((Cell & Owned) != None) {
       continue;
     }
-    const string element = placeToKeyString(P);
     if (count++ != 0) {
       movedFields += ", ";
     }
-    if (VD->getType()->isPointerType() &&
-        !VD->getType()->getPointeeType().getCanonicalType()->isRecordType()) {
-      movedFields = movedFields + element + VD->getNameAsString();
-    } else {
-      movedFields = movedFields + moveAsterisksToFront(VD->getNameAsString() +
-                                                       "." + element);
-    }
+    movedFields += ownershipFieldName(VD, P, placeToKeyString(P));
   }
   if (count > 1) {
     movedFields += " are";
@@ -1848,18 +2096,18 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkOPSUse(
   if (!is(VD, Ownership::Status::Owned)) {
     if (isOrHas(VD, Ownership::Status::Moved)) {
       diags.push_back(OwnershipDiagInfo(
-          Loc, OwnershipDiagKind::InvalidUseOfMoved, VD->getNameAsString()));
+          Loc, OwnershipDiagKind::InvalidUseOfMoved, GetOwnershipObjectName(VD)));
     } else if (is(VD, Ownership::Status::Uninitialized)) {
       diags.push_back(OwnershipDiagInfo(
-          Loc, OwnershipDiagKind::InvalidUseOfUninit, VD->getNameAsString()));
+          Loc, OwnershipDiagKind::InvalidUseOfUninit, GetOwnershipObjectName(VD)));
     } else if (has(VD, Ownership::Status::Uninitialized)) {
       diags.push_back(
           OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidUseOfPossiblyUninit,
-                            VD->getNameAsString()));
+                            GetOwnershipObjectName(VD)));
     } else if (is(VD, Ownership::Status::PartialMoved)) {
       diags.push_back(
           OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidUseOfPartiallyMoved,
-                            VD->getNameAsString(), collectMovedFields(VD)));
+                            GetOwnershipObjectName(VD), collectMovedFields(VD)));
     } else if (is(VD, Ownership::Status::AllMoved)) {
       // Allow consuming the whole pointer when every owned field was dropped
       // via __assume_null (its cell carries Null) rather than genuinely moved
@@ -1881,7 +2129,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkOPSUse(
       if (!allFieldsAssumedNull && !isGetAddr)
         diags.push_back(
             OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidUseOfAllMoved,
-                              VD->getNameAsString(), collectMovedFields(VD)));
+                              GetOwnershipObjectName(VD), collectMovedFields(VD)));
     }
   }
   if (isAddrMut) {
@@ -1924,7 +2172,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkOPSFieldUse(
                                  : OwnershipDiagKind::InvalidUseOfMoved;
     diags.push_back(OwnershipDiagInfo(
         Loc, Kind,
-        moveAsterisksToFront(VD->getNameAsString() + "." +
+        moveAsterisksToFront(GetOwnershipObjectName(VD) + "." +
                              MovedEnclosingSpelling)));
   }
 
@@ -1932,14 +2180,14 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkOPSFieldUse(
   if (isOrHas(VD, Moved) && diags.empty()) {
     diags.push_back(
         OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidUseOfMoved,
-                          VD->getNameAsString() + "." +
+                          GetOwnershipObjectName(VD) + "." +
                               accessKeySpelling(fullFieldName,
                                                 IsAggregateAccess)));
   }
   if (isOrHas(VD, Uninitialized) && diags.empty()) {
     diags.push_back(
         OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidUseOfUninit,
-                          VD->getNameAsString() + "." +
+                          GetOwnershipObjectName(VD) + "." +
                               accessKeySpelling(fullFieldName,
                                                 IsAggregateAccess)));
   }
@@ -1956,7 +2204,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkOPSFieldUse(
   if (movedFieldName && diags.empty()) {
     diags.push_back(
         OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidUseOfMoved,
-                          VD->getNameAsString() + "." +
+                          GetOwnershipObjectName(VD) + "." +
                               placeToKeyString(movedFieldName)));
   }
   // calculate the fields under the fullFieldName prefix: the historical
@@ -1980,7 +2228,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkOPSFieldUse(
   if (allPrefixStrs.size() != ownedOrNullPrefixStrs.size() && diags.empty()) {
     diags.push_back(
         OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidUseOfPartiallyMoved,
-                          VD->getNameAsString(), collectMovedFields(VD)));
+                          GetOwnershipObjectName(VD), collectMovedFields(VD)));
   }
   // Reading non-owned fields will not update ownership state. The aggregate
   // key (trailing '.') never matched a registered spelling, so it touches an
@@ -2003,7 +2251,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkOPSFieldUse(
       }
     }
     if (!allFields(VD).empty() && ownedFields(VD).empty() &&
-        !VD->getType()->getPointeeType()->isOwnedStruct()) {
+        !GetOwnershipObjectType(VD)->getPointeeType()->isOwnedStruct()) {
       if (!is(VD, Ownership::Status::Moved)) {
         resetAll(VD);
         set(VD, Ownership::Status::AllMoved);
@@ -2028,19 +2276,19 @@ Ownership::OwnershipStatus::checkPointerAssign(const VarDecl *VD,
   if (!canAssign(VD)) {
     if (isOrHas(VD, Ownership::Status::Owned)) {
       diags.push_back(OwnershipDiagInfo(
-          Loc, OwnershipDiagKind::InvalidAssignOfOwned, VD->getNameAsString()));
+          Loc, OwnershipDiagKind::InvalidAssignOfOwned, GetOwnershipObjectName(VD)));
     } else if (is(VD, Ownership::Status::PartialMoved)) {
       diags.push_back(OwnershipDiagInfo(
           Loc, OwnershipDiagKind::InvalidAssignOfPartiallyMoved,
-          VD->getNameAsString(), collectMovedFields(VD)));
+          GetOwnershipObjectName(VD), collectMovedFields(VD)));
     } else if (has(VD, Ownership::Status::PartialMoved)) {
       diags.push_back(OwnershipDiagInfo(
           Loc, OwnershipDiagKind::InvalidAssignOfPossiblyPartiallyMoved,
-          VD->getNameAsString(), collectMovedFields(VD)));
+          GetOwnershipObjectName(VD), collectMovedFields(VD)));
     } else if (is(VD, AllMoved)) {
       diags.push_back(
           OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidAssignOfAllMoved,
-                            VD->getNameAsString()));
+                            GetOwnershipObjectName(VD)));
     }
   }
   // change the status to owned. Re-taking the whole variable must drop every
@@ -2064,23 +2312,23 @@ Ownership::OwnershipStatus::checkOPSDerefAssign(const VarDecl *VD,
   SmallVector<OwnershipDiagInfo> diags;
   if (!is(VD, AllMoved)) {
     if (isOrHas(VD, Moved)) {
-      OwnershipDiagInfo Info(Loc, InvalidUseOfMoved, VD->getNameAsString());
+      OwnershipDiagInfo Info(Loc, InvalidUseOfMoved, GetOwnershipObjectName(VD));
       diags.push_back(Info);
     } else {
-      QualType Pointee = VD->getType()->getPointeeType();
+      QualType Pointee = GetOwnershipObjectType(VD)->getPointeeType();
       if (!Pointee.isNull() &&
           Pointee.isOrContainsOwned(BSCLookThrough::NoPointer)) {
         if (isOrHas(VD, Owned)) {
           OwnershipDiagInfo Info(Loc, InvalidAssignOfOwned,
-                                 VD->getNameAsString());
+                                 GetOwnershipObjectName(VD));
           diags.push_back(Info);
         } else if (is(VD, PartialMoved)) {
           OwnershipDiagInfo Info(Loc, InvalidAssignOfPartiallyMoved,
-                                 VD->getNameAsString(), collectMovedFields(VD));
+                                 GetOwnershipObjectName(VD), collectMovedFields(VD));
           diags.push_back(Info);
         } else if (has(VD, PartialMoved)) {
           OwnershipDiagInfo Info(Loc, InvalidAssignOfPossiblyPartiallyMoved,
-                                 VD->getNameAsString(), collectMovedFields(VD));
+                                 GetOwnershipObjectName(VD), collectMovedFields(VD));
           diags.push_back(Info);
         }
       }
@@ -2118,7 +2366,7 @@ Ownership::OwnershipStatus::checkOPSFieldAssign(const VarDecl *VD,
                                  : OwnershipDiagKind::InvalidUseOfMoved;
     diags.push_back(OwnershipDiagInfo(
         Loc, Kind,
-        moveAsterisksToFront(VD->getNameAsString() + "." +
+        moveAsterisksToFront(GetOwnershipObjectName(VD) + "." +
                              MovedEnclosingSpelling)));
     return diags;
   }
@@ -2128,14 +2376,14 @@ Ownership::OwnershipStatus::checkOPSFieldAssign(const VarDecl *VD,
     diags.push_back(
         OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidAssignFieldOfMoved,
                           moveAsterisksToFront(
-                              VD->getNameAsString() + "." +
+                              GetOwnershipObjectName(VD) + "." +
                               accessKeySpelling(fullFieldName,
                                                 IsAggregateAccess))));
   }
   if (isOrHas(VD, Uninitialized) && diags.empty()) {
     diags.push_back(
         OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidAssignFieldOfUninit,
-                          VD->getNameAsString()));
+                          GetOwnershipObjectName(VD)));
   }
 
   // check condition 3
@@ -2144,7 +2392,7 @@ Ownership::OwnershipStatus::checkOPSFieldAssign(const VarDecl *VD,
       !IsAggregateAccess) {
     diags.push_back(
         OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidAssignFieldOfOwned,
-                          VD->getNameAsString() + "." +
+                          GetOwnershipObjectName(VD) + "." +
                               placeToKeyString(fullFieldName)));
   }
   // calculate the fields under the fullFieldName prefix: the historical
@@ -2159,7 +2407,7 @@ Ownership::OwnershipStatus::checkOPSFieldAssign(const VarDecl *VD,
   if (!ownedPrefixStrs.empty() && diags.empty()) {
     diags.push_back(OwnershipDiagInfo(
         Loc, OwnershipDiagKind::InvalidAssignSubFieldOwned,
-        VD->getNameAsString(), concatFields(VD, ownedPrefixStrs)));
+        GetOwnershipObjectName(VD), concatFields(VD, ownedPrefixStrs)));
   }
   if (!is(VD, Ownership::Status::Moved)) {
     if (!IsAggregateAccess && allFields(VD).count(fullFieldName)) {
@@ -2190,7 +2438,7 @@ Ownership::OwnershipStatus::checkOPSFieldAssign(const VarDecl *VD,
       // This can happen when assigning to a non-owned field (e.g. an int field)
       // after moving out owned fields. Set AllMoved, not PartialMoved.
       if (!allFields(VD).empty() && ownedFields(VD).empty() &&
-          !VD->getType()->getPointeeType()->isOwnedStruct()) {
+          !GetOwnershipObjectType(VD)->getPointeeType()->isOwnedStruct()) {
         resetAll(VD);
         set(VD, Ownership::Status::AllMoved);
       } else {
@@ -2208,14 +2456,14 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkSUse(
   SmallVector<OwnershipDiagInfo> diags;
 
   // owned struct special manipulation
-  if (VD->getType().getTypePtr()->isOwnedStruct()) {
+  if (GetOwnershipObjectType(VD).getTypePtr()->isOwnedStruct()) {
     if (!is(VD, Owned)) {
       if (isOrHas(VD, Uninitialized)) {
         diags.push_back(OwnershipDiagInfo(
-            Loc, OwnershipDiagKind::InvalidUseOfUninit, VD->getNameAsString()));
+            Loc, OwnershipDiagKind::InvalidUseOfUninit, GetOwnershipObjectName(VD)));
       } else if (isOrHas(VD, Moved)) {
         diags.push_back(OwnershipDiagInfo(
-            Loc, OwnershipDiagKind::InvalidUseOfMoved, VD->getNameAsString()));
+            Loc, OwnershipDiagKind::InvalidUseOfMoved, GetOwnershipObjectName(VD)));
       }
     }
     if (!isGetAddr) {
@@ -2231,8 +2479,18 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkSUse(
         allFields(VD).size() != ownedFields(VD).size())) &&
       diags.empty()) {
     diags.push_back(OwnershipDiagInfo(Loc, InvalidUseOfPartiallyMoved,
-                                      VD->getNameAsString(),
+                                      GetOwnershipObjectName(VD),
                                       collectMovedFields(VD)));
+  }
+  // A struct field may be owned on one path and uninitialized on another.
+  if (diags.empty() && GetOwnershipObjectType(VD)->isRecordType()) {
+    for (FieldKey Field : uninitFields(VD)) {
+      std::string Name = GetOwnershipObjectName(VD);
+      if (Field->getKind() != bsc::Place::Kind::Var)
+        Name = moveAsterisksToFront(Name + "." + placeToKeyString(Field));
+      diags.emplace_back(Loc, InvalidUseOfUninit, Name);
+      break;
+    }
   }
   if (isAddrMut) {
     if (allFields(VD).size() == ownedFields(VD).size() + nullFields(VD).size()) {
@@ -2258,20 +2516,20 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkSFieldUse(
   SmallVector<OwnershipDiagInfo> diags;
 
   // owned struct special manipulation
-  if (VD->getType().getTypePtr()->isOwnedStruct()) {
+  if (GetOwnershipObjectType(VD).getTypePtr()->isOwnedStruct()) {
     if (is(VD, Uninitialized)) {
       diags.push_back(OwnershipDiagInfo(
-          Loc, OwnershipDiagKind::InvalidUseOfUninit, VD->getNameAsString()));
+          Loc, OwnershipDiagKind::InvalidUseOfUninit, GetOwnershipObjectName(VD)));
     } else if (is(VD, Moved)) {
       diags.push_back(OwnershipDiagInfo(
-          Loc, OwnershipDiagKind::InvalidUseOfMoved, VD->getNameAsString()));
+          Loc, OwnershipDiagKind::InvalidUseOfMoved, GetOwnershipObjectName(VD)));
     }
   }
 
   if (isOrHas(VD, Moved) && diags.empty()) {
     diags.push_back(
         OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidUseOfMoved,
-                          VD->getNameAsString() + "." +
+                          GetOwnershipObjectName(VD) + "." +
                               accessKeySpelling(fullFieldName,
                                                 IsAggregateAccess)));
   }
@@ -2285,7 +2543,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkSFieldUse(
   if (OverlapsUninit && diags.empty()) {
     diags.push_back(
         OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidUseOfUninit,
-                          VD->getNameAsString() + "." +
+                          GetOwnershipObjectName(VD) + "." +
                               accessKeySpelling(fullFieldName,
                                                 IsAggregateAccess)));
   }
@@ -2304,7 +2562,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkSFieldUse(
   if (movedFieldName && diags.empty()) {
     diags.push_back(
         OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidUseOfMoved,
-                          VD->getNameAsString() + "." +
+                          GetOwnershipObjectName(VD) + "." +
                               placeToKeyString(movedFieldName)));
   }
   // calculate the fields under the fullFieldName prefix: the historical
@@ -2338,7 +2596,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkSFieldUse(
       diags.empty()) {
     diags.push_back(OwnershipDiagInfo(
         Loc, OwnershipDiagKind::InvalidUseOfPartiallyMoved,
-        VD->getNameAsString() + "." + accessKeySpelling(fullFieldName,
+        GetOwnershipObjectName(VD) + "." + accessKeySpelling(fullFieldName,
                                                         IsAggregateAccess),
         collectMovedFields(VD)));
   }
@@ -2369,22 +2627,22 @@ Ownership::OwnershipStatus::checkSAssign(const VarDecl *VD,
   // owned struct S s2 = init();
   // s2 = s1; // Ok
   // @endcode
-  if (VD->getType().getTypePtr()->isOwnedStruct()) {
+  if (GetOwnershipObjectType(VD).getTypePtr()->isOwnedStruct()) {
     resetAll(VD);
     set(VD, Owned);
   }
   // when assign a struct, all of its owned fields must be MOVED
   // owned struct does not abide with this rule.
-  if (!VD->getType().getTypePtr()->isOwnedStruct()) {
+  if (!GetOwnershipObjectType(VD).getTypePtr()->isOwnedStruct()) {
     if (!ownedFields(VD).empty() && diags.empty()) {
       if (!movedFields(VD).empty()) {
         diags.push_back(OwnershipDiagInfo(
             Loc, OwnershipDiagKind::InvalidAssignOfPartiallyMoved,
-            VD->getNameAsString(), collectMovedFields(VD)));
+            GetOwnershipObjectName(VD), collectMovedFields(VD)));
       } else if (allFields(VD).size() == ownedFields(VD).size()) {
         diags.push_back(
             OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidAssignOfOwned,
-                              VD->getNameAsString()));
+                              GetOwnershipObjectName(VD)));
       }
     }
   }
@@ -2392,7 +2650,7 @@ Ownership::OwnershipStatus::checkSAssign(const VarDecl *VD,
     if (allFields(VD).size() != ownedFields(VD).size()) {
       diags.push_back(OwnershipDiagInfo(
           Loc, OwnershipDiagKind::InvalidAssignOfPartiallyMoved,
-          VD->getNameAsString(), collectMovedFields(VD)));
+          GetOwnershipObjectName(VD), collectMovedFields(VD)));
     }
   }
   ownedFields(VD) = allFields(VD);
@@ -2409,17 +2667,17 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkSFieldAssign(
   SmallVector<OwnershipDiagInfo> diags;
 
   // owned struct special manipulation
-  if (VD->getType().getTypePtr()->isOwnedStruct()) {
+  if (GetOwnershipObjectType(VD).getTypePtr()->isOwnedStruct()) {
     if (!is(VD, Owned)) {
       if (isOrHas(VD, Uninitialized)) {
         diags.push_back(OwnershipDiagInfo(
             Loc, OwnershipDiagKind::InvalidAssignFieldOfUninit,
-            VD->getNameAsString()));
+            GetOwnershipObjectName(VD)));
       } else if (isOrHas(VD, Moved)) {
         diags.push_back(
             OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidAssignFieldOfMoved,
                               moveAsterisksToFront(
-                                  VD->getNameAsString() + "." +
+                                  GetOwnershipObjectName(VD) + "." +
                                   accessKeySpelling(fullFieldName,
                                                     IsAggregateAccess))));
       }
@@ -2453,7 +2711,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkSFieldAssign(
                 : OwnershipDiagKind::InvalidUseOfMoved;
         diags.push_back(OwnershipDiagInfo(
             Loc, Kind,
-            moveAsterisksToFront(VD->getNameAsString() + "." +
+            moveAsterisksToFront(GetOwnershipObjectName(VD) + "." +
                                  placeToKeyString(parent))));
         return diags;
       }
@@ -2466,7 +2724,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkSFieldAssign(
       !IsAggregateAccess) {
     diags.push_back(OwnershipDiagInfo(
         Loc, OwnershipDiagKind::InvalidAssignFieldOfOwned,
-        moveAsterisksToFront(VD->getNameAsString() + "." +
+        moveAsterisksToFront(GetOwnershipObjectName(VD) + "." +
                              placeToKeyString(fullFieldName))));
   }
   // calculate the fields under the fullFieldName prefix: the historical
@@ -2481,7 +2739,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkSFieldAssign(
   if (!ownedPrefixStrs.empty() && diags.empty()) {
     diags.push_back(OwnershipDiagInfo(
         Loc, OwnershipDiagKind::InvalidAssignSubFieldOwned,
-        VD->getNameAsString(), concatFields(VD, ownedPrefixStrs)));
+        GetOwnershipObjectName(VD), concatFields(VD, ownedPrefixStrs)));
   }
   // change the status of the fields
   if (!IsAggregateAccess && allFields(VD).count(fullFieldName))
@@ -2511,21 +2769,21 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkBOPUse(
   if (!is(VD, Ownership::Status::Owned)) {
     if (isOrHas(VD, Ownership::Status::Moved)) {
       diags.push_back(OwnershipDiagInfo(
-          Loc, OwnershipDiagKind::InvalidUseOfMoved, VD->getNameAsString()));
+          Loc, OwnershipDiagKind::InvalidUseOfMoved, GetOwnershipObjectName(VD)));
     } else if (is(VD, Ownership::Status::Uninitialized)) {
       diags.push_back(OwnershipDiagInfo(
-          Loc, OwnershipDiagKind::InvalidUseOfUninit, VD->getNameAsString()));
+          Loc, OwnershipDiagKind::InvalidUseOfUninit, GetOwnershipObjectName(VD)));
     } else if (has(VD, Ownership::Status::Uninitialized)) {
       diags.push_back(
           OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidUseOfPossiblyUninit,
-                            VD->getNameAsString()));
+                            GetOwnershipObjectName(VD)));
     } else if (is(VD, Ownership::Status::PartialMoved)) {
       diags.push_back(
           OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidUseOfPartiallyMoved,
-                            VD->getNameAsString(), collectMovedFields(VD)));
+                            GetOwnershipObjectName(VD), collectMovedFields(VD)));
     } else if (is(VD, AllMoved)) {
       diags.push_back(OwnershipDiagInfo(
-          Loc, OwnershipDiagKind::InvalidUseOfAllMoved, VD->getNameAsString()));
+          Loc, OwnershipDiagKind::InvalidUseOfAllMoved, GetOwnershipObjectName(VD)));
     }
   }
   if (isAddrMut) {
@@ -2559,7 +2817,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkBOPFieldUse(
         !nullFields(VD).count(A)) {
       diags.push_back(OwnershipDiagInfo(
           Loc, OwnershipDiagKind::InvalidUseOfMoved,
-          placeToKeyString(fullFieldName) + VD->getNameAsString()));
+          placeToKeyString(fullFieldName) + GetOwnershipObjectName(VD)));
       break;
     }
   }
@@ -2570,16 +2828,16 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkBOPFieldUse(
   if ((isUninit || mayUninit) && diags.empty()) {
     if (isUninit) {
       diags.push_back(OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidUseOfUninit,
-                                        VD->getNameAsString()));
+                                        GetOwnershipObjectName(VD)));
     } else {
       diags.push_back(OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidUseOfPossiblyUninit,
-                                        VD->getNameAsString()));
+                                        GetOwnershipObjectName(VD)));
     }
   }
   if (isOrHas(VD, Ownership::Status::Moved) &&
       diags.empty()) {
     diags.push_back(OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidUseOfMoved,
-                                      VD->getNameAsString()));
+                                      GetOwnershipObjectName(VD)));
   }
 
   // if the field is owned qualified, check the field and its child
@@ -2591,7 +2849,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkBOPFieldUse(
         !nullFields(VD).count(fullFieldName) && diags.empty()) {
       diags.push_back(OwnershipDiagInfo(
           Loc, OwnershipDiagKind::InvalidUseOfMoved,
-          placeToKeyString(fullFieldName) + VD->getNameAsString()));
+          placeToKeyString(fullFieldName) + GetOwnershipObjectName(VD)));
     }
     // calculate the fields with fullFieldName prefix: the historical bare
     // prefix query includes the key itself plus everything below it. A
@@ -2612,7 +2870,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkBOPFieldUse(
     if (allPrefixStrs.size() != ownedPrefixStrs.size() && diags.empty()) {
       diags.push_back(OwnershipDiagInfo(
           Loc, OwnershipDiagKind::InvalidUseOfPartiallyMoved,
-          placeToKeyString(fullFieldName) + VD->getNameAsString(),
+          placeToKeyString(fullFieldName) + GetOwnershipObjectName(VD),
           collectMovedFields(VD)));
     }
     if (!isGetAddr) {
@@ -2660,13 +2918,13 @@ Ownership::OwnershipStatus::checkBOPFieldAssign(const VarDecl *VD,
       diags.push_back(
           OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidAssignFieldOfMoved,
                             placeToKeyString(fullFieldName) +
-                                VD->getNameAsString()));
+                                GetOwnershipObjectName(VD)));
       break;
     }
   }
   if ((isOrHas(VD, Moved) || isOrHas(VD, Uninitialized)) && diags.empty()) {
     diags.push_back(OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidUseOfMoved,
-                                      VD->getNameAsString()));
+                                      GetOwnershipObjectName(VD)));
   }
 
   if (allFields(VD).count(fullFieldName)) {
@@ -2674,7 +2932,7 @@ Ownership::OwnershipStatus::checkBOPFieldAssign(const VarDecl *VD,
     if (ownedFields(VD).count(fullFieldName) && diags.empty()) {
       diags.push_back(
           OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidAssignFieldOfOwned,
-                            VD->getNameAsString() +
+                            GetOwnershipObjectName(VD) +
                                 placeToKeyString(fullFieldName)));
     }
     // calculate the fields with fullFieldName prefix: the historical bare
@@ -2689,7 +2947,7 @@ Ownership::OwnershipStatus::checkBOPFieldAssign(const VarDecl *VD,
     if (!ownedPrefixStrs.empty() && diags.empty()) {
       diags.push_back(OwnershipDiagInfo(
           Loc, OwnershipDiagKind::InvalidAssignSubFieldOwned,
-          VD->getNameAsString(), concatFields(VD, ownedPrefixStrs)));
+          GetOwnershipObjectName(VD), concatFields(VD, ownedPrefixStrs)));
     }
     if (!is(VD, Ownership::Status::Moved)) {
       if (allFields(VD).count(fullFieldName)) {
@@ -2745,20 +3003,20 @@ Ownership::OwnershipStatus::checkCastPointer(const VarDecl *VD,
   // it, so neither test below matches it.
   if (isOrHas(VD, Ownership::Status::Moved)) {
     diags.push_back(OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidCastMoved,
-                                      VD->getNameAsString()));
+                                      GetOwnershipObjectName(VD)));
   }
   if (isOrHas(VD, Uninitialized)) {
     diags.push_back(OwnershipDiagInfo(Loc, OwnershipDiagKind::InvalidCastUninit,
-                                      VD->getNameAsString()));
+                                      GetOwnershipObjectName(VD)));
   }
   if (isHost(VD, HostKind::OPS) && is(VD, PartialMoved)) {
     diags.push_back(OwnershipDiagInfo(
-        Loc, OwnershipDiagKind::InvalidCastFieldOwned, VD->getNameAsString(),
+        Loc, OwnershipDiagKind::InvalidCastFieldOwned, GetOwnershipObjectName(VD),
         concatFields(VD, ownedFields(VD))));
   }
   if (!ownedFields(VD).empty() && diags.empty()) {
     diags.push_back(OwnershipDiagInfo(
-        Loc, OwnershipDiagKind::InvalidCastFieldOwned, VD->getNameAsString(),
+        Loc, OwnershipDiagKind::InvalidCastFieldOwned, GetOwnershipObjectName(VD),
         concatFields(VD, ownedFields(VD))));
   }
   ownedFields(VD).clear();
@@ -2780,7 +3038,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkCastField(
                                    : InvalidCastMoved;
       diags.push_back(OwnershipDiagInfo(
           Loc, Kind,
-          moveAsterisksToFront(VD->getNameAsString() + "." +
+          moveAsterisksToFront(GetOwnershipObjectName(VD) + "." +
                                placeToKeyString(fullFieldName))));
     }
     // calculate the fields with fullFieldName prefix
@@ -2791,7 +3049,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkCastField(
     if (!ownedPrefixStrs.empty() && diags.empty()) {
       diags.push_back(OwnershipDiagInfo(
           Loc, OwnershipDiagKind::InvalidCastFieldOwned,
-          moveAsterisksToFront(VD->getNameAsString() + "." +
+          moveAsterisksToFront(GetOwnershipObjectName(VD) + "." +
                                placeToKeyString(fullFieldName)),
           concatFields(VD, ownedPrefixStrs)));
     }
@@ -2808,7 +3066,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkCastField(
         set(VD, Ownership::Status::PartialMoved);
       }
     }
-    if (ownedFields(VD).empty() && !VD->getType()->getPointeeType()->isOwnedStruct()) {
+    if (ownedFields(VD).empty() && !GetOwnershipObjectType(VD)->getPointeeType()->isOwnedStruct()) {
       if (!is(VD, Ownership::Status::Moved)) {
         resetAll(VD);
         set(VD, Ownership::Status::AllMoved);
@@ -2828,7 +3086,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkCastField(
     if (movedFieldName && !ArrayFieldPath) {
       diags.push_back(OwnershipDiagInfo(
           Loc, OwnershipDiagKind::InvalidCastMoved,
-          moveAsterisksToFront(VD->getNameAsString() + "." +
+          moveAsterisksToFront(GetOwnershipObjectName(VD) + "." +
                                placeToKeyString(movedFieldName))));
     } else if (!ownedFields(VD).count(fullFieldName) &&
                !nullFields(VD).count(fullFieldName) && !ArrayFieldPath) {
@@ -2837,12 +3095,12 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkCastField(
                                    : InvalidCastMoved;
       diags.push_back(OwnershipDiagInfo(
           Loc, Kind,
-          moveAsterisksToFront(VD->getNameAsString() + "." +
+          moveAsterisksToFront(GetOwnershipObjectName(VD) + "." +
                                placeToKeyString(fullFieldName))));
     } else if (overlapsOwnedFields(uninitFields(VD), fullFieldName)) {
       diags.push_back(OwnershipDiagInfo(
           Loc, InvalidCastUninit,
-          moveAsterisksToFront(VD->getNameAsString() + "." +
+          moveAsterisksToFront(GetOwnershipObjectName(VD) + "." +
                                placeToKeyString(fullFieldName))));
     }
     // calculate the fields with fullFieldName prefix
@@ -2853,7 +3111,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkCastField(
     if (ownedPrefixStrs.size() != 0 && diags.empty()) {
       diags.push_back(OwnershipDiagInfo(
           Loc, OwnershipDiagKind::InvalidCastFieldOwned,
-          moveAsterisksToFront(VD->getNameAsString() + "." +
+          moveAsterisksToFront(GetOwnershipObjectName(VD) + "." +
                                placeToKeyString(fullFieldName)),
           concatFields(VD, ownedPrefixStrs)));
     }
@@ -2880,7 +3138,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkCastField(
                                    : InvalidCastMoved;
       diags.push_back(OwnershipDiagInfo(
           Loc, Kind,
-          placeToKeyString(fullFieldName) + VD->getNameAsString()));
+          placeToKeyString(fullFieldName) + GetOwnershipObjectName(VD)));
     }
     // Check for deeper-level owned fields (e.g., when freeing **, check if *** exists)
     FieldSet ownedPrefixStrs =
@@ -2888,7 +3146,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkCastField(
     if (!ownedPrefixStrs.empty() && diags.empty()) {
       diags.push_back(OwnershipDiagInfo(
           Loc, OwnershipDiagKind::InvalidCastFieldOwned,
-          placeToKeyString(fullFieldName) + VD->getNameAsString(),
+          placeToKeyString(fullFieldName) + GetOwnershipObjectName(VD),
           concatFields(VD, ownedPrefixStrs)));
     }
     ownedFields(VD).erase(fullFieldName);
@@ -2917,7 +3175,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkMemoryLeak(
     // situation 1
     if (!canAssign(VD)) {
       diags.push_back(OwnershipDiagInfo(Loc, OwnershipDiagKind::MemoryLeak,
-                                        VD->getNameAsString()));
+                                        GetOwnershipObjectName(VD)));
       // reset the state of VD, it's important in for/while
       resetAll(VD);
       set(VD, Ownership::Status::Moved);
@@ -2925,7 +3183,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkMemoryLeak(
     // situation 2
     if (!ownedFields(VD).empty()) {
       diags.push_back(OwnershipDiagInfo(
-          Loc, OwnershipDiagKind::FieldMemoryLeak, VD->getNameAsString(),
+          Loc, OwnershipDiagKind::FieldMemoryLeak, GetOwnershipObjectName(VD),
           concatFields(VD, ownedFields(VD))));
       ownedFields(VD).clear();
     }
@@ -2935,10 +3193,10 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkMemoryLeak(
   // the following situation indicates that a memory leak has occurred:
   // 1. if ownedFields(VD) is not empty, VD's owned fields memory leak
   if (isHost(VD, HostKind::S)) {
-    if (!VD->getType()->isOwnedStruct()) {
+    if (!GetOwnershipObjectType(VD)->isOwnedStruct()) {
       if (!ownedFields(VD).empty()) {
         diags.push_back(OwnershipDiagInfo(
-            Loc, OwnershipDiagKind::FieldMemoryLeak, VD->getNameAsString(),
+            Loc, OwnershipDiagKind::FieldMemoryLeak, GetOwnershipObjectName(VD),
             concatFields(VD, ownedFields(VD))));
         ownedFields(VD).clear();
       }
@@ -2948,7 +3206,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkMemoryLeak(
           if (!ownedFields(VD).empty()) {
             diags.push_back(OwnershipDiagInfo(
                 Loc, OwnershipDiagKind::OwnedStructNotProperlyFreed,
-                VD->getType().getAsString(),
+                GetOwnershipObjectType(VD).getAsString(),
                 concatFields(VD, ownedFields(VD))));
             ownedFields(VD).clear();
           }
@@ -2957,7 +3215,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkMemoryLeak(
         // Initialized on some path only: the destructor reads the object.
         diags.push_back(OwnershipDiagInfo(
             Loc, OwnershipDiagKind::InvalidUseOfPossiblyUninit,
-            VD->getNameAsString()));
+            GetOwnershipObjectName(VD)));
         ownedFields(VD).clear();
       } else {
         // The injected destructor `if (!s_is_moved) ~S(s)` runs on every path,
@@ -2972,7 +3230,7 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkMemoryLeak(
         if ((FieldsMissing || MovedOnSomePath) && !is(VD, Moved)) {
           diags.push_back(OwnershipDiagInfo(
               Loc, OwnershipDiagKind::OwnedStructPartiallyMoved,
-              VD->getNameAsString(),
+              GetOwnershipObjectName(VD),
               concatUnmovedFields(VD, ownedFields(VD),
                                   allFields(VD))));
           ownedFields(VD).clear();
@@ -3116,6 +3374,24 @@ static bool sameRelativePath(const bsc::Place *P, const bsc::Place *PPrefix,
   return P && Q && P->equals(PPrefix) && Q->equals(QPrefix);
 }
 
+// Apply only object null facts here. Array aggregate facts require the CFG's
+// separate proof that a loop covers every element.
+static void applyNullFacts(const NullCheckInfo &Info, bool TrueEdge,
+                          Ownership::OwnershipStatus &Status, ASTContext &Ctx) {
+  const auto &Exprs = TrueEdge ? Info.nullCheckedExprs : Info.presentCheckedExprs;
+  for (const Expr *E : Exprs) {
+    if (const auto *DRE = dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts())) {
+      if (const auto *PVD = dyn_cast<ParmVarDecl>(DRE->getDecl())) {
+        if (PVD->getType().isTakePointer()) {
+          Status.setTakeNull(PVD);
+          continue;
+        }
+      }
+    }
+    Status.setToNull(E, Ctx);
+  }
+}
+
 class TransferFunctions : public StmtVisitor<TransferFunctions> {
   OwnershipImpl &OS;
   Ownership::OwnershipStatus &stat;
@@ -3148,6 +3424,9 @@ public:
   void VisitCompoundAssignOperator(CompoundAssignOperator *CAO);
   void VisitUnaryExprOrTypeTraitExpr(UnaryExprOrTypeTraitExpr *UE);
   void VisitCallExpr(CallExpr *CE);
+  void CheckTakeArgument(const bsc::Place *Object, QualType Ty,
+                         SourceLocation Loc);
+  bool CheckTakeTraversal(const Expr *E);
   void VisitStmtExpr(StmtExpr *SE);
   void VisitStmtExprResult(Expr *E);
   void VisitCStyleCastExpr(CStyleCastExpr *CSCE);
@@ -3262,7 +3541,7 @@ public:
       }
       return false;
     }
-    if (const DeclRefExpr *DRE = dyn_cast<DeclRefExpr>(E)) {
+    if (const DeclRefExpr *DRE = GetOwnershipObjectRoot(E)) {
       if (const VarDecl *SrcVD = dyn_cast<VarDecl>(DRE->getDecl())) {
         if ((stat.isHost(SrcVD, HostKind::BOP) &&
              stat.is(SrcVD, Ownership::Status::Null)) ||
@@ -3436,6 +3715,8 @@ void TransferFunctions::VisitGenericSelectionExpr(GenericSelectionExpr *GSE) {
 }
 
 void TransferFunctions::VisitArraySubscriptExpr(ArraySubscriptExpr *ASE) {
+  if (!CheckTakeTraversal(ASE))
+    return;
   // Owned-element stack arrays and _Owned _ArrayElem bases:
   // element ownership transfer is only allowed inside a qualifying for-loop,
   // and the transition is applied to the whole-array aggregate state here.
@@ -3532,9 +3813,9 @@ TransferFunctions::peelArrayBase(const Expr *E, bool &IsArrElemPtr) const {
   const VarDecl *VD = PeelArrayElemBase(E);
   if (!VD)
     return nullptr;
-  if (IsOwnedElementArrayType(VD->getType()))
+  if (IsOwnedElementArrayType(GetOwnershipObjectType(VD)))
     return VD;
-  if (IsOwnedArrayElemPtrTransferBase(VD->getType())) {
+  if (IsOwnedArrayElemPtrTransferBase(GetOwnershipObjectType(VD))) {
     IsArrElemPtr = true;
     return VD;
   }
@@ -3684,7 +3965,7 @@ void TransferFunctions::applyArrayElemAssign(SourceLocation Loc,
     }
     if (HoldsOwned) {
       std::string Display =
-          IsWholeAggregate ? ArrVD->getNameAsString() + "[]"
+          IsWholeAggregate ? GetOwnershipObjectName(ArrVD) + "[]"
                            : placeToKeyString(fieldName);
       OwnershipDiagInfo DI(Loc, OwnershipDiagKind::ArrayElemAssignOwned,
                            Display);
@@ -3734,7 +4015,7 @@ void TransferFunctions::applyArrayElemMoveOut(SourceLocation Loc,
   bool Uninit = stat.arrayAggregateUninit(ArrVD);
   if (Uninit) {
     std::string Display =
-        IsWholeAggregate ? ArrVD->getNameAsString() + "[]"
+        IsWholeAggregate ? GetOwnershipObjectName(ArrVD) + "[]"
                          : placeToKeyString(fieldName);
     OwnershipDiagInfo DI(Loc, OwnershipDiagKind::InvalidCastUninit, Display);
     reporter.addDiagInfo(DI);
@@ -3742,7 +4023,7 @@ void TransferFunctions::applyArrayElemMoveOut(SourceLocation Loc,
   }
   if (AlreadyMoved) {
     OwnershipDiagInfo DI(Loc, OwnershipDiagKind::InvalidUseOfMoved,
-                         ArrVD->getNameAsString());
+                         GetOwnershipObjectName(ArrVD));
     reporter.addDiagInfo(DI);
     // The value is treated as moved from here on (mirror of the scalar
     // move-out checks, which report and then set Moved): without this, the
@@ -3806,7 +4087,7 @@ static std::string getNonQualifyingReasonString(NonQualifyingLoopReason R) {
 void TransferFunctions::emitArrayElemForbidden(SourceLocation Loc,
                                                const VarDecl *ArrVD) {
   OwnershipDiagInfo DI(Loc, OwnershipDiagKind::ArrayElemTransferForbidden,
-                       ArrVD->getNameAsString());
+                       GetOwnershipObjectName(ArrVD));
   // Attach a note explaining why the transfer is rejected. Qualifying is a
   // per-array concept: a loop may qualify for one array but not another
   // (e.g. bound mismatch), so first check loop-level (array-independent)
@@ -3888,7 +4169,7 @@ void TransferFunctions::checkArrayAggregateRead(const VarDecl *VD,
       stat.setArrayAggregate(VD, Field, Ownership::Status::Owned);
     return;
   }
-  OwnershipDiagInfo DI(Loc, Kind, VD->getNameAsString());
+  OwnershipDiagInfo DI(Loc, Kind, GetOwnershipObjectName(VD));
   reporter.addDiagInfo(DI);
 }
 
@@ -3911,6 +4192,8 @@ bool TransferFunctions::memberAccessTouchesOwned(
 }
 
 void TransferFunctions::VisitMemberExpr(MemberExpr *ME) {
+  if (!CheckTakeTraversal(ME))
+    return;
   // Struct-array member access: s[i].f / s[i].a[j]. Ownership transfer of the
   // member is only allowed inside a qualifying loop and updates the field's
   // aggregate state. The member path is rebuilt as a host-relative place
@@ -3970,7 +4253,7 @@ void TransferFunctions::VisitMemberExpr(MemberExpr *ME) {
 
   // manipulate struct member expr assign / use: the field place is the
   // root-relative Field chain (`(*p).f` and `p->f` both give Field(Var(p),f))
-  FieldKey MemberFieldPlace = getMemberFieldPlace(ME, OS.ctx);
+  FieldKey MemberFieldPlace = BuildOwnershipPlace(OS.ctx, ME);
   if (MemberFieldPlace) {
     if (op == Assign)
       HandleDREPlaceAssign(MemberFieldPlace, ME->getExprLoc());
@@ -3981,7 +4264,7 @@ void TransferFunctions::VisitMemberExpr(MemberExpr *ME) {
 
 void TransferFunctions::VisitDeclRefExpr(DeclRefExpr *DRE) {
   const VarDecl *VD = dyn_cast<VarDecl>(DRE->getDecl());
-  if (!VD)
+  if (!VD || VD->getType().isTakePointer())
     return;
   bsc::PlaceBuilder PB(OS.ctx);
   VisitDeclRefExprPlace(PB.Build(VD, VD->getLocation()), DRE->getLocation());
@@ -3999,6 +4282,8 @@ void TransferFunctions::VisitDeclRefExprPlace(FieldKey Place,
 }
 
 bool TransferFunctions::visitDerefChainBase(Expr *E, unsigned DerefLevels) {
+  if (E->getType().isTakePointer())
+    E = E->IgnoreParenCasts();
   if (MemberExpr *ME = dyn_cast<MemberExpr>(E)) {
     if (FieldKey BasePlace = getMemberFieldPlace(ME, OS.ctx)) {
       bsc::PlaceBuilder PB(OS.ctx);
@@ -4019,8 +4304,13 @@ bool TransferFunctions::visitDerefChainBase(Expr *E, unsigned DerefLevels) {
     if (VD) {
       bsc::PlaceBuilder PB(OS.ctx);
       FieldKey Place = PB.Build(VD, VD->getLocation());
+      if (VD->getType().isTakePointer()) {
+        if (!DerefLevels)
+          return true;
+        --DerefLevels;
+      }
       while (DerefLevels--)
-        Place = PB.BuildDeref(Place, pointeeOrElem(VD->getType()),
+        Place = PB.BuildDeref(Place, pointeeOrElem(GetOwnershipObjectType(VD)),
                               DRE->getLocation());
       VisitDeclRefExprPlace(Place, DRE->getLocation());
       return true;
@@ -4030,6 +4320,8 @@ bool TransferFunctions::visitDerefChainBase(Expr *E, unsigned DerefLevels) {
 }
 
 void TransferFunctions::VisitUnaryOperator(UnaryOperator *UO) {
+  if (!CheckTakeTraversal(UO))
+    return;
   unsigned DerefLevels = 0;
   Expr *E = UO;
   while (UO->getOpcode() == UO_Deref) {
@@ -4062,11 +4354,32 @@ void TransferFunctions::VisitUnaryOperator(UnaryOperator *UO) {
       UO->getOpcode() == UO_AddrMutDeref ||
       UO->getOpcode() == UO_AddrConst ||
       UO->getOpcode() == UO_AddrMut ||
+      UO->getOpcode() == UO_AddrTake ||
       UO->getOpcode() == UO_AddrOf) {
     if (UO->getOpcode() == UO_AddrMut) {
       isAddrMut = true;
     }
     op = GetAddr;
+    if (UO->getOpcode() == UO_AddrConstDeref ||
+        UO->getOpcode() == UO_AddrMutDeref) {
+      if (const auto *DRE = dyn_cast<DeclRefExpr>(
+              UO->getSubExpr()->IgnoreParenImpCasts())) {
+        if (DRE->getType().isTakePointer()) {
+          // Sema folds &_Mut *p / &_Const *p into an operator on p.
+          // A bare Take read skips ownership checks, so visit the tracked
+          // referent directly and propagate mutable reborrow effects.
+          if (UO->getOpcode() == UO_AddrMutDeref)
+            isAddrMut = true;
+          bsc::PlaceBuilder PB(OS.ctx);
+          FieldKey Place = PB.Build(cast<VarDecl>(DRE->getDecl()),
+                                     DRE->getLocation());
+          VisitDeclRefExprPlace(Place, DRE->getLocation());
+          op = None;
+          isAddrMut = false;
+          return;
+        }
+      }
+    }
   } else if (UO->isIncrementDecrementOp()) {
     // Re-visit: see the assignment case below.
     if (UO != TransferStmt)
@@ -4075,6 +4388,8 @@ void TransferFunctions::VisitUnaryOperator(UnaryOperator *UO) {
   }
   Visit(UO->getSubExpr());
   op = None;
+  if (UO->getOpcode() == UO_AddrMut || UO->getOpcode() == UO_AddrMutDeref)
+    isAddrMut = false;
 }
 
 void TransferFunctions::VisitBinaryOperator(BinaryOperator *BO) {
@@ -4169,15 +4484,25 @@ void TransferFunctions::VisitAbstractConditionalOperator(
 
   op = GetAddr;
   Visit(ACO->getCond());
+  if (auto Value = ACO->getCond()->getIntegerConstantExpr(OS.ctx)) {
+    op = Inherited;
+    Visit(*Value != 0 ? ACO->getTrueExpr() : ACO->getFalseExpr());
+    op = None;
+    return;
+  }
   Ownership::OwnershipStatus StatAfterCond = stat;
+  NullCheckInfo Info(ACO->getCond()->IgnoreParenImpCasts(), OS.ctx);
 
-  op = Inherited;
-  Visit(ACO->getTrueExpr());
+  auto VisitBranch = [&](Expr *E, bool TrueEdge) {
+    op = Inherited;
+    applyNullFacts(Info, TrueEdge, stat, OS.ctx);
+    Visit(E);
+  };
+  VisitBranch(ACO->getTrueExpr(), true);
   Ownership::OwnershipStatus StatAfterTrue = stat;
 
   stat = StatAfterCond;
-  op = Inherited;
-  Visit(ACO->getFalseExpr());
+  VisitBranch(ACO->getFalseExpr(), false);
 
   stat = OS.merge(StatAfterTrue, stat);
   op = None;
@@ -4221,7 +4546,7 @@ void TransferFunctions::VisitCallExpr(CallExpr *CE) {
   // loop below, which would otherwise move the owned pointer out.
   if (FunctionDecl *Callee = CE->getDirectCallee()) {
     if (Callee->getBuiltinID() == Builtin::BI__assume_null) {
-      if (CE->getNumArgs() == 1)
+      if (CE->getNumArgs() == 1 && CheckTakeTraversal(CE->getArg(0)))
         stat.setToNull(CE->getArg(0), OS.ctx);
       return;
     }
@@ -4235,6 +4560,8 @@ void TransferFunctions::VisitCallExpr(CallExpr *CE) {
   if (FunctionDecl *Callee = CE->getDirectCallee()) {
     if (Callee->getBuiltinID() == Builtin::BI__forget) {
       if (CE->getNumArgs() == 1) {
+        if (!CheckTakeTraversal(CE->getArg(0)))
+          return;
         // Forgetting an element of an owned-element array (arr[i], w.arr[i],
         // a[i].p) follows the same qualifying-loop rule as any other element
         // transfer (safe_free / move-out / assignment). When forbidden, the
@@ -4247,8 +4574,7 @@ void TransferFunctions::VisitCallExpr(CallExpr *CE) {
     }
   }
 
-  for (auto it = CE->arg_begin(), ei = CE->arg_end(); it != ei; ++it) {
-    Expr *Arg = *it;
+  for (Expr *Arg : CE->arguments()) {
     if (IsCastFromVoidPointer(Arg) && ErasedTypeHasOwned(Arg->getType())) {
       SmallVector<OwnershipDiagInfo> diags;
       diags.push_back(OwnershipDiagInfo(Arg->getExprLoc(),
@@ -4279,7 +4605,7 @@ void TransferFunctions::VisitCallExpr(CallExpr *CE) {
       if (ArrVD) {
         OwnershipDiagInfo DI(Arg->getExprLoc(),
                              OwnershipDiagKind::ArrayElemTransferForbidden,
-                             ArrVD->getNameAsString());
+                             GetOwnershipObjectName(ArrVD));
         reporter.addDiagInfo(DI);
       }
       continue;
@@ -4291,7 +4617,148 @@ void TransferFunctions::VisitCallExpr(CallExpr *CE) {
     op = IsTrackedType(Arg->getType()) ? Move : GetAddr;
     Visit(Arg);
     op = None;
+
+    // A null argument can have side effects, but has no referent to consume.
+    if (!Arg->getType().isTakePointer() || !ArgCore->getType().isTakePointer())
+      continue;
+
+    // Sema accepts either a forwarded Take parameter or a direct &_Take.
+    const Expr *Source = ArgCore;
+    const bsc::Place *Object;
+    if (const auto *DRE = dyn_cast<DeclRefExpr>(Source)) {
+      bsc::PlaceBuilder PB(OS.ctx);
+      Object = PB.Build(cast<ParmVarDecl>(DRE->getDecl()), DRE->getExprLoc());
+    } else {
+      Source = cast<UnaryOperator>(Source)->getSubExpr()->IgnoreParenImpCasts();
+      if (!isArrayElemForgetAllowed(Source))
+        continue;
+      Object = BuildOwnershipPlace(OS.ctx, Source);
+    }
+    QualType Ty = ArgCore->getType()->getPointeeType();
+    CheckTakeArgument(Object, Ty, Source->getExprLoc());
+    stat.consumeTake(Object, Ty);
   }
+}
+
+// Check whether E accesses beyond an ownership unit through a Take parameter.
+// For a plain struct with an owned pointer field q, p->q names the unit;
+// *p->q accesses its pointee and is forbidden.
+// Report TakeAccessOwned and return false for a forbidden access, true otherwise.
+bool TransferFunctions::CheckTakeTraversal(const Expr *E) {
+  E = E->IgnoreParenImpCasts();
+  const Expr *Base = nullptr;
+  QualType Ty;
+  if (const auto *UO = dyn_cast<UnaryOperator>(E)) {
+    if (UO->getOpcode() != UO_Deref &&
+        UO->getOpcode() != UO_AddrMutDeref &&
+        UO->getOpcode() != UO_AddrConstDeref)
+      return true;
+    Base = UO->getSubExpr();
+    Ty = Base->getType();
+  } else if (const auto *ME = dyn_cast<MemberExpr>(E)) {
+    Base = ME->getBase();
+    Ty = Base->getType();
+    if (ME->isArrow() && Ty.isTakePointer())
+      Ty = Ty->getPointeeType();
+  } else if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(E)) {
+    Base = ASE->getBase();
+    Ty = Base->IgnoreParenImpCasts()->getType();
+  } else {
+    return true;
+  }
+  if (const VarDecl *Root = GetTakeRoot(Base)) {
+    if (Ty.isOwnedPointer() || Ty->isOwnedStruct()) {
+      OwnershipDiagInfo DI(
+          Base->getExprLoc(), OwnershipDiagKind::TakeAccessOwned,
+          Root->getNameAsString());
+      reporter.addDiagInfo(DI);
+      return false;
+    }
+  }
+  return CheckTakeTraversal(Base);
+}
+
+static void
+checkTakeArgumentUnits(const Ownership::OwnershipStatus::VarState &VS,
+                       FieldKey Object, QualType Ty, SourceLocation Loc,
+                       llvm::SmallVectorImpl<OwnershipDiagInfo> &Diags) {
+  const VarDecl *VD = Object->getRoot();
+  bsc::PlaceBuilder PB(VD->getASTContext());
+  FieldKey Prefix = Object;
+  // Plain record pointee fields are registered under the pointer's place.
+  if (Ty->isRecordType() && !Ty->isOwnedStruct() &&
+      Object->getKind() == bsc::Place::Kind::Deref)
+    Prefix = Object->getBase();
+  FieldSet Units;
+  collectTakeUnits(VS, Ty, Units, PB, Prefix);
+  for (FieldKey Unit : Units) {
+    bool IsRoot = Unit->getKind() == bsc::Place::Kind::Var;
+    bool IsRootDeref = Unit->getKind() == bsc::Place::Kind::Deref &&
+                       Unit->getBase()->getKind() == bsc::Place::Kind::Var;
+    // An OPS root also records the whole owned-struct pointee's transfer
+    // (AllMoved), even when the pointee has no field cells.
+    bool UsesRoot =
+        (IsRoot && (!Ty->isArrayType() || VS.Kind == HostKind::BOP)) ||
+        (IsRootDeref && Ty->isOwnedStruct() && VS.Kind == HostKind::OPS);
+    if (!UsesRoot && !VS.All.count(Unit))
+      continue;
+    Ownership::Status State = UsesRoot ? VS.Root : VS.Cells.lookup(Unit);
+    if (State != Ownership::None &&
+        (State & ~(Ownership::Owned | Ownership::Null)) == Ownership::None)
+      continue;
+
+    std::string Name = GetOwnershipObjectName(VD);
+    if (IsRootDeref)
+      Name = "*" + Name;
+    else if (!IsRoot)
+      Name = moveAsterisksToFront(Name + "." + placeToKeyString(Unit));
+    OwnershipDiagKind Kind =
+        (State & Ownership::Uninitialized) != Ownership::None ? InvalidUseOfUninit
+                                                            : InvalidUseOfMoved;
+    Diags.emplace_back(Loc, Kind, Name);
+    return;
+  }
+}
+
+// Check a Take argument in two steps:
+// 1. Use GetAddr to check *p for take(p), or e for take(&_Take e).
+// 2. Check that the ownership members of *p or e are Owned or Null.
+void TransferFunctions::CheckTakeArgument(const bsc::Place *Object, QualType Ty,
+                                         SourceLocation Loc) {
+  if (!Object || !IsTrackedType(Ty))
+    return;
+  const VarDecl *VD = Object->getRoot();
+  const auto *VS = stat.lookupVar(VD);
+  if (!VS)
+    return;
+
+  // Reuse the ordinary read checks, including enclosing-object permissions.
+  // They do not move the source or promote null fields to owned.
+  SmallVector<OwnershipDiagInfo> Diags;
+  bool Root = Object->getKind() == bsc::Place::Kind::Var;
+  switch (VS->Kind) {
+  case HostKind::S:
+    Diags = Root ? stat.checkSUse(VD, Loc, true, false)
+                 : stat.checkSFieldUse(VD, Loc, Object, true);
+    break;
+  case HostKind::OPS:
+    if (Root || (Object->getKind() == bsc::Place::Kind::Deref &&
+                 Object->getBase()->getKind() == bsc::Place::Kind::Var))
+      Diags = stat.checkOPSUse(VD, Loc, true, !Root, false);
+    else
+      Diags = stat.checkOPSFieldUse(VD, Loc, Object, true);
+    break;
+  case HostKind::BOP:
+    Diags = Root ? stat.checkBOPUse(VD, Loc, true, false)
+                 : stat.checkBOPFieldUse(VD, Loc, Object, true);
+    break;
+  case HostKind::Unset:
+    llvm_unreachable("untracked Take source");
+  }
+
+  if (Diags.empty())
+    checkTakeArgumentUnits(*VS, Object, Ty, Loc, Diags);
+  reporter.addDiags(Diags);
 }
 
 /// UnaryExprOrTypeTraitExpr - expression with either a type or (unevaluated) expression operand.
@@ -4439,6 +4906,9 @@ void TransferFunctions::VisitCStyleCastExpr(CStyleCastExpr *CSCE) {
       // (the `*w.pp` spelling, a deref through a field): both resolve to a
       // place over the host variable, with one Deref projection per `*`.
       const Expr *BaseE = E->IgnoreParenImpCasts();
+      // Preserve the source through type-preserving Take casts.
+      if (BaseE->getType().isTakePointer())
+        BaseE = BaseE->IgnoreParenCasts();
       const VarDecl *VD = nullptr;
       FieldKey Place = nullptr;
       bsc::PlaceBuilder PB(OS.ctx);
@@ -4451,10 +4921,20 @@ void TransferFunctions::VisitCStyleCastExpr(CStyleCastExpr *CSCE) {
         VD = Place ? Place->getRoot() : nullptr;
       }
       if (VD) {
+        // Type erasure must not bypass Take's owned-member traversal rule.
+        if (!CheckTakeTraversal(InnerE))
+          return;
+        // Vars[p] already represents *p; remove that dereference so
+        // casting *p consumes the root pointer slot.
+        if (VD->getType().isTakePointer() && isa<DeclRefExpr>(BaseE) &&
+            !DerefTys.empty())
+          DerefTys.pop_back();
         for (QualType DerefTy : llvm::reverse(DerefTys))
           Place = PB.BuildDeref(Place, DerefTy, BaseE->getExprLoc());
         SmallVector<OwnershipDiagInfo> diags =
-            stat.checkCastField(VD, BaseE->getExprLoc(), Place);
+            Place->getKind() == bsc::Place::Kind::Var
+                ? stat.checkCastPointer(VD, BaseE->getExprLoc())
+                : stat.checkCastField(VD, BaseE->getExprLoc(), Place);
         reporter.addDiags(diags);
       }
     }
@@ -4570,8 +5050,9 @@ void TransferFunctions::VisitDeclStmt(DeclStmt *DS) {
             ElemTy = AT->getElementType();
           if (const auto *ILE = dyn_cast<InitListExpr>(Init)) {
             NullInitTest IsNullState = stateNullInitTest();
-            if (ILE->getNumInits() == 0 ||
-                isAllNullInits(OS.ctx, ILE, ElemTy, IsNullState)) {
+            if (!ElemTy->isOwnedStruct() &&
+                (ILE->getNumInits() == 0 ||
+                 isAllNullInits(OS.ctx, ILE, ElemTy, IsNullState))) {
               stat.setArrayAggregate(VD, nullptr, Ownership::Status::Null);
             } else if (const RecordType *RT =
                            dyn_cast<RecordType>(ElemTy.getCanonicalType())) {
@@ -4901,6 +5382,13 @@ void TransferFunctions::HandleDREPlaceUse(FieldKey Place, SourceLocation Loc) {
       }
       SmallVector<OwnershipDiagInfo> diags =
           stat.checkSFieldUse(VD, Loc, Place, op == GetAddr);
+      if (op == GetAddr && isAddrMut) {
+        // Unlike checkSUse, checkSFieldUse does not model mutable borrows.
+        // The borrowed field and its descendants may acquire ownership.
+        if (diags.empty())
+          stat.setArrayAggregate(VD, Place, Ownership::Status::Owned);
+        isAddrMut = false;
+      }
       reporter.addDiags(diags);
     }
   }
@@ -5065,6 +5553,9 @@ void OwnershipImpl::MaybeSetNull(const CFGBlock *block, const CFGBlock *cur,
   auto RelearnNonNull = [&](const Expr *E) {
     if (!E || !StatementCondition)
       return;
+    // A nonnull Take address says nothing about ownership of its referent.
+    if (E->IgnoreParenImpCasts()->getType().isTakePointer())
+      return;
     bsc::PlaceBuilder PB(ctx);
     const bsc::Place *Place = nullptr;
     if (!PeelHostAndFieldPlace(PB, E, Place) ||
@@ -5077,16 +5568,14 @@ void OwnershipImpl::MaybeSetNull(const CFGBlock *block, const CFGBlock *cur,
 
   if (cur->succ_begin()[0] == block) {
     // block is True branch
-    for (const Expr *E : Info.nullCheckedExprs)
-      status.setToNull(E, ctx);
+    applyNullFacts(Info, true, status, ctx);
     for (const Expr *E : Info.presentCheckedExprs)
       RelearnNonNull(E);
     if (ArrElemIsArray && !ArrElemNonNull && CoversWholeArray)
       status.setToNull(ArrElem, ctx);
   } else if (cur->succ_begin()[1] == block) {
     // block is False branch, inversely set present checked exprs to null
-    for (const Expr *E : Info.presentCheckedExprs)
-      status.setToNull(E, ctx);
+    applyNullFacts(Info, false, status, ctx);
     for (const Expr *E : Info.nullCheckedExprs)
       RelearnNonNull(E);
     if (ArrElemIsArray && ArrElemNonNull && CoversWholeArray)
@@ -5274,13 +5763,12 @@ void clang::runOwnershipAnalysis(const FunctionDecl &fd, const CFG &cfg,
     }
   }
 
-  // Mark all owned parameter Owned at the entry
+  // Mark tracked parameters Owned at entry. Take parameters track their
+  // referents, not pointer storage.
   for (ParmVarDecl *PVD : fd.parameters()) {
-    if (IsTrackedType(PVD->getType())) {
-      if (const VarDecl *VD = dyn_cast<VarDecl>(PVD)) {
-        OS->blocksEndStatus[entry].init(VD, ctx);
-        OS->blocksEndStatus[entry].setToOwned(VD);
-      }
+    if (IsTrackedType(GetOwnershipObjectType(PVD))) {
+      OS->blocksEndStatus[entry].init(PVD, ctx);
+      OS->blocksEndStatus[entry].setToOwned(PVD);
     }
   }
 
@@ -5423,19 +5911,18 @@ void clang::runOwnershipAnalysis(const FunctionDecl &fd, const CFG &cfg,
         continue;
       OwnershipDiagInfo DI(FS->getEndLoc(),
                            OwnershipDiagKind::ArrayElemPathInconsistent,
-                           VD->getNameAsString());
+                           GetOwnershipObjectName(VD));
       reporter.addDiagInfo(DI);
     }
   }
 
-  // check ownership rules of function parameters
+  const auto &ExitState = OS->blocksEndStatus[exit];
   for (ParmVarDecl *PVD : fd.parameters()) {
-    if (const VarDecl *VD = dyn_cast<VarDecl>(PVD)) {
-      SmallVector<OwnershipDiagInfo> diags =
-          OS->blocksEndStatus[exit].checkMemoryLeak(
-              VD, fd.getSourceRange().getEnd(), isDestructor);
-      reporter.addDiags(diags);
-    }
+    auto Diags = PVD->getType().isTakePointer()
+                     ? ExitState.checkTakeConsumed(PVD, fd.getEndLoc())
+                     : OS->blocksEndStatus[exit].checkMemoryLeak(
+                           PVD, fd.getEndLoc(), isDestructor);
+    reporter.addDiags(Diags);
   }
 
   delete OS;

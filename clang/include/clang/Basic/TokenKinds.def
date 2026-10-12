@@ -263,6 +263,7 @@ PUNCTUATOR(greatergreatergreater, ">>>")
 // BSC support
 PUNCTUATOR(ampmut,            "&_Mut")
 PUNCTUATOR(ampconst,          "&_Const")
+PUNCTUATOR(amptake,           "&_Take")
 #endif
 
 // C99 6.4.1: Keywords.  These turn into kw_* tokens.
@@ -507,6 +508,7 @@ KEYWORD(__auto_type                 , KEYALL)
 KEYWORD(_Async                      , KEYBSC)
 KEYWORD(_Await                      , KEYBSC)
 KEYWORD(_Owned                      , KEYBSC)
+KEYWORD(_Take                       , KEYBSC)
 KEYWORD(_Borrow                     , KEYBSC)
 KEYWORD(_ArrayElem                  , KEYBSC)
 KEYWORD(_Trait                      , KEYBSC)

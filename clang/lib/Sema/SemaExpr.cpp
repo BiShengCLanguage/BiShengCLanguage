@@ -1178,6 +1178,11 @@ ExprResult Sema::DefaultVariadicArgumentPromotion(Expr *E, VariadicCallType CT,
 
   E = ExprRes.get();
 
+#if ENABLE_BSC
+  if (getLangOpts().BSC && E->getType().isTakePointer())
+    return ExprError(Diag(E->getExprLoc(), diag::err_take_variadic_argument)
+                     << E->getSourceRange());
+#endif
   // Diagnostics regarding non-POD argument types are
   // emitted along with format string checking in Sema::CheckFunctionCall().
   if (isValidVarArgType(E->getType()) == VarArgKind::Undefined) {
@@ -5490,7 +5495,7 @@ Sema::CreateBuiltinArraySubscriptExpr(Expr *Base, SourceLocation LLoc,
     QualType BaseType = Base->getType();
     // Only _ArrayElem pointers may be subscripted.
     if (!BaseType.isArrayElemQualified()) {
-      if (BaseType.isOwnedPointer())
+      if (BaseType.isOwnedPointer() || BaseType.isTakePointer())
         return ExprError(Diag(LLoc, diag::err_bsc_op_not_supported)
                          << "array subscript" << BaseType
                          << Base->getSourceRange());
@@ -6633,7 +6638,8 @@ const FunctionProtoType *FPT =
         MaybeCreateImplicitMutableReborrow(thisQPT, ImplicitArg);
     if (MutableReborrow.isInvalid())
       return true;
-    ImplicitArg = MutableReborrow.get();
+    ImplicitArg =
+        MaybeCreateImplicitTakeForwarding(thisQPT, MutableReborrow.get());
     bool isNeedCast = CheckNeedCastQualifiedType(ImplicitArg->getType(), thisQPT);
     if (isNeedCast) {
       ImplicitArg = ImplicitCastExpr::Create(
@@ -7834,6 +7840,10 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
     TheCall->computeDependence();
   }
 
+#if ENABLE_BSC
+  if (getLangOpts().BSC && CheckTakeCallArguments(TheCall))
+    return ExprError();
+#endif
   if (CXXMethodDecl *Method = dyn_cast_or_null<CXXMethodDecl>(FDecl))
     if (Method->isImplicitObjectMemberFunction())
       return ExprError(Diag(LParenLoc, diag::err_member_call_without_object)
@@ -8991,18 +9001,13 @@ static QualType checkConditionalPointerCompatibility(Sema &S, ExprResult &LHS,
 
   if (CompositeTy.isNull()) {
 #if ENABLE_BSC
-    // In a BSC safe zone, incompatible pointer pointee types have no sound
-    // common type, and the GCC-style void* fallback would only surface later
-    // as a confusing "conversion from 'void *' to 'T *_Borrow' is forbidden"
-    // error (the safe zone forbids that implicit void* result). Diagnose the
-    // operands directly instead. Outside the safe zone we keep the
-    // GCC-compatible void* + warning behavior. This only fires after
-    // mergeTypes has actually failed to find a composite type, so legal CVR
-    // merges (e.g. 'const int *' <-> 'int *') are unaffected.
+    // Only reject after mergeTypes fails, so valid CVR merges are unaffected.
+    // Owned/Borrow/Take pointers must not lose their kind through the void*
+    // fallback. Raw pointers retain that fallback outside safe zones.
     if (S.getLangOpts().BSC) {
       // Both arms already have the same kind here (see the callers).
       if (LHSTy.isOwnedPointer() || LHSTy.isBorrowPointer() ||
-          S.IsInSafeZone()) {
+          LHSTy.isTakePointer() || S.IsInSafeZone()) {
         S.Diag(Loc, diag::err_typecheck_cond_incompatible_operands)
             << LHSTy << RHSTy << LHS.get()->getSourceRange()
             << RHS.get()->getSourceRange();
@@ -10893,11 +10898,13 @@ AssignConvertType Sema::CheckSingleAssignmentConstraints(QualType LHSType,
       CheckAssignmentConstraints(LHSType, RHS, Kind, ConvertRHS);
 #if ENABLE_BSC
 
-  if (getLangOpts().BSC && ConvertRHS &&
-      result == AssignConvertType::Compatible) {
-    RHS = MaybeCreateImplicitMutableReborrow(LHSType, RHS.get());
-    if (RHS.isInvalid())
-      return AssignConvertType::Incompatible;
+  if (getLangOpts().BSC && ConvertRHS && IsAssignConvertCompatible(result)) {
+    if (result == AssignConvertType::Compatible) {
+      RHS = MaybeCreateImplicitMutableReborrow(LHSType, RHS.get());
+      if (RHS.isInvalid())
+        return AssignConvertType::Incompatible;
+    }
+    RHS = MaybeCreateImplicitTakeForwarding(LHSType, RHS.get());
   }
 #endif
 
@@ -12169,7 +12176,8 @@ static bool bscPointerForbidsArithmetic(QualType QT) {
   if (!QT->isPointerType())
     return false;
   BSCPointerProperties P = QT.getBSCPointerProperties();
-  return P.Kind == BPK_Owned || (P.Kind == BPK_Borrow && !P.ArrayElem);
+  return P.Kind == BPK_Owned || P.Kind == BPK_Take ||
+         (P.Kind == BPK_Borrow && !P.ArrayElem);
 }
 
 static bool checkBSCPointerArithmetic(Sema &S, ExprResult &LHS,
@@ -15174,6 +15182,16 @@ static void CheckIdentityFieldAssignment(Expr *LHSExpr, Expr *RHSExpr,
   }
 }
 
+#if ENABLE_BSC
+static bool checkTakeAssignment(Sema &S, const Expr *LHS, SourceLocation Loc) {
+  const Expr *Target = LHS->IgnoreParenImpCasts();
+  if (!Target->getType().isTakePointer())
+    return false;
+
+  S.Diag(Loc, diag::err_take_parameter_reassign) << LHS->getSourceRange();
+  return true;
+}
+#endif
 // C99 6.5.16.1
 QualType Sema::CheckAssignmentOperands(Expr *LHSExpr, ExprResult &RHS,
                                        SourceLocation Loc,
@@ -15181,6 +15199,10 @@ QualType Sema::CheckAssignmentOperands(Expr *LHSExpr, ExprResult &RHS,
                                        BinaryOperatorKind Opc) {
   assert(!LHSExpr->hasPlaceholderType(BuiltinType::PseudoObject));
 
+#if ENABLE_BSC
+  if (getLangOpts().BSC && checkTakeAssignment(*this, LHSExpr, Loc))
+    return QualType();
+#endif
   // Verify that LHS is a modifiable lvalue, and emit error if not.
   if (CheckForModifiableLvalue(LHSExpr, Loc, *this))
     return QualType();
@@ -15821,6 +15843,14 @@ QualType Sema::CheckAddressOfOperand(ExprResult &OrigOp, SourceLocation OpLoc) {
 
   assert(!OrigOp.get()->hasPlaceholderType());
 
+#if ENABLE_BSC
+  if (getLangOpts().BSC && OrigOp.get()->getType().isTakePointer())
+    if (auto *DRE = dyn_cast<DeclRefExpr>(OrigOp.get()->IgnoreParenImpCasts()))
+      if (isa<ParmVarDecl>(DRE->getDecl())) {
+        Diag(OpLoc, diag::err_take_parameter_address);
+        return QualType();
+      }
+#endif
   // Make sure to ignore parentheses in subsequent checks
   Expr *op = OrigOp.get()->IgnoreParens();
 
@@ -16193,6 +16223,7 @@ static inline UnaryOperatorKind ConvertTokenKindToUnaryOpcode(
   case tok::kw___imag:    Opc = UO_Imag; break;
   case tok::kw___extension__: Opc = UO_Extension; break;
 #if ENABLE_BSC
+  case tok::amptake:      Opc = UO_AddrTake; break;
   case tok::ampmut:       Opc = UO_AddrMut; break;
   case tok::ampconst:     Opc = UO_AddrConst; break;
 #endif
@@ -17158,6 +17189,26 @@ static bool isOverflowingIntegerType(ASTContext &Ctx, QualType T) {
   return Ctx.getIntWidth(T) >= Ctx.getIntWidth(Ctx.IntTy);
 }
 
+#if ENABLE_BSC
+QualType Sema::GetTakeAddressOperandQualType(ExprResult &Input,
+                                           SourceLocation OpLoc) {
+  Expr *InputExpr = Input.get();
+  if (!InputExpr->isTypeDependent() &&
+      InputExpr->getType()->isFunctionType()) {
+    Diag(OpLoc, diag::err_mut_or_const_expr_func) << "'&_Take'" << 0;
+    return QualType();
+  }
+  if (IsInEvaluatedSafeZone())
+    if (auto *VD = dyn_cast_or_null<VarDecl>(getPrimaryDecl(InputExpr)))
+      if (VD->hasGlobalStorage()) {
+        Diag(OpLoc, diag::err_safe_mut) << InputExpr->getSourceRange();
+        return QualType();
+      }
+  BSCPointerProperties P;
+  P.Kind = BPK_Take;
+  return Context.getPointerType(InputExpr->getType(), P);
+}
+#endif
 ExprResult Sema::CreateBuiltinUnaryOp(SourceLocation OpLoc,
                                       UnaryOperatorKind Opc, Expr *InputExpr,
                                       bool IsAfterAmp) {
@@ -17216,6 +17267,7 @@ ExprResult Sema::CreateBuiltinUnaryOp(SourceLocation OpLoc,
       resultType = GetBorrowAddressOperandQualType(Input.get()->getType(), Input,
                                                    InputExpr, Opc, OpLoc);
       break;
+    case UO_AddrTake:
     case UO_AddrMut:
     case UO_AddrConst:
 #endif
@@ -17224,8 +17276,13 @@ ExprResult Sema::CreateBuiltinUnaryOp(SourceLocation OpLoc,
       CheckAddressOfNoDeref(InputExpr);
       RecordModifiableNonNullParam(*this, InputExpr);
 #if ENABLE_BSC
-      resultType = GetBorrowAddressOperandQualType(resultType, Input, InputExpr,
-                                                   Opc, OpLoc);
+      if (!resultType.isNull()) {
+        if (Opc == UO_AddrMut || Opc == UO_AddrConst)
+          resultType = GetBorrowAddressOperandQualType(resultType, Input,
+                                                       InputExpr, Opc, OpLoc);
+        else if (Opc == UO_AddrTake)
+          resultType = GetTakeAddressOperandQualType(Input, OpLoc);
+      }
 #endif
       break;
     case UO_Deref: {
@@ -17566,14 +17623,15 @@ ExprResult Sema::BuildUnaryOp(Scope *S, SourceLocation OpLoc,
       return ExprError();
   }
 
-  // BSC: Check for mutable borrow of string literals (UB)
-  if (getLangOpts().BSC && Opc == UO_AddrMut) {
+  // String literal storage must not be exposed through mutable borrow or Take.
+  if (getLangOpts().BSC && (Opc == UO_AddrMut || Opc == UO_AddrTake)) {
     Expr *InputIgnored = Input->IgnoreParenImpCasts();
 
-    // Direct case: &mut "string"
+    // Direct address of a string literal.
     if (isa<StringLiteral>(InputIgnored)) {
-      Diag(OpLoc, diag::err_mut_borrow_string_literal)
-        << Input->getSourceRange();
+      Diag(OpLoc, Opc == UO_AddrTake ? diag::err_take_string_literal
+                                   : diag::err_mut_borrow_string_literal)
+          << Input->getSourceRange();
       return ExprError();
     }
 
@@ -17585,9 +17643,12 @@ ExprResult Sema::BuildUnaryOp(Scope *S, SourceLocation OpLoc,
       StorageBase = ASE->getBase();
     }
     if (StorageBase && isPointerRootedInStringLiteral(StorageBase)) {
-      Diag(OpLoc, diag::err_mut_borrow_string_literal_indirect)
-          << InputIgnored->getType().getUnqualifiedType().getAsString()
-          << Input->getSourceRange();
+      if (Opc == UO_AddrTake)
+        Diag(OpLoc, diag::err_take_string_literal) << Input->getSourceRange();
+      else
+        Diag(OpLoc, diag::err_mut_borrow_string_literal_indirect)
+            << InputIgnored->getType().getUnqualifiedType().getAsString()
+            << Input->getSourceRange();
       return ExprError();
     }
   }
@@ -18881,6 +18942,18 @@ bool Sema::DiagnoseAssignmentResult(AssignConvertType ConvTy,
     }
     break;
   }
+  case AssignConvertType::IncompatibleTakePointer: {
+    bool OuterTakeDiffers = DstType.isTakePointer() != SrcType.isTakePointer();
+    if (!OuterTakeDiffers &&
+        (DstType->isFunctionPointerType() || SrcType->isFunctionPointerType()))
+      DiagKind = diag::err_take_funcPtr_incompatible;
+    else
+      DiagKind = diag::err_take_qualcheck_incompatible;
+    BSCFirstType = SrcType;
+    BSCSecondType = DstType;
+    isInvalid = true;
+    break;
+  }
   case AssignConvertType::IncompatibleBSCSafeZone:
     return true;
 #endif
@@ -18908,7 +18981,8 @@ bool Sema::DiagnoseAssignmentResult(AssignConvertType ConvTy,
   }
 #if ENABLE_BSC
   if (ConvTy == AssignConvertType::IncompatibleOwnedPointer ||
-      ConvTy == AssignConvertType::IncompatibleBorrowPointer) {
+      ConvTy == AssignConvertType::IncompatibleBorrowPointer ||
+      ConvTy == AssignConvertType::IncompatibleTakePointer) {
     FirstType = BSCFirstType;
     SecondType = BSCSecondType;
   }

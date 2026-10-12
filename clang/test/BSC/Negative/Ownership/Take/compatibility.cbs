@@ -1,0 +1,56 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+// Take is sticky in ordinary declarations, including callback parameters.
+void fn(int *_Take p); // expected-note {{previous declaration is here}}
+void fn(int *p); // expected-error {{conflicting types for 'fn'}}
+void fn1(void (*cb)(int *_Take)); // expected-note {{previous declaration is here}}
+void fn1(void (*cb)(int *)); // expected-error {{conflicting types for 'fn1'}}
+
+// Matching outer kinds do not make distinct pointees or nullability compatible.
+_Safe void fn2(int *_Take p); // expected-note {{previous declaration is here}}
+_Safe void fn2(float *_Take p); // expected-error {{conflicting types for 'fn2'}}
+void fn3(int *_Owned _Nonnull *_Take p); // expected-note {{previous declaration is here}}
+void fn3(int *_Owned _Nullable *_Take p); // expected-error {{conflicting types for 'fn3'}}
+
+// Refinement may omit Take on the unsafe side, but cannot replace its kind.
+void fn4(int *_Borrow p); // expected-note {{previous declaration had parameter of type 'int *_Borrow'}}
+_Safe void fn4(int *_Take p); // expected-error {{redeclaration of 'fn4' has incompatible parameter type 'int *_Take'}}
+// Refinement is directional: the unsafe declaration cannot introduce Take.
+void fn5(int *_Take p); // expected-note {{previous declaration had parameter of type 'int *_Take'}}
+_Safe void fn5(int *p); // expected-error {{redeclaration of 'fn5' has incompatible parameter type 'int *'}}
+
+void fn6(int *p);
+void fn7(int *_Take p);
+// Function names and pointer values both retain Take in their signatures.
+void test(void (*cb)(int *_Take)) {
+  void (*p)(int *_Take) = fn6; // expected-error {{incompatible _Take function pointer types, cannot cast 'void (int *)' to 'void (*)(int *_Take)'}}
+  void (*q)(int *) = cb; // expected-error {{incompatible _Take function pointer types, cannot cast 'void (*)(int *_Take)' to 'void (*)(int *)'}}
+  void (*r)(float *_Take) = fn7; // expected-error {{conversion from type 'void (*)(int *_Take)' to 'void (*)(float *_Take)' is forbidden}}
+}
+
+// Unsafe function-pointer casts are allowed; safe casts cannot erase Take.
+_Safe void test1(void (*cb)(int *_Take)) {
+  void (*p)(int *) = (void (*)(int *))cb; // expected-error {{conversion from type 'void (*)(int *_Take)' to 'void (*)(int *)' is forbidden}}
+}
+
+_Safe void fn8(int *_Take p); // expected-note {{passing argument to parameter 'p' here}}
+_Safe void test2(int *_Take p, int *q) {
+  int *q1 = (int *)p; // expected-error {{conversion from type 'int *_Take' to 'int *' is forbidden in the safe zone}}
+  int *q2 = p; // expected-error {{conversion from type 'int *_Take' to 'int *' is forbidden in the safe zone}}
+  fn8(q); // expected-error {{conversion from type 'int *' to 'int *_Take' is forbidden in the safe zone}}
+}
+
+void fn9(int *_Take p); // expected-note 2 {{passing argument to parameter 'p' here}}
+void test3(int *_Take p, int *_Owned q, int *_Borrow r) {
+  int *_Owned p1 = p; // expected-error {{incompatible _Take types, cannot cast 'int *_Take' to 'int *_Owned'}}
+  int *_Borrow p2 = p; // expected-error {{incompatible _Take types, cannot cast 'int *_Take' to 'int *_Borrow'}}
+  int *_Owned p3 = (int *_Owned)p; // expected-error {{incompatible _Take types, cannot cast 'int *_Take' to 'int *_Owned'}}
+  int *_Borrow p4 = (int *_Borrow)p; // expected-error {{incompatible _Take types, cannot cast 'int *_Take' to 'int *_Borrow'}}
+  fn9(q); // expected-error {{incompatible _Take types, cannot cast 'int *_Owned' to 'int *_Take'}}
+  fn9(r); // expected-error {{incompatible _Take types, cannot cast 'int *_Borrow' to 'int *_Take'}}
+}
+
+// Incompatible Take arms must not fall back to a raw void pointer.
+void *test4(int c, int *_Take p, float *_Take q) {
+  return c ? p : q; // expected-error {{incompatible operand types ('int *_Take' and 'float *_Take')}}
+}

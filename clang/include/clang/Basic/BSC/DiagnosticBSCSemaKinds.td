@@ -127,8 +127,9 @@ def err_typecheck_multi_level_borrow_func : Error<"function return type cannot c
   BSCOutOfScope;
 def err_typecheck_borrow_subscript : Error<"subscript of _Borrow pointer is not allowed">,
   BSCDiag<"BOR", 13>;
-def err_owned_and_borrow_conflict : Error<"cannot combine '_Owned' and '_Borrow' qualifiers on the same type">,
-  BSCDiag<"OWN", 23>;
+def err_bsc_kind_conflict : Error<
+  "cannot combine '%0' and '%1' qualifiers on the same type">,
+  BSCDiag<"OWN", 23, "Exclusive on one pointer level.">;
 def err_bsc_qualifier_in_knr_function : Error<
   "type with '%0' semantics is not allowed in a K&R-style function definition">,
   BSCDiag<"OWN", 37>;
@@ -674,8 +675,57 @@ def err_bsc_nullptr_cast : Error<
   BSCDiag<"NULLABLE", 5>;
 
 // BSC analysis gating.
+def err_take_string_literal : Error<
+  "cannot take the address of string literal storage with '&_Take'; "
+  "string literals are immutable">,
+  BSCDiag<"OWN", 77>;
+def err_take_not_consumed : Error<
+  "ownership of '%0' must be consumed before returning">,
+  BSCDiag<"OWN", 70>;
+def err_take_access_owned : Error<
+  "cannot access members of an ownership member "
+  "through '_Take' parameter '%0'">,
+  BSCDiag<"OWN", 71>;
+
 def warn_bsc_analysis_skipped : Warning<
   "function %0 was not analyzed because of earlier errors; fix the other "
   "errors and recompile">,
   BSCOutOfScope,
   InGroup<BSCAnalysisSkipped>;
+
+// Take pointer types.
+def err_take_invalid_position : Error<
+  "'_Take' is only allowed on the outermost pointer">,
+  BSCDiag<"OWN", 53>;
+def err_take_non_parameter : Error<
+  "'_Take' is only allowed on function parameters">,
+  BSCDiag<"OWN", 72>;
+def err_take_arrayelem_conflict : Error<
+  "'_ArrayElem' cannot be combined with '_Take'">,
+  BSCDiag<"OWN", 54>;
+def err_take_nullable_conflict : Error<
+  "'_Nullable' cannot be combined with '_Take'">,
+  BSCDiag<"OWN", 62>;
+
+// Take expression construction and use.
+def err_take_argument_context : Error<
+  "'&_Take' expression is only allowed as a direct argument of a function call">,
+  BSCDiag<"OWN", 58>;
+def err_take_argument_form : Error<
+  "unsupported '_Take' argument">,
+  BSCDiag<"OWN", 76>;
+def note_take_argument_direct : Note<
+  "pass the '_Take' pointer directly to the function">;
+def err_take_variadic_argument : Error<
+  "'_Take' pointers cannot be passed as variadic arguments">,
+  BSCDiag<"OWN", 75>;
+def err_take_qualcheck_incompatible : Error<
+  "incompatible _Take types, cannot cast %0 to %1">,
+  BSCDiag<"OWN", 60>;
+def err_take_funcPtr_incompatible : Error<
+  "incompatible _Take function pointer types, cannot cast %0 to %1">,
+  BSCOutOfScope;
+def err_take_parameter_reassign : Error<"cannot reassign a Take parameter">,
+  BSCDiag<"OWN", 73>;
+def err_take_parameter_address : Error<"cannot take the address of a Take parameter">,
+  BSCDiag<"OWN", 74>;

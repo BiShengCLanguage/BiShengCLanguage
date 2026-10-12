@@ -784,6 +784,10 @@ enum class AssignConvertType {
     /// with different base types
     IncompatibleBorrowPointer,
 
+    /// IncompatibleTakePointer - The conversion has incompatible outermost
+    /// _Take qualification or mismatched _Take qualifiers in function signatures.
+    IncompatibleTakePointer,
+
     /// IncompatibleBSCSafeZone - unsafe convert in the bsc safe zone.
     IncompatibleBSCSafeZone,
 #endif
@@ -8159,6 +8163,16 @@ public:
   bool getBSCFunctionProtoPair(QualType LHSType, Expr *RHSExpr,
                                const FunctionProtoType *&LHS,
                                const FunctionProtoType *&RHS);
+  /// Diagnose invalid _Take placement and return true if a violation is found.
+  bool DiagnoseTakeDeclarationTypeError(QualType T, SourceLocation Loc,
+                                        bool IsParameter = false);
+  bool CheckTakeCallArguments(CallExpr *Call);
+  void CheckTakeAddressUsage(Stmt *Node);
+  bool CheckTakeQualTypeCStyleCast(QualType DestType, QualType SrcType);
+  bool CheckTakeQualTypeCStyleCast(QualType DestType, QualType SrcType,
+                                 SourceLocation Loc);
+  bool CheckTakeQualTypeAssignment(QualType LHSType, QualType RHSType);
+  bool CheckTakeQualTypeAssignment(QualType LHSType, Expr *RHS);
   AssignConvertType CheckBSCQualTypeAssignment(QualType LHSType, ExprResult &RHS);
   AssignConvertType CheckBSCFunctionPointerType(QualType LHSType, Expr *RHSExpr);
   bool isBorrowArrayDecayTypeMatch(QualType SrcArrayType,
@@ -8231,6 +8245,7 @@ public:
   /// copied into another mutable borrow value.
   ExprResult MaybeCreateImplicitMutableReborrow(QualType DestType,
                                                 Expr *Source);
+  Expr *MaybeCreateImplicitTakeForwarding(QualType DestType, Expr *Source);
   bool CheckBorrowFunctionType(QualType ReturnTy, ArrayRef<QualType> ParamTys,
                                SourceLocation SL);
   bool CheckEnsureInitFunctionPointerType(const FunctionProtoType *LHS,
@@ -8245,6 +8260,7 @@ public:
                                            const Expr *InputExpr,
                                            UnaryOperatorKind &Opc,
                                            SourceLocation OpLoc);
+  QualType GetTakeAddressOperandQualType(ExprResult &Input, SourceLocation OpLoc);
   OverloadedOperatorKind getOperatorKindByDeclarator(Declarator &D);
   bool CheckComparisonKindOperatorFunReturnType(FunctionDecl *FnDecl);
   bool CheckBSCOverloadedOperatorDeclaration(FunctionDecl *FnDecl);

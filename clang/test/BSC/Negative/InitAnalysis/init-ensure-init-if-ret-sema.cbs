@@ -35,6 +35,7 @@ int arr_param_unsized(int __attribute__((ensure_init_if_ret(0))) p[]);
 int const_pointee(const int *__attribute__((ensure_init_if_ret(0))) p); // expected-error {{attribute only applies to raw pointer or mutable borrow parameters to a non-const type}}
 int const_borrow(const int *_Borrow __attribute__((ensure_init_if_ret(0))) p); // expected-error {{attribute only applies to raw pointer or mutable borrow parameters to a non-const type}}
 int owned_param(int *_Owned __attribute__((ensure_init_if_ret(0))) p); // expected-error {{attribute only applies to raw pointer or mutable borrow parameters to a non-const type}}
+int take_param(int *_Take __attribute__((ensure_init_if_ret(0))) p); // expected-error {{attribute only applies to raw pointer or mutable borrow parameters to a non-const type}}
 
 int raw_ok(int *__attribute__((ensure_init_if_ret(0))) p);
 int borrow_ok(int *_Borrow __attribute__((ensure_init_if_ret(0))) p);

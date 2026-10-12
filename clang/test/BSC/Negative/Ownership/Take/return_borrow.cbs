@@ -1,0 +1,70 @@
+// RUN: %clang_cc1 -verify %s
+
+// The extra Borrow parameter keeps these tests focused on return lifetimes.
+
+// Copying an inner immutable Borrow cannot extend it to the return lifetime.
+const int *_Borrow test1(const int *_Borrow *_Take p, const int *_Borrow q) {
+  return *p; // expected-error {{lifetime may not live long enough}}
+}
+
+// An immutable reborrow retains the inner Borrow's lifetime bound too.
+const int *_Borrow test2(const int *_Borrow *_Take p, const int *_Borrow q) {
+  return &_Const **p; // expected-error {{lifetime may not live long enough}}
+}
+
+// Borrow fields inside a Take pointee cannot escape through the return value.
+struct S { const int *_Borrow r; };
+const int *_Borrow test3(struct S *_Take p, const int *_Borrow q) {
+  return p->r; // expected-error {{lifetime may not live long enough}}
+}
+
+// Returning a mutable Borrow implicitly reborrows through the Take source.
+int *_Borrow test4(int *_Borrow *_Take p, int *_Borrow q) {
+  return *p; // expected-error 2 {{lifetime may not live long enough}}
+}
+
+// An explicit mutable reborrow has the same return lifetime constraint.
+int *_Borrow test5(int *_Borrow *_Take p, int *_Borrow q) {
+  return &_Mut **p; // expected-error 2 {{lifetime may not live long enough}}
+}
+
+// The return restriction also covers Borrow regions beyond the second level.
+const int *_Borrow test6(const int *_Borrow *_Borrow *_Take p,
+                        const int *_Borrow q) {
+  return **p; // expected-error {{lifetime may not live long enough}}
+}
+
+// Borrow pointers stored in a Take array cannot escape as return values.
+const int *_Borrow test7(const int *_Borrow (*_Take p)[2], const int *_Borrow q) {
+  return (*p)[1]; // expected-error {{lifetime may not live long enough}}
+}
+
+// The same restriction applies to elements of a Borrow array field.
+struct T { const int *_Borrow q[2]; };
+const int *_Borrow test8(struct T *_Take p, const int *_Borrow q) {
+  return p->q[1]; // expected-error {{lifetime may not live long enough}}
+}
+
+// A local mutable reborrow cannot extend the Take source to the return.
+int *_Borrow test9(int *_Take p, int *_Borrow q) {
+  int *_Borrow r = &_Mut *p; // expected-error {{lifetime may not live long enough}}
+  return r;
+}
+
+// Reborrowing the Take pointer locally preserves its inner Borrow's bound.
+const int *_Borrow test10(const int *_Borrow *_Take p, const int *_Borrow q) {
+  const int *_Borrow *_Borrow r = &_Mut *p; // expected-error {{lifetime may not live long enough}}
+  return *r;
+}
+
+// Copying an inner immutable Borrow into a local does not permit returning it.
+const int *_Borrow test11(const int *_Borrow *_Take p, const int *_Borrow q) {
+  const int *_Borrow r = *p; // expected-error {{lifetime may not live long enough}}
+  return r;
+}
+
+// An implicit mutable reborrow into a local retains both source region bounds.
+int *_Borrow test12(int *_Borrow *_Take p, int *_Borrow q) {
+  int *_Borrow r = *p; // expected-error 2 {{lifetime may not live long enough}}
+  return r;
+}

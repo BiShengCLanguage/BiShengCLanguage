@@ -1,0 +1,12 @@
+// RUN: %clang_cc1 -verify %s
+// expected-no-diagnostics
+
+void use(int *_Borrow, int *const _Owned _Nullable *_Borrow);
+
+// Borrowing an untracked scalar must not make the next const borrow mutable.
+// The null owned pointer must remain null, without a spurious scope-end leak.
+void example(void) {
+  int x = 0;
+  int *_Owned _Nullable q = nullptr;
+  use(&_Mut x, &_Const q);
+}

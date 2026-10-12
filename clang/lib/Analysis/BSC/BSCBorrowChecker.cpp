@@ -100,7 +100,7 @@ llvm::raw_ostream &operator<<(llvm::raw_ostream &OS, const Ty *T) {
     break;
   case Ty::TyKind::Pointer:
     OS << "Pointer(" << T->getQualType().getAsString();
-    if (T->isBorrowPointer())
+    if (T->isBorrowPointer() || T->isTakePointer())
       OS << ", region=" << T->getRegion().Name;
     OS << ", pointee=" << T->getPointee() << ")";
     break;
@@ -263,7 +263,8 @@ namespace {
 // looking through `_Owned` pointers (an owner's pointee belongs to the value)
 // but never through raw ones.
 bool IsTrackedType(QualType type) {
-  return type.isOrContainsBorrow(BSCLookThrough::OwnedPointers);
+  return type.isTakePointer() ||
+         type.isOrContainsBorrow(BSCLookThrough::OwnedPointers);
 }
 
 } // namespace
@@ -328,7 +329,7 @@ Ty *Ty::Create(const Environment &Env, QualType QT,
     Type = Type.getCanonicalType();
 
     if (Type->isPointerType()) {
-      if (Type.isBorrowQualified()) {
+      if (Type.isBorrowQualified() || Type.isTakePointer()) {
         const RegionName *RN = nullptr;
         if (UseTrackedRegions) {
           assert(NextRegion < Regions.size() &&
@@ -444,7 +445,8 @@ private:
             ComputeNumRegions(Ctx, ParamTy, RecordRegionLayouts);
         Environment::RegionMapValueTy Regions;
         if (NumParamRegions != 0) {
-          Regions.push_back(SharedRegion);
+          Regions.push_back(ParamTy.isTakePointer() ? RegionName::Create()
+                                                   : SharedRegion);
           for (unsigned I = 1; I < NumParamRegions; ++I)
             Regions.push_back(RegionName::Create());
         }
@@ -456,8 +458,8 @@ private:
   }
 
   void CreateFunctionSignatureRegions(const FunctionDecl &FD) {
-    // Every tracked parameter shares its outer region. Inner regions remain
-    // parameter-specific and are marked free below.
+    // Borrow parameters share their outer region. Take sources have independent
+    // free outer regions; inner Borrow regions follow the usual signature rules.
     RegionName SharedRegion = RegionName::Create();
     // Note: To keep SharedRegion non-free when the return type is untracked,
     // enable this unconditional insertion and remove the conditional one at
@@ -475,7 +477,11 @@ private:
       HasMultiLevelParam |= NumParamRegions >= 2;
 
       Environment::RegionMapValueTy ParamRegions;
-      ParamRegions.push_back(SharedRegion);
+      ParamRegions.push_back(PVD->getType().isTakePointer()
+                                 ? RegionName::Create()
+                                 : SharedRegion);
+      if (PVD->getType().isTakePointer())
+        FreeRegions.push_back(ParamRegions.front());
       for (unsigned I = 1; I < NumParamRegions; ++I) {
         RegionName InnerRegion = RegionName::Create();
         ParamRegions.push_back(InnerRegion);
@@ -534,6 +540,7 @@ public:
     case UO_AddrMut:
     case UO_AddrConstDeref:
     case UO_AddrMutDeref:
+    case UO_AddrTake:
       CreateRegions(UO, 1);
       break;
     default:
@@ -763,8 +770,7 @@ Environment::Environment(const FunctionDecl &fd, const CFG &cfg,
       callExprParamRegions(std::move(RG.CallExprParamRegions)),
       recordRegionLayouts(std::move(RG.RecordRegionLayouts)),
       defVarianceMap(std::move(DVA.DefVarianceMap)),
-      freeRegions(std::move(RG.FreeRegions)),
-      reachability(cfg) {
+      freeRegions(std::move(RG.FreeRegions)), reachability(cfg) {
 #if DEBUG_PRINT
   printRegionMap();
 #endif
@@ -1584,7 +1590,7 @@ public:
     unsigned NumReturnRegions =
         ComputeNumRegions(Ctx, Env.fd.getReturnType());
     // A tracked return has at most one region and shares the first free region
-    // with the outermost region of every tracked parameter.
+    // with the first region of every tracked non-Take parameter.
     assert(NumReturnRegions <= Env.freeRegions.size() &&
            "return type should have precomputed free regions");
     llvm::SmallVector<const RegionName *, 2> ReturnRegions;
@@ -1751,6 +1757,10 @@ public:
     BorrowTy = Ty::CreatePointer(
         Ctx, UO->getType(), Env.getRegions(UO).front(),
         Sources.back()->getType());
+  }
+
+  void VisitUnaryAddrTake(const UnaryOperator *UO) {
+    VisitUnaryAddrMut(UO);
   }
 
   void VisitUnaryAddrMutDeref(const UnaryOperator *UO) {
@@ -2786,8 +2796,18 @@ void RegionCheck::createRegionVariable(RegionName RN) {
 }
 
 void RegionCheck::InitFreeRegions() {
-  for (unsigned I = 0; I < env.freeRegions.size(); ++I) {
-    RegionName RN = env.freeRegions[I];
+  // Inner regions of non-Take parameters outlive the shared signature region.
+  // Take's inner borrows must not escape through the return value.
+  for (const ParmVarDecl *PVD : env.fd.parameters()) {
+    if (PVD->getType().isTakePointer())
+      continue;
+    auto Regions = env.getRegions(PVD);
+    for (unsigned I = 1; I < Regions.size(); ++I)
+      infer.AddEndRegion(getRegionVariable(*Regions[I]),
+                         env.freeRegions.front());
+  }
+
+  for (RegionName RN : env.freeRegions) {
     auto It = regionMap.find(RN);
     assert(It != regionMap.end() &&
            "free region should already have a region variable");
@@ -2795,17 +2815,10 @@ void RegionCheck::InitFreeRegions() {
     for (const CFGBlock *block : env.cfg.const_nodes()) {
       if (!env.isReachable(block))
         continue;
-
-      for (CFGBlock::const_iterator it = block->begin(), ei = block->end();
-           it != ei; ++it) {
-        Point point = Point::Create(block, it);
-        infer.AddLivePoint(RV, point);
-      }
+      for (auto It = block->begin(), End = block->end(); It != End; ++It)
+        infer.AddLivePoint(RV, Point::Create(block, It));
     }
     infer.AddEndRegion(RV, RN);
-    // Every inner parameter region outlives the shared signature region.
-    if (I != 0)
-      infer.AddEndRegion(RV, env.freeRegions.front());
     infer.CapVar(RV);
   }
 }
@@ -2897,6 +2910,10 @@ void RegionCheck::RelateTypes(const Ty *A, Variance V, const Ty *B, Point P,
     if (A->isOwnedPointer() && B->isOwnedPointer()) {
       RelateTypes(A->getPointee(), V, B->getPointee(), P, DiagLoc);
     }
+    if (A->isTakePointer() && B->isTakePointer()) {
+      RelateRegions(A->getRegion(), V, B->getRegion(), P, DiagLoc);
+      RelateTypes(A->getPointee(), Variance::In, B->getPointee(), P, DiagLoc);
+    }
     // Stop at raw-pointer boundaries or mismatched pointer.
     return;
   }
@@ -2976,7 +2993,7 @@ void RegionCheck::AddReborrowConstraints(RegionName RN, const Place *Source,
     case Place::Kind::Deref:
     case Place::Kind::Index: {
       const Ty *BaseTy = Prefix->getBase()->getType();
-      if (BaseTy->isBorrowPointer()) {
+      if (BaseTy->isBorrowPointer() || BaseTy->isTakePointer()) {
         infer.AddOutLives(getRegionVariable(RN),
                           getRegionVariable(BaseTy->getRegion()), P, DiagLoc);
       }

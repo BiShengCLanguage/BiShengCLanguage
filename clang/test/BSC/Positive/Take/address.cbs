@@ -1,0 +1,135 @@
+// RUN: %clang_cc1 -triple x86_64-unknown-unknown -ast-dump %s | FileCheck %s
+// RUN: %clang_cc1 -triple x86_64-unknown-unknown -ast-print %s | FileCheck %s --check-prefix=PRINT
+// RUN: %clang_cc1 -triple x86_64-unknown-unknown -emit-pch -o %t %s
+// RUN: %clang_cc1 -x bsc -triple x86_64-unknown-unknown -include-pch %t -ast-dump-all /dev/null | FileCheck %s
+
+void fn(int *_Take p);
+void test(int *_Take p, int *raw) {
+  int x = 0;
+  int _TakeX = 0;
+  int *r = &_TakeX;
+  int _Take\u03BB = 0;
+  int *r1 = &_Take\u03BB;
+  int _Const = 0;
+  int _Mut = 0;
+  fn(&_Take _Const);
+  fn(& _Take _Const);
+  fn(&_Take _Mut);
+  fn(& _Take _Mut);
+  fn(&_Take x);
+  (void)(&_Mut x);
+  (void)(&_Const x);
+  fn(& _Take x);
+  fn(((&_Take x)));
+  fn(&_Take *raw);
+  if (p != nullptr) {
+    int *_Borrow q = &_Mut *p;
+    const int *_Borrow r = &_Const *p;
+  }
+  int *q = (int *)p;
+  int c = p ? 1 : 0;
+  if (p) {}
+  if (!p) {}
+  if (p == 0 || nullptr != p) {}
+  if (0 != p && p == nullptr) {}
+  (void)sizeof(p);
+  p;
+  (void)p;
+  int n = *p;
+  fn(p);
+  fn(p);
+}
+
+// CHECK: UnaryOperator {{.*}} 'int *_Take' prefix '&_Take'
+// CHECK: UnaryOperator {{.*}} 'int *_Take' prefix '&_Take'
+// CHECK: UnaryOperator {{.*}} 'int *_Take' prefix '&_Take'
+// CHECK: UnaryOperator {{.*}} 'int *_Take' prefix '&_Take'
+
+// Indirect calls have the same standalone Take argument rules.
+void test1(void (*cb)(int *_Take)) {
+  int x = 0;
+  cb(&_Take x);
+}
+
+// Raw aggregate sources keep their original ownership member types.
+struct S { int *_Owned p; };
+void fn1(struct S *_Take p);
+void test2(struct S *raw) { fn1(&_Take *raw); }
+
+// PRINT: fn(&_Take x);
+// PRINT-NEXT: (void)(&_Mut x);
+// PRINT-NEXT: (void)(&_Const x);
+
+// Unevaluated calls accept direct Take arguments without acquiring a loan.
+int fn2(int *_Take p);
+void test3(int (*cb)(int *_Take)) {
+  int x = 0;
+  (void)sizeof(fn2(((&_Take x))));
+  (void)sizeof(cb(&_Take x));
+  x = 1;
+  fn2(&_Take x);
+}
+
+void fn3(int *_Take p);
+
+// Safety-zone parentheses and statement expressions preserve direct calls.
+void test4(int *_Take p) {
+  fn3(_Unsafe(((p))));
+  fn3(_Safe(p));
+  (void)({ fn3(p); 0; });
+}
+
+int fn4(int *_Take p);
+
+// Direct arguments remain valid in unevaluated operands and associations.
+void test5(int *_Take p) {
+  (void)_Generic(fn4(p), int: 0);
+  (void)_Generic(0, int: 0, default: fn4(p));
+}
+
+// Using a parameter within an argument does not necessarily forward it.
+void use(int n);
+void test6(int *_Take p) {
+  use(*p);
+  fn3(&_Take *p);
+}
+
+int fn5(int *_Take p);
+
+// Both ordinary and VLA expression sizeof operands are left intact.
+void test7(int *_Take p, int n) {
+  (void)sizeof(fn5(p));
+  int a[n];
+  (void)sizeof(*(fn5(p), &_Mut a));
+}
+
+// sizeof accepts direct addresses and transparent safety wrappers.
+void side(void);
+void test8(int *_Take p, int n) {
+  int x = 0;
+  (void)sizeof(&_Take x);
+  (void)sizeof(((&_Take x)));
+  (void)sizeof(_Safe(&_Take x));
+  (void)sizeof(_Unsafe(&_Take x));
+  int a[n];
+  (void)sizeof(&_Take a);
+  // Ordinary reads of p are not argument forwarding.
+  (void)sizeof(*p);
+  (void)sizeof((side(), p));
+}
+
+// Calls inside sizeof still accept direct Take arguments.
+void test9(int *_Take p, int (*cb)(int *_Take)) {
+  int x = 0;
+  (void)sizeof(({ fn5(&_Take x); }));
+  (void)sizeof((side(), cb(p)));
+}
+
+void fn6(int *_Take p);
+
+// Safety wrappers preserve direct addresses.
+void test10(void) {
+  int x = 0;
+  fn6(_Safe(&_Take x));
+  fn6(_Unsafe(((&_Take x))));
+}

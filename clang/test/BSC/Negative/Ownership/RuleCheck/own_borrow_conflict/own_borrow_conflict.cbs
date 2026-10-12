@@ -12,7 +12,7 @@ struct S1<T> {
 };
 
 struct S2<T> {
-  T _Owned p; // expected-error {{cannot combine '_Owned' and '_Borrow' qualifiers on the same type}}
+  T _Owned p; // expected-error {{cannot combine '_Borrow' and '_Owned' qualifiers on the same type}}
 };
 
 struct S3<T> {
@@ -31,7 +31,7 @@ void f1() {
 }
 
 void f2<T>(void) {
-  T _Owned a; // expected-error {{cannot combine '_Owned' and '_Borrow' qualifiers on the same type}}
+  T _Owned a; // expected-error {{cannot combine '_Borrow' and '_Owned' qualifiers on the same type}}
   return;
 }
 

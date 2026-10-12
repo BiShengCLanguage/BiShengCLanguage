@@ -2546,15 +2546,16 @@ int main() {
 毕昇 C 内存管理的目标是将常见的时间类内存安全问题，如悬挂引用/内存泄漏/重复释放堆内存/解引用空指针等常见的内存安全问题在编译阶段暴露出来。为此，毕昇 C 引入了以下机制与规则：
 1. [所有权](#31-所有权)：引入 `_Owned` 关键字，确保对象分配、释放正确。
 2. [借用](#32-借用)：引入 `_Borrow` 关键字，与所有权结合以避免指针悬垂等问题。
-3. [数组与安全指针](#33-数组与安全指针)：引入 `_ArrayElem` 关键字配合 `_Owned` 与 `_Borrow`，明确区分指向单个对象的指针与指向数组元素的指针。
-4. [非空指针](#34-非空指针)：引入 `_Nonnull` 与 `_Nullable` 关键字以明确指针是否允许为空、阻止潜在的空指针解引用。
-5. [_Owned struct](#35-_owned-struct-类型)：代表带有析构函数、带所有权的结构体，使用户能用所有权管理非指针类型的资源。
-6. [安全区](#36-安全区)：引入 `_Safe` 与 `_Unsafe` 关键字，在 `_Safe` 的安全区中使用更严格的语法检查以阻止不安全操作。
-7. [初始化分析](#37-初始化分析)：通过更准确、更严格的初始化分析以更好地发现对未初始化内存的读取。
+3. [Take](#33-take) 引入 `_Take` 关键字，支持在函数调用时通过指针转移所指对象中的所有权。
+4. [数组与安全指针](#34-数组与安全指针)：引入 `_ArrayElem` 关键字配合 `_Owned` 与 `_Borrow`，明确区分指向单个对象的指针与指向数组元素的指针。
+5. [非空指针](#35-非空指针)：引入 `_Nonnull` 与 `_Nullable` 关键字以明确指针是否允许为空、阻止潜在的空指针解引用。
+6. [_Owned struct](#36-_owned-struct-类型)：代表带有析构函数、带所有权的结构体，使用户能用所有权管理非指针类型的资源。
+7. [安全区](#37-安全区)：引入 `_Safe` 与 `_Unsafe` 关键字，在 `_Safe` 的安全区中使用更严格的语法检查以阻止不安全操作。
+8. [初始化分析](#38-初始化分析)：通过更准确、更严格的初始化分析以更好地发现对未初始化内存的读取。
 
-除此之外，[类型兼容](#38-类型兼容)章节介绍了毕昇C在引入类型限定符与 attribute 之后对类型兼容性定义的扩展。
+除此之外，[类型兼容](#39-类型兼容)章节介绍了毕昇C在引入类型限定符与 attribute 之后对类型兼容性定义的扩展。
 
-毕昇C将 `_Owned` 或 `_Borrow` 修饰的指针称为安全指针，没有 `_Owned` 或 `_Borrow` 修饰的指针称为裸指针。C中所有时间类内存安全问题都是由裸指针的不慎使用导致的。比起裸指针，安全指针有更严格的类型检查和使用限制，可能导致悬垂引用、内层泄露等问题的代码均无法通过所有权和借用机制的检查，因此使用安全指针替代裸指针可以避免时间类内存安全问题。由于安全区中禁止解引用裸指针、只能解引用安全指针，且安全区有更严格的语法检查，因此毕昇C能够保证安全区内的代码不会导致时间类内存安全错误。其他机制在此基础上补充了额外的安全检查和保护覆盖。
+毕昇C将由 `_Owned`、`_Borrow` 或 `_Take` 修饰的指针称为安全指针，将未使用这些限定符修饰的指针称为裸指针。C中所有时间类内存安全问题都是由裸指针的不慎使用导致的。比起裸指针，安全指针有更严格的类型检查和使用限制，可能导致悬垂引用、内层泄露等问题的代码均无法通过所有权和借用机制的检查，因此使用安全指针替代裸指针可以避免时间类内存安全问题。由于安全区中禁止解引用裸指针、只能解引用安全指针，且安全区有更严格的语法检查，因此毕昇C能够保证安全区内的代码不会导致时间类内存安全错误。其他机制在此基础上补充了额外的安全检查和保护覆盖。
 
 毕昇C的语言特性目前无法提供对空间内存安全的保护，空间安全将会通过运行时检查机制来保证。
 
@@ -2760,7 +2761,7 @@ int *_Owned g_arr[2]; // error: 全局数组元素不能被 _Owned 修饰
 struct A g_arr2[2]; // error: 全局数组元素不能是含 _Owned 成员的结构体
 ```
 
-6. `_Owned`指针不支持下标运算、算术运算（指针偏移操作），但支持比较运算。`_Owned _ArrayElem`指针支持下标运算（详见 [3.3.1.1 节](#3311-_owned-_arrayelem-指针)）。
+6. `_Owned`指针不支持下标运算、算术运算（指针偏移操作），但支持比较运算。`_Owned _ArrayElem`指针支持下标运算（详见 [3.4.1.1 节](#3411-_owned-_arrayelem-指针)）。
 
 ```c
 #include "bishengc_safety.hbs" // BiShengC 语言提供的头文件，用于安全地进行内存分配及释放
@@ -3340,7 +3341,7 @@ int main() {
 * `p` 必定非空。此时 `p` 具有“拥有所有权”和“失去所有权”状态，与 `p` 是 `_Nonnull` 时一致。
 * `p` 可能为空。此时 `p` 具有“拥有所有权”和“失去所有权”状态，对应于 `p` 非空时的状态。
 
-指针的可空状态判定见 [非空指针章节](#34-非空指针)。所有权规则会以以下准则进行拓展：
+指针的可空状态判定见 [非空指针章节](#35-非空指针)。所有权规则会以以下准则进行拓展：
 1. 当 `p` 不是必定为空时，其允许的操作与 `p` 必定非空时一致（除了不允许潜在的空指针解引用）。
 2. 当 `p` 必定为空时，其允许的操作与使用空指针能够安全进行的操作一致。
 
@@ -3348,7 +3349,7 @@ int main() {
 1. “拥有所有权”包含了(1)`p` 必定非空、拥有所有权，或(2) `p` 可能为空、若非空则拥有所有权的情况。
 2. “失去所有权”包含了(1)`p` 必定非空、失去所有权，(2) `p` 可能为空、若非空则失去所有权，或(3) `p` 必定为空的情况。
 
-注：本节所述的规则由所有权分析和[非空指针分析](#34-非空指针)组合实现。非空指针分析关闭时，对 `_Nullable` 指针的解引用和 `_Nullable` 到 `_Nonnull` 指针的赋值限制不会生效。
+注：本节所述的规则由所有权分析和[非空指针分析](#35-非空指针)组合实现。非空指针分析关闭时，对 `_Nullable` 指针的解引用和 `_Nullable` 到 `_Nonnull` 指针的赋值限制不会生效。
 
 ###### `_Nonnull` 与 `_Nullable` 非空/可能为空的情况
 
@@ -3411,7 +3412,7 @@ int main() {
 
 ##### 3.1.4.6. 数组中的 `_Owned` 元素
 
-`_Owned` 修饰的类型以及包含 `_Owned` 类型的成员的结构体可以作为数组成员。由于编译器无法静态追踪数组内不同元素的所有权状态，因此毕昇C不区分数组内不同下标的 `_Owned` 指针的所有权状态，如果要改变所有权则必须使用循环对数组内所有元素都进行相同的变更。详细规则请见[3.3.3节](#333-_owned-类型作为数组成员)。
+`_Owned` 修饰的类型以及包含 `_Owned` 类型的成员的结构体可以作为数组成员。由于编译器无法静态追踪数组内不同元素的所有权状态，因此毕昇C不区分数组内不同下标的 `_Owned` 指针的所有权状态，如果要改变所有权则必须使用循环对数组内所有元素都进行相同的变更。详细规则请见[3.4.3节](#343-_owned-类型作为数组成员)。
 
 #### 3.1.5. `__forget`
 
@@ -3479,7 +3480,7 @@ void forget_struct_var(void) {
 }
 ```
 
-5. 对于包含数组访问的可跟踪表达式，只能在合格for循环中遗忘其所有权（见[3.3.3节](#333-_owned-类型作为数组成员)）。
+5. 对于包含数组访问的可跟踪表达式，只能在合格for循环中遗忘其所有权（见[3.4.3节](#343-_owned-类型作为数组成员)）。
 
 ```c
 void forget_array_elem(void) {
@@ -3654,7 +3655,7 @@ int main() {
 }
 ```
 
-如果表达式 `e` 是数组下标表达式 `arr[i]`，则 `&_Mut arr[i]` 与 `&_Const arr[i]` 的结果类型为 `T *_Borrow _ArrayElem` 或 `const T *_Borrow _ArrayElem`，它们可以分别隐式转换为 `T *_Borrow` 或 `const T *_Borrow`。详细规则见 [3.3.1.2 节](#3312-_borrow-_arrayelem-指针)。
+如果表达式 `e` 是数组下标表达式 `arr[i]`，则 `&_Mut arr[i]` 与 `&_Const arr[i]` 的结果类型为 `T *_Borrow _ArrayElem` 或 `const T *_Borrow _ArrayElem`，它们可以分别隐式转换为 `T *_Borrow` 或 `const T *_Borrow`。详细规则见 [3.4.1.2 节](#3412-_borrow-_arrayelem-指针)。
 
 #### 3.2.2. 借用左值表达式和借用对象的生命周期
 
@@ -4101,7 +4102,7 @@ int main() {
 
 #### 3.2.5. 函数原型中包含借用类型
 
-1. 如果函数返回类型是借用类型，那么函数必须有借用类型的形参。
+1. 如果函数返回类型是借用类型，那么函数必须有借用类型的形参。`_Take` 形参所指对象中的借用不计入这条要求，详见 3.3.3 节。
 
 2. 如果函数参数中有一个借用类型的参数，函数返回是借用类型，那么我们直接认为这个返回值的借用，是来自于这个借用类型参数，返回的借用的 “借用对象” 与这个借用类型参数的 “借用对象” 一样，这个返回的借用也应该满足前面提到的那些借用规则。
 
@@ -4407,7 +4408,7 @@ _Safe void test() {
 }
 ```
 
-2. 借用左值表达式在使用前必须初始化。详细规则在[3.7. 初始化分析](#37-初始化分析)章节中介绍。
+2. 借用左值表达式在使用前必须初始化。详细规则在[3.8. 初始化分析](#38-初始化分析)章节中介绍。
 ```C
 void test() {
   int *_Borrow p; 
@@ -4456,7 +4457,7 @@ int main() { return 0; }
 
 6.  允许对借用类型使用 `sizeof`、`alignof`操作符，并且借用类型的 `sizeof`、`alignof`结果与裸指针类型的结果一致。
 
-7. 没有 `_ArrayElem` 修饰的借用指针不支持下标运算、算术运算。关于 `_Borrow _ArrayElem` 允许的操作（下标、算术、比较等），详见 [3.3.1.2 节](#3312-_borrow-_arrayelem-指针)。
+7. 没有 `_ArrayElem` 修饰的借用指针不支持下标运算、算术运算。关于 `_Borrow _ArrayElem` 允许的操作（下标、算术、比较等），详见 [3.4.1.2 节](#3412-_borrow-_arrayelem-指针)。
 
 8. 允许相同类型（可以忽略指向类型顶层的 `const` `volatile` `restrict` 修饰符）的借用指针之间，使用比较运算符 `==`、`!=`、`>`、`<`、`>=`、`<=`。
 
@@ -4464,7 +4465,789 @@ int main() { return 0; }
 
 10.  不允许对借用类型使用一元的`-`（取负数）、`~`（按位取反），也不允许对借用类型使用二元的`&`（按位与）、`|`（按位或）、`<<`（左移）、`>>`（右移）运算符。
 
-### 3.3. 数组与安全指针
+### 3.3. Take
+
+前面的章节介绍了如何用 `_Owned` 管理资源，以及如何用 `_Borrow` 临时访问对象。Take 补充了通过指针转移内层所有权的方式。调用者把对象的地址传给函数，由被调用方接收该对象所持有的所有权，并负责释放资源或继续转移其所有权。
+
+#### 3.3.1. 特性简介
+
+##### 3.3.1.1. Take 的作用
+
+在毕昇C中，不能很好地表达「通过指针转移内层所有权」的能力，主要原因有两点：
+
+1. `_Borrow` 借用不转移内层所有权：不能通过 `_Borrow` 指针修改内层指针的所有权状态，被调用方无法经借用释放内层指针；即使在被调用方内通过 `safe_swap` 交换走了内层指针的所有权，调用方无从得知“内层指针所有权已被转移”这一事实。
+2. `_Owned` 指针不能指向栈变量：对于 `int *_Owned p` 这样的所有权指针栈变量，无法通过取地址得到 `int *_Owned *_Owned` 二级所有权指针。
+
+通过引入 `_Take` 指针形参类型，支持「通过指针转移内层所有权」的传参能力。
+
+```c
+#include "bishengc_safety.hbs"
+_Safe void release(int *_Owned *_Take pp) {
+    safe_free((void *_Owned)*pp);
+}
+
+_Safe void example(void) {
+    int *_Owned p = safe_malloc(42);
+    release(&_Take p);
+    // p 的所有权已转移。
+}
+```
+
+##### 3.3.1.2. Take 的定义及 Take 操作符
+
+Take 通过 `_Take` 指针形参和 `&_Take` 操作符配合使用。
+
+1. 在函数声明中，`T *_Take p` 表示 `p` 指向一个 `T` 类型的对象。被调用方可以通过 `p` 转移该对象所持有的所有权。
+2. 在函数调用中，如果 `e` 是类型为 `T` 且可以取地址的左值，`&_Take e` 取得 `e` 的地址，结果的类型为 `T *_Take`。`e` 的所有权在调用结束后都被转移。
+
+`&` 和 `_Take` 之间可以有空格。本手册统一使用 `&_Take` 的写法。
+
+Take 转移的所有权由表达式的所有权成员决定。`e` 的所有权成员集合递归定义如下：
+
+- 如果 `e` 是非指针的非复合类型，`e` 没有所有权成员；
+- 如果 `e` 是裸指针或借用指针类型，`e` 没有所有权成员；
+- 如果 `e` 是所有权指针类型，`e` 的所有权成员集合为 `{e}`；
+- 如果 `e` 是 `_Take` 指针类型，`e` 的所有权成员集合为 `*e` 的所有权成员集合；
+- 如果 `e` 是结构体类型，`e` 的所有权成员集合为其所有字段的所有权成员集合的并集；
+- 如果 `e` 是联合体类型，`e` 没有所有权成员；
+- 如果 `e` 是数组类型，`e` 的所有权成员集合为其所有元素的所有权成员集合的并集。
+
+一个表达式的全部所有权即其所有权成员集合。本章后续内容中的“所有权成员”均按上述定义理解。
+
+#### 3.3.2. `_Take` 指针类型
+
+1. `_Take` 关键字仅被允许修饰指针类型，`_Take` 指针的指向类型可以是除 `_Take` 指针类型以外的任意合法毕昇C类型。
+
+```c
+int *_Owned *_Take                    // ok: 指向所有权指针
+int *_Owned _Nullable *_Take          // ok: 指向可空所有权指针
+int *_Owned *_Owned _Nullable *_Take  // ok: 指向多级指针
+int *_Take                            // ok: 指向 int
+struct S *_Take                       // ok: 指向结构体
+int *_Owned _ArrayElem *_Take         // ok: 指向 _ArrayElem 指针
+int *_Borrow *_Take                   // ok: 指向借用指针
+int * *_Take                          // ok: 指向裸指针
+int _Take                             // error: _Take 关键字必须修饰指针类型
+int *_Owned _Nullable *_Take *_Take   // error: _Take 指针不能指向 _Take 指针
+```
+
+2. `_Take` 关键字只能用于函数（含函数指针）的形参类型，只能用于修饰最外层的指针类型，不能用于其他地方。
+
+不能用于其他地方包括：
+- 结构和联合体成员
+- 泛型实参
+- 变量声明
+- 强制转换
+- 指针数组
+
+```c
+void f1(int *_Owned *_Take ptr);     // ok
+void f2(int *_Borrow *_Take ptr);    // ok
+void f3(int *_Take ptr);             // ok: 指向非指针类型
+
+int *_Owned *_Take r;                // error: 不能用于声明变量
+_Safe int *_Owned *_Take f(void);    // error: 不能用于返回类型
+struct S { int *_Owned *_Take p; };  // error: 不能用于结构体成员
+union U { int *_Take p; }; // error: 不能用于联合体成员
+
+void foo1(int *_Owned _Nullable *_Take);           // ok
+void foo2(int *_Owned _Nullable *_Take *);         // error: 最外层是裸指针
+void foo3(int *_Owned _Nullable *_Take *_Borrow);  // error: 最外层是借用指针
+void foo4(int *_Owned _Nullable *_Take *_Owned);   // error: 最外层是所有权指针
+
+void bar<T>(T t);
+void fn(int *_Take p) {
+    bar<int *_Take>(p);  // error: 不能用于泛型实参中
+}
+
+void take(int *_Take);
+void fn1(int *_Take p) {
+  take((int *_Take) p); // error: 不能用于强制转换中
+  (void)(int *_Take)p; // error: 不能用于强制转换中
+  (void)sizeof(int *_Take); // error: 不能直接用于 sizeof 中
+}
+
+void fn2(int *_Take p[2]);  // error: 不能用于指针数组上
+void fn3(int (*_Take p)[2]); // ok: 数组指针可以
+```
+
+3. `_Take` 关键字与 `_Borrow`, `_Owned`, `_ArrayElem` 不能出现在指针同一层
+
+```c
+void fn(int *_Take _Borrow); // error: _Take 不能和 _Borrow 在指针同一层
+void fn1(int *_Take _Owned); // error: _Take 不能和 _Owned 在指针同一层
+void fn2(int *_Take _ArrayElem); // error: _Take 不能和 _ArrayElem 在指针同一层
+```
+
+4. `_Take` 关键字只能和 `_Nonnull` 出现在指针同一层，`_Take` 关键字与 `_Nullable` 不能出现在指针同一层
+
+```c
+void fn(int *_Take _Nullable); // error: _Take 不能和 _Nullable 在指针同一层
+void fn(int *_Take _Nonnull);  // ok
+```
+
+5. `_Take` 是[粘性类型限定符](#395-粘性非粘性的限定符与-attribute)。同一函数的多个声明中，对应形参是否带 `_Take` 按以下规则判断。
+
+   - 同为 `_Safe` 声明，或同为 `_Unsafe` 声明时，对应形参必须同时带 `_Take` 或同时不带 `_Take`，并满足 [3.9 节的类型兼容规则](#39-类型兼容)。
+   - 混合声明必须满足 [unsafe-safe 精化关系](#3754-unsafe-safe-精化关系)。如果 `_Safe` 声明的形参带 `_Take`，`_Unsafe` 声明的对应形参可以是裸指针。如果 `_Unsafe` 声明的形参带 `_Take`，`_Safe` 声明的对应形参也必须带 `_Take`。该规则与声明顺序无关。
+
+```c
+_Unsafe void f1(int *p);
+_Safe void f1(int *_Take p);   // ok
+
+_Unsafe void f2(int *_Take p);
+_Safe void f2(int *p);         // error: _Safe 声明缺少 _Take
+
+_Safe void f3(int *_Take p);
+_Safe void f3(int *p);         // error: 两个 _Safe 声明的形参类型不兼容
+
+_Unsafe void f4(int *_Take p);
+_Unsafe void f4(int *p);       // error: 两个 _Unsafe 声明的形参类型不兼容
+```
+
+#### 3.3.3. `_Take` 指针形参的使用
+
+对于接受 `_Take` 指针作为形参的函数，在其函数体内会转移走 `_Take` 指针的全部所有权。`_Take` 指针在作为函数定义的形参时，适用以下规则：
+
+1. 对 `_Take` 指针形参 `p`，在每条返回路径上，`p` 所指对象的所有权成员都必须处于 `Null` 或 `Moved` 状态。
+
+```c
+#include "bishengc_safety.hbs"
+
+void good(int *_Owned *_Take ptr) {
+    safe_free((void *_Owned)*ptr);
+}
+// ok: *ptr 在所有路径上为 Moved 状态
+
+void bad(int *_Owned *_Take ptr, int cond) {
+    if (cond) {
+        safe_free((void *_Owned)*ptr);
+    }
+}
+// error: *ptr 在 else 分支返回路径上为 Owned 状态
+
+struct S {
+    int *_Owned l;
+    int *_Owned r;
+};
+
+void fn(struct S *_Take ptr) {
+    safe_free((void *_Owned)ptr->l);
+}
+// error: ptr->r 处于 Owned 状态
+
+void foo(struct S *_Take ptr) {
+    safe_free((void *_Owned)ptr->l);
+    safe_free((void *_Owned)ptr->r);
+}
+// ok: ptr 中的所有权成员都是 Moved 状态
+
+void bar(int *_Owned _Nullable *_Take ptr) {
+    if (*ptr == nullptr)
+        return; // ok: *ptr 状态为 Null
+    safe_free((void *_Owned _Nullable)*ptr); // ok: *ptr 处于 Moved 状态
+}
+```
+
+2. 对 `_Take` 指针形参 `p`，不允许通过 `p` 来访问其所有权成员的成员。但是可以通过将对应的所有权成员赋值给一个变量，再通过变量来使用；或者将 `p` reborrow为借用指针，再通过借用指针来使用。
+
+```c
+#include "bishengc_safety.hbs"
+
+void foo(int *_Owned *_Owned *_Take p) {
+    // *p 是所有权成员
+    (void)**p;            // error: 不能通过 p 来访问其所有权成员的成员
+    int *_Owned p1 = **p; // error: 不能通过 p 来访问其所有权成员的成员
+    **p = nullptr;        // error: 不能通过 p 来访问其所有权成员的成员
+    int x = ***p;         // error: 不能通过 p 来访问其所有权成员的成员
+    ***p = 1;             // error: 不能通过 p 来访问其所有权成员的成员
+
+    int *_Owned *_Owned p3 = *p; // ok: 读所有权成员，所有权转移至 p3
+    safe_free((void *_Owned)*p3); // 释放 *p3 的所有权
+    safe_free((void *_Owned)p3);  // 释放 p3 的所有权
+}
+
+void consume(int *_Owned *_Owned);
+
+void bar(int *_Owned *_Owned *_Take p) {
+    int *_Owned *_Owned *_Borrow p1 = &_Mut *p; // ok: reborrow 为可变借用
+    int y = ***p1;                // ok: 通过可变借用来访问
+    consume(*p);
+}
+
+void use(const int *_Borrow);
+
+void fn(int *_Take p) {
+    const int *_Borrow r = &_Const *p;
+    *p = 1;  // error: r在后续被使用, *p 赋值产生借用冲突
+    use(r);
+}
+```
+
+3. 对 `_Take` 指针形参 `p`，如果通过 `p` 来访问其（直接或间接）成员 `x`，访问路径（包括 `x` 自己）上不经过所有权成员，且 `x` 自己的所有权成员集合为空，那么通过 `p` 对 `x` 的访问视为通过可变借用对 `x` 的访问。
+
+```c
+struct S { int x; int *_Borrow q1; int *_Owned q2; };
+
+void use(int *_Owned q);
+
+void foo1(struct S *_Take p1, struct S *_Take p2) {
+    int a = p1->x;      // ok: 视为通过可变借用访问 x
+    p1->x = a + 1;      // ok: 通过可变借用写入普通成员 x
+    p1->q1 = p2->q1;    // error: p1->q1 是二级借用，不能赋值
+    use(p1->q2);
+    use(p2->q2);
+}
+
+void foo2(struct S *_Take p2) {
+    int b = *(p2->q2);  // error: p2->q2 是一个所有权成员，不能通过 p2 访问其成员（解引用）
+    use(p2->q2);
+}
+
+void set(int *_Borrow q) {
+    *q = 1;
+}
+
+void foo3(struct S *_Take p) {
+    set(&_Mut p->x);     // ok: 对普通成员 x 取可变借用并传给 set
+    use(p->q2);
+}
+
+void foo4(int *_Take p) {
+    *p = 1;              // ok: 直接写入所指的普通 int
+    int *_Borrow q = &_Mut *p; // ok: 将所指的 int 再借用为可变借用
+    set(q);
+}
+```
+
+4. `_Take` 指针形参不能作为返回借用的来源。不能直接返回通过 `_Take` 形参取得的内层 `_Borrow` 指针，也不能返回从该内层指针再借用得到的指针。
+
+```c
+const int *_Borrow inner(const int *_Borrow *_Take p, const int *_Borrow q) {
+    return *p; // error: 不能返回通过 p 取得的内层借用
+}
+
+const int *_Borrow reborrow_inner(const int *_Borrow *_Take p, const int *_Borrow q) {
+    return &_Const **p; // error: 不能返回从内层借用再借用得到的指针
+}
+
+
+const int *_Borrow return_borrow(int *_Take p, const int *_Borrow q) {
+    return q; // ok: 返回来自借用形参 q 的指针
+}
+```
+
+根据 [3.2.5. 函数原型中包含借用类型](#325-函数原型中包含借用类型) 的规则 1，返回 `_Borrow` 指针的函数必须有借用类型的形参。`_Take` 形参所指对象中的借用（包括借用指针字段）不计入这项要求。若形参列表中的借用只出现在 `_Take` 指针内部，函数的返回类型就不能是 `_Borrow` 指针。
+
+```c
+const int *_Borrow missing_borrow_param(const int *_Borrow *_Take p); // error: 缺少借用形参
+```
+
+5. `_Take` 指针形参可用于传参。允许将一个函数 `f1` 的 `_Take` 指针形参 `p` 作为实参，传递给另一个具有相同类型形参的函数 `f2`。调用前，`p` 所指对象的每个所有权成员都必须处于 `Null` 或 `Owned` 状态，不能处于 `Moved` 或未初始化状态。对 `f2` 的调用结束后，这些成员均处于 `Moved` 状态。
+
+```c
+void take(int *_Owned _Nullable *_Take p);
+void consume(int *_Owned _Nullable p);
+
+void fn1(int *_Owned _Nullable *_Take p) {
+  take(p); // ok: *p 处于 Owned 或 Null 状态
+}
+
+void fn2(int *_Owned _Nullable *_Take p) {
+  consume(*p);
+  *p = nullptr;
+  take(p); // ok: *p 已重新赋值，处于 Null 状态
+}
+
+void fn3(int *_Owned _Nullable *_Take p) {
+  consume(*p);
+  take(p); // error: *p 的所有权已转移，处于 Moved 状态
+}
+
+void fn4(int *_Owned _Nullable *_Take p) {
+  take(p);
+  take(p); // error: 第一次转传后，*p 已处于 Moved 状态
+}
+
+struct Pair {
+  int *_Owned _Nullable first;
+  int *_Owned _Nullable second;
+};
+
+void take_pair(struct Pair *_Take p);
+
+void fn5(struct Pair *_Take p) {
+  consume(p->first);
+  take_pair(p); // error: p->first 的所有权已释放，不能转传整个结构体的所有权
+}
+```
+
+6. 转传 `p` 时，`p` 在本次调用期间冻结。同一次调用中，其他实参不能再使用 `p` 或 `*p`；函数调用返回后，`p` 的冻结状态解除。
+
+```c
+_Safe void take_owned(int *_Owned _Nullable *_Take q, int *_Owned _Nullable o);
+
+_Safe void fn(int *_Owned _Nullable *_Take p) {
+  take_owned(p, *p); // error: p 进入冻结状态，不能使用*p
+}
+
+_Safe void take_Borrow(int *_Owned _Nullable *_Take q, int *_Owned _Nullable *_Borrow o);
+
+_Safe void fn1(int *_Owned _Nullable *_Take p) {
+    take_Borrow(p, &_Mut *p); // error: p 进入冻结状态，不可再对 *p 取借用
+}
+```
+
+7. 将 `_Take` 指针形参转传给另一个 `_Take` 形参时，实参必须直接引用 `_Take` 指针形参。
+
+- 可以用普通括号或 `_Safe` / `_Unsafe` 括号包装该形参。
+- 语句表达式、逗号表达式、条件表达式和 `_Generic` 选择表达式均不能用来转传该形参。
+
+```c
+  fn(p);                         // ok
+  fn(((p)));                     // ok
+  fn(_Unsafe(p));                // ok
+  fn(({ side(); p; }));          // error: 实参是语句表达式，p 只出现在末尾表达式中
+  fn((side(), p));               // error: 实参是逗号表达式，p 是右操作数
+  fn(c ? p : q);                 // error: 实参是条件表达式，p 和 q 是两个分支的操作数
+  fn(_Generic(0, int: p));       // error: 实参是 _Generic 选择表达式，p 是被选中的表达式
+```
+
+8. 禁止对 `_Take` 指针形参赋值，也不能将形参作为 `_Take` 指针返回，因为 `_Take` 不能修饰函数返回类型。在非安全区，可以按 [3.3.5. Take 的类型转换](#335-take-的类型转换) 的规则，将形参转换为 `_Bool` 或显式转换为允许的裸指针类型后返回。这些转换只读取形参的指针值，其所有权成员仍须满足第 1 条的要求。
+
+```c
+void foo(int *_Take p1, int *_Take p2) {
+    p2 = p1;                  // error: 不能向 `_Take` 指针形参赋值
+    int x = 10;
+    p2 = &_Take x;            // error: 不能向 `_Take` 指针形参赋值
+}
+
+_Bool fn(int *_Take p) {
+    return p;                 // ok: 隐式转换为 _Bool，等价于 p != nullptr
+}
+
+_Bool fn1(int *_Owned *_Take p) {
+    return p; // error：p 内所有权成员状态为 Owned
+}
+
+int * fn3(int *_Take p) {
+    return (int *)p;           // ok: 在非安全区显式转换为裸指针
+}
+```
+
+#### 3.3.4. `_Take` 指针实参的使用
+
+`_Take` 指针在作为函数调用的实参时，适用以下规则：
+
+1. 对于类型为 `T` 的表达式 `e`，`&_Take e` 的类型为 `T *_Take`。此处要求表达式 `e` 是左值，与标准 C 中的取地址运算符 `&` 类似。
+
+```c
+void f1(int *_Owned *_Take);
+void f2(int *_Borrow *_Take);
+
+void foo(int *_Owned p, int x) {
+    f1(&_Take p);         // ok
+    f2(&_Take (&_Mut x)); // error: &_Mut x 不是左值
+}
+```
+
+2. 表达式 `&_Take e` 的唯一使用方式是独立作为函数调用实参。
+
+- 禁止非传参场景使用 `&_Take e`; 唯一特例是 `&_Take e` 可以直接作为 `sizeof` 表达式操作数
+
+```c
+void f1(int *_Owned *_Take);
+
+void foo(int *_Owned p) {
+    f1(&_Take p); // ok
+}
+
+void fn(int);
+
+void bar(int *_Take p, int x) {
+    (void)sizeof(&_Take x);         // ok
+    (void)&_Take x;                 // error: 不是传参场景
+    int t = *(&_Take x);            // error: 不能用于解引用
+    fn(*(&_Take x));                // error: 在函数调用中，但仍不能用于解引用
+    (void)sizeof(*(&_Take x));      // error: 取址用于解引用
+    if (&_Take x) {}                // error: 不能用在 if 语句中
+}
+```
+
+- 传参场景使用 `&_Take e` 表达式
+    - 只允许直接使用 `&_Take e`，或者通过普通括号、`_Safe` / `_Unsafe` 括号包装；
+    - 语句表达式、逗号、条件表达式和 `_Generic` 等均不能作为 `&_Take e` 传参的形式
+
+```c
+void fn(int *_Take p);
+void side(void);
+void test(int *_Take p, int *_Take q, int c) {
+  int x = 10;
+  fn(&_Take x);                   // ok
+  fn((&_Take x));                 // ok
+  fn(_Safe(&_Take x));            // ok
+  fn(({ side(); &_Take x; }));    // error: 位于语句表达式中
+  fn(_Generic(0, int: &_Take x)); // error: 位于 _Generic 中
+  fn((0, &_Take x));              // error: 位于逗号表达式内部
+  int x1 = 1, x2 = 2;
+  fn(x ? &_Take x1 : &_Take x2);  // error: 位于三元表达式中
+}
+```
+
+3. 对表达式 `e` 取 `_Take` 指针，要求 `e` 的所有权成员均处于 Null/Owned 状态，不能是 Moved 或者未初始化状态。
+
+```c
+#include "bishengc_safety.hbs"
+struct S {
+    int *_Owned p1;
+    int *_Owned _Nullable p2;
+};
+_Safe void use_take(struct S *_Take);
+
+_Safe void test(void) {
+    struct S s = { safe_malloc(1), safe_malloc(2) };
+    use_take(&_Take s);  // ok: s.p1 和 s.p2 都是 Owned 状态
+}
+
+_Safe void test1(void) {
+    struct S s = { safe_malloc(1), nullptr };
+    use_take(&_Take s);  // ok: s.p1 是 Owned 状态, s.p2 是 Null 状态
+}
+
+_Safe void test2(void) {
+    struct S s = { safe_malloc(1), nullptr };
+    safe_free((void *_Owned)s.p1);
+    use_take(&_Take s);  // error: s.p1 是 Moved 状态
+}
+
+_Safe void test3(void) {
+    struct S s;
+    use_take(&_Take s);  // error: s 未初始化
+}
+```
+
+4. `&_Take e` 要求 `e` 未处于冻结状态。取 `&_Take e` 后，`e` 进入冻结状态。以 `&_Take e` 为实参的函数调用返回后，`e` 的冻结状态解除，调用方的所有权分析将 `e` 中可跟踪的所有权成员标记为 `Moved`。
+
+```c
+#include "bishengc_safety.hbs"
+
+struct S {
+    int a;
+    int *_Borrow b;
+    int *_Owned c;
+};
+
+_Safe void foo(struct S *_Take p);
+_Safe void bar(void) {
+    int x = 1;
+    struct S s = { x, &_Mut x, safe_malloc(1) };
+    foo(&_Take s);
+    // 调用结束后，s 本身的冻结状态解除
+    int a = s.a;     // ok: s.a 不是所有权成员
+    int b = *(s.b);  // ok: s.b 不是所有权成员
+    int c = *(s.c);  // error: s.c 是所有权成员，处于 Moved 状态
+}
+
+_Safe void foo1(struct S *_Take p);
+_Safe void foo2(struct S *_Take p, int *_Owned p2);
+_Safe void foo3(struct S *_Take p, const struct S *_Borrow p2);
+_Safe void foo4(const struct S *_Take p);
+
+_Safe void bar1(void) {
+    int x = 1;
+    struct S s1 = { x, &_Mut x, safe_malloc(1) };
+    struct S *_Borrow p = &_Mut s1;
+    foo1(&_Take s1); // error: s1 处于冻结状态，不可取 _Take 指针
+    int a = p->a;
+}
+
+_Safe void bar2(void) {
+    int x = 1;
+    struct S s2 = { x, &_Mut x, safe_malloc(2) };
+    foo2(&_Take s2, s2.c); // error: 对 s2 取 _Take 指针后，s2 进入冻结状态，不可再传参 s2.c
+}
+
+_Safe void bar3(void) {
+    int x = 1;
+    struct S s3 = { x, &_Mut x, safe_malloc(3) };
+    foo3(&_Take s3, &_Const s3); // error: 对 s3 取 _Take 指针后，s3 进入冻结状态，不可再取借用
+}
+
+_Safe void bar4(void) {
+    int x = 1;
+    const struct S s4 = { x, &_Mut x, safe_malloc(4) };
+    foo4(&_Take s4); // ok: const 对象可以取 _Take 指针，结果保留 const 限定
+}
+
+struct S1 { int a; };
+struct S2 {
+  int *_Owned p1;
+  struct S1 *_Owned p2;
+};
+_Safe void fn(struct S2 *_Take p);
+_Safe void fun(void) {
+  struct S2 s = { safe_malloc(1), safe_malloc((struct S1){2}) };
+  fn(&_Take s);                     // 调用后，s 的所有权成员均处于 Moved 状态
+  safe_free((void *_Owned)s.p1);     // error: s.p1 处于 Moved 状态
+  safe_free((void *_Owned)s.p2);     // error: s.p2 处于 Moved 状态
+  s.p1 = safe_malloc(3);             // ok: 可给 s.p1 重新分配所有权
+  safe_free((void *_Owned)s.p1);
+}
+```
+
+在非安全区，`*(&p)` 和 `p` 指代同一变量，`(&s)->member` 和 `s.member` 指代同一字段，`*(&(a[i]))` 和 `a[i]` 指代同一数组元素。经裸指针访问时，调用方的所有权分析可能无法识别原位置，因此漏记 `Moved` 状态。
+
+```c
+struct S { int *_Owned member; };
+int *_Owned make(void);
+void consume(int *_Owned);
+
+void take(int *_Owned *_Take p) {
+    consume(*p);
+}
+
+void pointer_direct(void) {
+    int *_Owned p = make();
+    take(&_Take p); // 调用后，p 处于 Moved 状态
+}
+
+void pointer_through_raw(void) {
+    int *_Owned p = make();
+    take(&_Take *(&p));
+} // 误报：p 的所有权已转移，编译器仍报告 p 未释放或移走
+
+void field_direct(struct S s) {
+    take(&_Take s.member); // 调用后，s.member 处于 Moved 状态
+}
+
+void field_through_raw(struct S s) {
+    take(&_Take (&s)->member);
+    consume(s.member); // 漏报：s.member 已转移，再次消费是错误的
+}
+
+void array_direct(void) {
+    int *_Owned a[2] = { make(), make() };
+    for (int i = 0; i < 2; ++i)
+        take(&_Take a[i]);
+    // 循环结束后，数组 a 处于 Moved 状态
+}
+
+void array_through_raw(void) {
+    int *_Owned a[2] = { make(), make() };
+    for (int i = 0; i < 2; ++i)
+        take(&_Take *(&(a[i])));
+} // 误报：a 的元素已被消费，编译器仍报告 a 未释放或移走
+```
+
+5. 可以对满足取址条件的 `const` 变量取 `&_Take`。得到的 `_Take` 指针保留所指类型的 `const` 限定。用字符串字面量初始化的字符数组变量，也可以取 `&_Take`。字符串字面量本身受单独的限制：禁止对它整体或通过解引用、下标访问得到的字符取 `&_Take`。
+
+```c
+_Safe void read_array(const char (*_Take p)[3]);
+_Safe void read_char(const char *_Take p);
+_Safe void take_array(char (*_Take)[3]);
+_Safe void take_char(char *_Take);
+
+_Safe void fn(void) {
+  const char text[3] = "xy";
+  read_array(&_Take text);       // ok: 保留数组元素的 const 限定
+  read_char(&_Take text[0]);     // ok: 对数组变量中的 const 字符取址
+}
+
+_Safe void foo(void) {
+  take_array(&_Take "xy");       // error: 对字符串字面量整体取址
+  take_char(&_Take *"xy");       // error: 对字符串字面量中的字符取址
+  take_char(&_Take "xy"[0]);     // error: 通过下标访问字符串字面量
+}
+```
+
+6. `_Take` 指针不能传给可变参数函数的 `...` 部分，包括已有 `_Take` 形参 `p` 和新构造的 `&_Take e`。
+
+```c
+void bar(int n, ...);
+
+void foo(int *_Take p) {
+  int x = 0;
+  bar(0, p);        // error: Take 形参不能传给可变参数
+  bar(0, &_Take x); // error: Take 取址表达式不能传给可变参数
+}
+```
+
+#### 3.3.5. Take 的类型转换
+
+1. 允许在变量初始化、变量赋值、函数传参和返回、分支判断语句和三元表达式的条件中将 `_Take` 指针隐式转换为 _Bool 使用。不允许在 switch 语句的条件中将 `_Take` 指针作为 `_Bool` 使用。
+
+```c
+void fn1(int *_Take p) {
+    _Bool flag = p; // ok 等价于 _Bool flag = p != nullptr;
+}
+
+void fn2(int *_Take p, _Bool flag) {
+    flag = p; // ok 等价于 flag = p != nullptr;
+}
+
+void use(_Bool);
+void fn3(int *_Take p) {
+    use(p);
+}
+
+_Bool fn4 (int *_Take p) {
+  return p; // ok, 等价于 return p != nullptr;
+}
+
+void fn5(int *_Take p) {
+  if (p) { // ok, 等价于 p != nullptr
+  }
+  while (p) { // ok, 等价于 p != nullptr
+  }
+  do {
+  } while (p); // ok, 等价于 p != nullptr
+
+  for (;p;) { // ok, 等价于 p != nullptr
+  }
+  switch (p) { // error
+  default:
+    break;
+  }
+  int x = p ? 2 : 1; // ok, 等价于 p != nullptr ? 2 : 1;
+}
+```
+
+2. `_Take` 指针与 `_Borrow`/`_Owned` 指针之间不允许隐式/显式类型转换。
+
+```c
+void convert(int *_Take p, int *_Borrow b, int *_Owned o) {
+    (void)(int *_Borrow)p; // error: 不能将 _Take 指针强制转换为 _Borrow 指针
+    (void)(int *_Owned)p;  // error: 不能将 _Take 指针强制转换为 _Owned 指针
+}
+```
+
+3. 只允许在非安全区进行 `T *_Take` 到 `T*` 的显式类型转换，不允许隐式类型转换，安全区不允许隐式/显式类型转换。
+不允许 `T*` 到 `T *_Take` 的隐式/显式类型转换。
+
+```c
+void fn(int *_Take);
+
+void bar(int *_Take p, int * q) {
+  int* q1 = (int *)p;                // ok: 允许在非安全区进行 T *_Take 到 T* 的显式类型转换
+  int* q2 = p;                       // error: 不允许 T *_Take 到 T* 的隐式类型转换
+  _Safe { int* q3 = (int*)p; }       // error: 安全区不允许 T *_Take 到 T* 的类型转换
+
+  fn(q);                  // error: 不允许 T* 到 T *_Take 的隐式类型转换
+  fn((int *_Take)q);      // error: 不允许 T* 到 T *_Take 的显式类型转换
+}
+
+_Safe void foo(int *_Take p) {
+    int *q = (int *)p;   // error: 安全区内不允许进行 T *_Take 到 T* 的显式转换
+}
+```
+
+4. 不允许 `T *_Take` 隐式转换为 `void *_Take`。
+
+```c
+void foo(void *_Take);
+
+void fn(int *_Take p) {
+    foo(p); // error
+}
+```
+
+5. `_Take` 指针类型之间的转换允许指向类型的 `const`、`volatile` 限定不同。添加限定符的转换（如 `T *_Take` 转为 `const T *_Take`）是安全的；丢弃限定符的转换（如 `const T *_Take` 转为 `T *_Take`）只产生丢弃限定符的警告，不阻止程序生成。如果被调用方通过转换后的指针写入只读存储区中的对象，行为未定义，可能导致段错误。
+
+```c
+const int g = 1;
+
+void f(int *_Take p) {
+    *p = 2;
+}
+
+void h(void) {
+    f(&_Take g); // warning: passing 'const int *_Take' to parameter of type 'int *_Take' discards qualifiers
+}
+
+void use1(const int *_Take p);
+void h1(int *_Take p) {
+    use1(p); // ok: 添加 const 限定
+}
+
+void use2(int *_Take p);
+void h2(const int *_Take p) {
+    use2(p); // warning: passing 'const int *_Take' to parameter of type 'int *_Take' discards qualifiers
+}
+```
+
+#### 3.3.6. Take 的其他规则
+
+1. 在安全区内，对全局变量与静态变量不允许取 `&_Take`
+
+```c
+int g;
+
+_Safe void fn(int *_Take);
+
+_Safe void test(void) {
+    fn(&_Take g); // error: 安全区内不允许对全局变量取 &_Take
+}
+```
+
+2. 如果对象的访问路径可追溯到 `_Borrow` 指针，`&_Take` 不能转移该对象的所有权成员。
+
+在非安全区，编译器在访问路径上的裸指针处停止追溯借用来源。例如，`*(&*p)` 与 `*p` 指代同一对象。`&*p` 的类型是裸指针，因此外层解引用不会触发从借用对象移出所有权的诊断。经裸指针转移所有权时，程序需自行保证后续使用和释放正确。
+
+```c
+void foo(int *_Owned *_Take);
+
+void fn(int *_Owned *_Borrow p) {
+    foo(&_Take *p); // error: `_Take` 不能转移所有权成员 *p
+}
+
+struct S {
+    int *_Owned p;
+};
+
+void foo1(struct S *_Take);
+
+void fn1(struct S *_Borrow p) {
+    foo1(&_Take *p); // error: struct S 内部包含所有权成员
+}
+
+void take_through_raw(int *_Owned *_Borrow p) {
+    foo(&_Take *(&*p)); // 不触发借用来源诊断
+}
+
+void take_member_through_raw(struct S *_Borrow p) {
+    foo(&_Take (&*p)->p); // 不触发借用来源诊断
+}
+```
+
+3. 不允许对函数取 `&_Take`, 不允许 `_Take` 修饰函数指针类型
+
+```c
+void foo(void) {}
+
+void bar(void) {
+  void (*_Take p)(void); // error: 不允许 `_Take` 修饰函数指针类型
+  (void) &_Take foo; // error: 不允许对函数取 _Take 指针
+}
+```
+
+4. `_Take` 不能与 `__attribute__((ensure_init))` 或 `__attribute__((ensure_init_if_ret(arg)))` 出现在指针的同一层。
+
+```c
+int fn1(int *_Take __attribute__((ensure_init_if_ret(0))) p); // error
+void fn2(int *_Take __attribute__((ensure_init)) p); // error
+```
+
+5. 不允许对 `_Take` 指针使用一元的 `&`（取地址、获得裸指针）、`&_Const`（取不可变借用）、`&_Mut`（取可变借用）、`&_Take`
+
+6. 允许相同类型（可以忽略指向类型顶层的 const volatile restrict 修饰符）的 `_Take` 指针之间，使用比较运算符 ==、!=、>、<、>=、<=。
+
+7. 不允许对 `_Take` 指针使用一元的 `-`（取负数）、`~`（按位取反），也不允许对 `_Take` 指针使用二元的 `&`（按位与）、`|`（按位或）、`<<`（左移）、`>>`（右移）运算符。
+
+8. 允许对 `_Take` 指针使用 `!`（判断指针是否为空）及二元的 `&&`（逻辑与）、`||`（逻辑或）运算符。
+
+9. `_Take` 指针不支持下标运算、算术运算。
+
+### 3.4. 数组与安全指针
 
 数组和指针运算是系统编程语言中重要的语言特性，广泛使用于各类程序中。但是 C 语言中指针类型不区分指向数组元素的指针与指向单个对象的指针，因此 C 无法阻止对指向单个对象的指针进行指针运算。这会导致一些本可以在语言层面发现并阻止的越界行为漏到运行时。
 
@@ -4472,7 +5255,7 @@ int main() { return 0; }
 
 除此之外，毕昇C 将 C 的数组退化规则进行了修改，使数组在使用过程中可少写显式取借用与类型转换，改善其易用性。
 
-#### 3.3.1. 指向数组元素的安全指针
+#### 3.4.1. 指向数组元素的安全指针
 
 毕昇C 引入了 `_ArrayElem` 关键字作为类型限定符，表明所标注的指针指向数组元素。
 `_ArrayElem` 必须加在已有 `_Owned` 或 `_Borrow` 标注的指针上，不能加在裸指针上，也不能加在非指针类型上。
@@ -4486,7 +5269,7 @@ int * _ArrayElem p3; // error, _ArrayElem 不能加在裸指针上
 
 需要注意的是，`_ArrayElem` 仅用于区分指向单个对象的指针与指向数组元素的指针，并不记录数组长度。因此毕昇C 不对 `_ArrayElem` 指针的运算与解引用做越界检查，安全区同样不提供空间内存安全保证，越界访问需由用户自行避免。
 
-##### 3.3.1.1. `_Owned _ArrayElem` 指针
+##### 3.4.1.1. `_Owned _ArrayElem` 指针
 
 `_Owned _ArrayElem` 修饰的指针表示指向数组的带所有权的指针。除非明确说明或单独列出 `_Owned _ArrayElem` 的情况，否则 [3.1 节](#31-所有权) 中对 `_Owned` 指针的规则同样适用于 `_Owned _ArrayElem`。
 
@@ -4551,7 +5334,7 @@ int main() {
 
 2. 允许进行 `T * _Owned _ArrayElem` 与 `void * _Owned _ArrayElem` 之间的显式类型转换: `T * _Owned _ArrayElem` 可在安全区显式转为 `void * _Owned _ArrayElem`，但 `void * _Owned _ArrayElem` 只能在非安全区显式转为 `T * _Owned _ArrayElem`。其他指向类型不一致的转换（如 `T * _Owned _ArrayElem` 转 `U * _Owned _ArrayElem`）均不允许。
 
-##### 3.3.1.2. `_Borrow _ArrayElem` 指针
+##### 3.4.1.2. `_Borrow _ArrayElem` 指针
 
 `_Borrow _ArrayElem` 指针表示指向数组元素的借用指针。除非明确说明或单独列出 `_Borrow _ArrayElem` 的情况，否则 [3.2 节](#32-借用) 中对 `_Borrow` 指针的规则同样适用于 `_Borrow _ArrayElem`。
 
@@ -4559,7 +5342,7 @@ int main() {
 
 除指针类型转换外，`_Borrow _ArrayElem` 指针主要由以下两种方式创建：
 1. 对数组下标表达式取借用：`&_Mut a[i]`、`&_Const a[i]`。`a` 可以是任何支持下标运算的类型，包括数组、`_Owned _ArrayElem`/`_Borrow _ArrayElem`指针，非安全区还包括裸指针。
-2. 在赋值、函数传参、返回值等场景中，元素类型为 `T` 的数组可退化为 `T *_Borrow _ArrayElem`（见 [3.3.2 数组退化规则拓展](#332-数组退化规则拓展)）。
+2. 在赋值、函数传参、返回值等场景中，元素类型为 `T` 的数组可退化为 `T *_Borrow _ArrayElem`（见 [3.4.2 数组退化规则拓展](#342-数组退化规则拓展)）。
 
 ```c
 void foo(int *_Borrow _ArrayElem p);
@@ -4667,7 +5450,7 @@ int foo(void) {
 3. 允许 `T* _Borrow _ArrayElem` 隐式转换为 `void *_Borrow _ArrayElem` 或 `void *_Borrow`，以及 `const T* _Borrow _ArrayElem` 隐式转换为 `const void* _Borrow _ArrayElem` 或 `const void* _Borrow`。对于这样的转换，非安全区总是允许，安全区要求 `T` 满足 `is_trivial_data`。反过来从指向 `void` 类型的借用往指向 `T` 类型的借用的转换只能在非安全区显式进行。除此之外，安全区与非安全区均不支持其他指向类型不同的 `_Borrow _ArrayElem` 指针间的类型转换。
 4. 可变借用 `T* _Borrow _ArrayElem` 可被隐式 reborrow 得到不可变借用 `const T* _Borrow _ArrayElem` 或 `const void* _Borrow _ArrayElem` 以及去掉 `_ArrayElem` 后的 `const T *_Borrow` 或 `const void *_Borrow`。reborrow 得到指向 `void` 类型的不可变借用时，非安全区总是允许，安全区要求 `T` 满足 `is_trivial_data`。
 
-#### 3.3.2. 数组退化规则拓展
+#### 3.4.2. 数组退化规则拓展
 
 为了在兼容 C 语言的数组相关规则的基础上让用户便于通过借用指针访问数组元素，毕昇C 在C的基础上拓展数组退化规则，使数组能够在特定情况下隐式退化为借用指针。
 
@@ -4681,7 +5464,7 @@ int foo(void) {
     ```
 2. 当数组在以下场景使用时，语义是使用数组整体，不发生退化：(1)在 `sizeof()`, `typeof()` 中作为参数, (2) 整体取地址、取借用，(3)作为字符串字面量初始化字符数组。
 
-##### 3.3.2.1. 数组退化为借用指针
+##### 3.4.2.1. 数组退化为借用指针
 
 如果在赋值、函数传参和函数返回场景使用元素类型为 `T` 的数组，且数组需被转化为以下借用类型之一，则数组会自动退化为该类型：
 
@@ -4690,7 +5473,7 @@ int foo(void) {
 - `void* _Borrow` 与 `const void* _Borrow`（安全区要求 `T` 满足 `is_trivial_data`，否则报错）
 - `void* _Borrow _ArrayElem` 与 `const void* _Borrow _ArrayElem`（安全区要求 `T` 满足 `is_trivial_data`，否则报错）
 
-数组`a`退化为借用指针时视为对数组首元素取借用(`&_Mut a[0]`或`&_Const a[0]`)，适用于借用检查已有规则。目标类型不为以上之一时，数组会退化为裸指针 `T*`，详见 [3.3.2.2 节](#3322-数组退化为裸指针) 。
+数组`a`退化为借用指针时视为对数组首元素取借用(`&_Mut a[0]`或`&_Const a[0]`)，适用于借用检查已有规则。目标类型不为以上之一时，数组会退化为裸指针 `T*`，详见 [3.4.2.2 节](#3422-数组退化为裸指针) 。
 
 ```c
 void f1(int *_Borrow _ArrayElem p) {}
@@ -4771,12 +5554,12 @@ _Safe void *_Borrow f16(U2 *_Borrow s) {
 }
 ```
 
-##### 3.3.2.2. 数组退化为裸指针
+##### 3.4.2.2. 数组退化为裸指针
 
-当元素类型为 `T` 的数组需要退化为指针但是不满足 [3.3.2.1 节](#3321-数组退化为借用指针) 所描述的情形，则数组会退化为裸指针 `T*`。这条规则使得毕昇C 对数组的处理与 C 语言兼容，保证合法 C 语言代码的语义在毕昇C 中是相同的。
+当元素类型为 `T` 的数组需要退化为指针但是不满足 [3.4.2.1 节](#3421-数组退化为借用指针) 所描述的情形，则数组会退化为裸指针 `T*`。这条规则使得毕昇C 对数组的处理与 C 语言兼容，保证合法 C 语言代码的语义在毕昇C 中是相同的。
 
 数组在以下场景中会先退化为裸指针，再执行操作：
-1. 赋值、函数传参和函数返回场景，但目标类型不为 [3.3.2.1 节](#3321-数组退化为借用指针) 中列举的类型。
+1. 赋值、函数传参和函数返回场景，但目标类型不为 [3.4.2.1 节](#3421-数组退化为借用指针) 中列举的类型。
 
     ```c
     _Safe void f1(int * p);
@@ -4834,7 +5617,7 @@ _Safe void *_Borrow f16(U2 *_Borrow s) {
     ```
 
 
-#### 3.3.3. `_Owned` 类型作为数组成员
+#### 3.4.3. `_Owned` 类型作为数组成员
 
 局部数组、结构体成员数组的元素可以是 `_Owned` 修饰的类型或含 `_Owned` 成员的结构体。毕昇C将数组内所有元素视为一个整体：数组内所有不同下标对应的相同 `_Owned` 成员使用统一的所有权状态进行跟踪。
 
@@ -4845,7 +5628,7 @@ _Safe void *_Borrow f16(U2 *_Borrow s) {
 
 数组离开作用域时若元素仍然持有所有权，则报内存泄漏。
 
-##### 3.3.3.1. 使用合格 for 循环修改数组元素所有权
+##### 3.4.3.1. 使用合格 for 循环修改数组元素所有权
 
 对于类型上包含数组大小的数组 `a`，以下条件全部满足的 `for` 循环为合格 `for` 循环：
 
@@ -4929,7 +5712,7 @@ struct S {
 
 其在数组类型中没有大小，同类型的不同对象也可以有不同的大小。对于这样的数组，编译器无法验证某个 `for` 循环是否满足“循环上界等于数组长度”的要求。因此，柔性数组成员不会有合格 `for` 循环，不能用循环改变数组元素所有权。
 
-##### 3.3.3.2. 合格 for 循环外禁止修改数组元素所有权
+##### 3.4.3.2. 合格 for 循环外禁止修改数组元素所有权
 
 在合格循环之外，不允许对数组元素执行所有权转移，包括赋值、初始化、传参、返回等操作。其他不改变所有权的操作（解引用、指针比较、取借用）在满足其他规则的前提下仍然允许。
 
@@ -4942,7 +5725,7 @@ safe_swap(&_Mut a[0], &_Mut tmp); // ok: 通过 safe_swap 交换两个值
 
 对于 `_Owned _ArrayElem` 指针，也可以使用 `__move_array_to_raw` 将整个数组的所有权转移到裸指针后再进行操作。
 
-##### 3.3.3.3. 结构体数组的 `_Owned` 字段
+##### 3.4.3.3. 结构体数组的 `_Owned` 字段
 
 含多个 `_Owned` 字段的结构体数组，每个字段独立跟踪所有权：合格 `for` 循环内可对某个字段执行转移而其他字段状态不变。数组退出作用域时只对仍持有所有权的字段报告泄漏。
 
@@ -4962,11 +5745,11 @@ _Safe void test_fields(void) {
 }
 ```
 
-### 3.4. 非空指针
+### 3.5. 非空指针
 
 为了提高指针使用的安全性，BSC 引入了指针的可空性（Nullability）概念。
 
-根据是否可以直接解引用使用，可以使用两种属性修饰任意指针类型（裸指针、_Owned 和 _Borrow 指针）。
+指针类型可以使用以下两种标记描述可空性。各类指针的默认标记和使用限制见 [3.5.2 节](#352-指针类型的-nullability)。
 
 1. 被关键字 `_Nullable` 修饰的是可空指针。
 2. 被关键字 `_Nonnull` 修饰的是非空指针。
@@ -5021,7 +5804,7 @@ _Safe int main(void) {
 }
 ```
 
-#### 3.4.1. 编译器可以检查哪些指针的可空性
+#### 3.5.1. 编译器可以检查哪些指针的可空性
 
 可以用 `_Nullable` 和 `_Nonnull` 修饰任意指针类型（裸指针、_Owned 和 _Borrow 指针），
 但只有指针满足以下条件时，编译器可以对它的可空性进行跟踪，从而保护空指针解引用。
@@ -5077,12 +5860,13 @@ _Safe void test(int *_Borrow _Nullable p, int *_Borrow _Nullable volatile vp) {
 }
 ```
 
-#### 3.4.2. 指针类型的 Nullability
+#### 3.5.2. 指针类型的 Nullability
 
 指针类型的可空性标记和指针的类型以及指针的修饰符有关：
 
-1. 裸指针是 Nullable 的， `_Owned` 和 `_Borrow` 是 Nonnull 的
-2. 可以显式地使用 `_Nonnull` 和 `_Nullable` 修饰符覆盖上述规则
+1. 裸指针默认是 Nullable 的，`_Owned`、`_Borrow` 和 `_Take` 指针默认是 Nonnull 的。
+2. 裸指针、`_Owned` 指针和 `_Borrow` 指针可以显式使用 `_Nonnull` 或 `_Nullable` 覆盖默认标记。
+3. `_Take` 指针可以显式标记为 `_Nonnull`。但是同一层的 `_Take` 和 `_Nullable` 不能同时使用。
 
 ```C
 // Nullable 指针：
@@ -5141,7 +5925,7 @@ _Safe void test(void) {
 
   p1 = foo(&_Mut local); // p1 被再赋值后 Nullability 变为 Nullable
   *p1 = 20;             // error
-  
+
   p1 = bar(&_Mut local); // p1 被再赋值后 Nullability 变为 Nonnull
   *p1 = 20;             // ok
 
@@ -5158,7 +5942,7 @@ int main() {
 }
 ```
 
-#### 3.4.3. 什么是判空语句
+#### 3.5.3. 什么是判空语句
 
 在条件语句、循环语句的条件和三元表达式的条件表达式中，只有部分行为可以被视作“判断指针是否为空指针”：
 
@@ -5189,7 +5973,7 @@ int main() {
 
 6. 上述模式可以嵌套括号
 
-其中 `e` 需要满足 3.4.1 中“可被跟踪”的要求。
+其中 `e` 需要满足 3.5.1 中“可被跟踪”的要求。
 
 对这些“判空语句”，编译器会在后续控制流中更新 `e` 的可空性状态：
 
@@ -5239,7 +6023,7 @@ _Safe void test(int *_Borrow _Nullable p, int *_Borrow _Nullable q) {
 }
 ```
 
-#### 3.4.4. 指针的赋值、传参和返回
+#### 3.5.4. 指针的赋值、传参和返回
 
 1. 不允许用可空表达式给可空性标记为 Nonnull 的指针赋值：
 ```C
@@ -5298,7 +6082,7 @@ int main() {
 }
 ```
 
-#### 3.4.5. 指针的强制类型转换
+#### 3.5.5. 指针的强制类型转换
 
 在开启编译选项`-nullability-check=all`后，在非安全区中不允许将 Nullable 指针强制类型转换为 Nonnull 类型：
 ```C
@@ -5331,7 +6115,7 @@ int main() {
 }
 ```
 
-#### 3.4.6. 指针的解引用、成员访问
+#### 3.5.6. 指针的解引用、成员访问
 
 可空性标记为 Nullable 的指针的可空性状态（Nullability）会随赋值和控制流发生变化，
 BSC 编译器会跟踪这些变换，保证指针解引用、成员访问等操作的安全性。
@@ -5359,7 +6143,7 @@ int main() {
 }
 ```
 
-#### 3.4.7. 结构体成员是 Nullable 指针
+#### 3.5.7. 结构体成员是 Nullable 指针
 
 初始化有 Nullable 指针成员的结构体变量时：
 1. 如果是通过初始化列表进行初始化，BSC 编译器会根据初始化表达式来初始化 Nullable 指针成员的 Nullability
@@ -5406,7 +6190,7 @@ int main() {
 }
 ```
 
-#### 3.4.8. `__assume_null`
+#### 3.5.8. `__assume_null`
 
 `__assume_null(p)` 是一个内建函数，用于在某个程序点假定一个 `_Nullable` 指针必定为空。它是一个纯分析器提示——编译器不做契约验证，也不生成任何代码，由用户保证断言成立。
 
@@ -5516,7 +6300,7 @@ _Safe void qux(struct HasArr s) {
 }
 ```
 
-#### 3.4.9. 非空指针检查的范围和控制选项
+#### 3.5.9. 非空指针检查的范围和控制选项
 
 非空指针检查是一项强大的功能，能帮助开发者在编译期识别出潜在的危险行为。同时，这会带来一定的编译性能开销和编码行为限制。**默认情况下，对非空指针的检查仅在安全区生效**，安全区的定义详见[内存安全-安全区](#安全区)章节。
 
@@ -5543,7 +6327,7 @@ int main() {
 ```
 对于上面这个示例，当编译选项`-nullability-check`不存在或者`-nullability-check=safeonly`时，只有在`_Safe`区的`error2`会被报告；当`-nullability-check=all`时，非安全区的`error1`和安全区`error2`均会被报告。
 
-#### 3.4.10. 非空指针检查的局限
+#### 3.5.10. 非空指针检查的局限
 
 当前非空指针检查不处理指针存在别名的情况。对于安全指针间由取借用或 reborrow 带来的别名则有相应的处理规则保证安全。这在安全区可以保证不存在空指针解引用，但是在非安全区、涉及裸指针间（或裸指针与安全指针之间）存在别名的情况，非空指针检查无法保证不存在空指针解引用。若想在非安全区追求避免空指针解引用，请尽可能避免引入指针别名，以免漏检。
 
@@ -5563,7 +6347,7 @@ int main(void) {
 }
 ```
 
-### 3.5. _Owned struct 类型 ⚠️
+### 3.6. _Owned struct 类型 ⚠️
 
 > ⚠️ 警告
 >
@@ -5571,7 +6355,7 @@ int main(void) {
 
 `_Owned struct` 是一种自定义类型，与 `struct` 不同，主要体现在非拷贝语义上，一律是 `move` 语义整体跟踪。这意味着原变量中的资源所有权会转移到新变量或参数中。本节依次介绍如何定义 `_Owned struct` 类型，如何创建 `_Owned struct` 实例。
 
-#### 3.5.1. 定义 `_Owned struct` 类型
+#### 3.6.1. 定义 `_Owned struct` 类型
 `_Owned struct` 类型的定义由关键字 `_Owned struct` 和自定义的名字组成，紧跟着是定义在一对花括号中 `_Owned struct` 定义体，在定义体中可以定义成员变量、析构函数、成员函数和访问修饰符。允许定义泛型 `_Owned struct`。
 
 **限制：** `_Owned struct` 必须在翻译单元的声明层级定义（与 `_Trait` 定义、普通函数定义等同级），不允许在函数体或块作用域内定义（例如在任何函数、`main`、条件/循环等块内直接写 `_Owned struct S { ... };`）。这与标准 C 允许在函数内定义 `struct` 不同。违反时编译器报错：`_Owned struct cannot be defined in function scope; move the definition to file scope`。若在函数里需要该类型，应将 `_Owned struct` 定义放在函数外部，再在函数内使用。
@@ -5602,7 +6386,7 @@ int main() {
 
 注：`_Owned struct` 与 `C struct`类似，允许结构体嵌套。
 
-##### 3.5.1.1. 成员变量
+##### 3.6.1.1. 成员变量
 
 `_Owned struct` 的成员变量分为实例成员变量和静态成员变量(由`static` 修饰)，和 `struct` 一样，成员变量定义的时候不允许写初始化。
 
@@ -5622,7 +6406,7 @@ int main() {
 }
 ```
 
-##### 3.5.1.2. 析构函数
+##### 3.6.1.2. 析构函数
 
 在一个对象生命周期结束时，会自动调用析构函数。析构函数与 `_Owned struct` 类型同名，前面带有 `~`, 但是不允许写泛型参数。当用户未定义析构函数时，编译器会自动提供默认的析构函数。
 ```c
@@ -5675,7 +6459,7 @@ int main() {
   1. 有成员变量被转移所有权的状态： `_Owned struct`（递归包含嵌套成员）至少有一个`_Owned` 修饰的成员被移动。结构体本身未被整体移动。
 + `_Owned struct`内 `_Owned` 修饰的指针需要在析构函数内被手动释放。如未被手动释放，则报错。 报错模板信息为 `destructor for '%0' incorrect, %1 of _Owned type and needs to be handled manually`（ `%0` 为 `_Owned struct` 变量名）
 
-##### 3.5.1.3. 成员函数
+##### 3.6.1.3. 成员函数
 
 `_Owned struct` 的成员函数分为实例成员函数和静态成员函数(不允许 `static` 修饰)。实例成员函数需要显式参数 `this`, 假设当前 `_Owned struct` 类型是 `C`, `this` 的类型可以是 `C*`、`const C*`、`C* _Borrow`、`const C * _Borrow`、`C * _Owned`。静态成员函数是没有 `this`。成员函数的访问与 `struct` 扩展成员函数访问一样(详见成员函数章节)。
 
@@ -5727,7 +6511,7 @@ int main() {
 ```
 `_Owned struct` 与 `struct` 类似，允许扩展成员函数（详见成员函数章节）。
 
-##### 3.5.1.4. 访问控制控制权限
+##### 3.6.1.4. 访问控制控制权限
 
 `_Owned struct` 定义体内，允许成员指定可见性分为 `_Public` 和 `_Private`, 默认为 `_Private`。只有 `_Owned struct` 定义体内部的成员函数有权访问 `_Private` 和 `_Public`成员，在`_Owned struct` 外部（包括扩展成员函数）, 只能访问 `_Public` 成员。示例：
 
@@ -5745,13 +6529,13 @@ int A::f(A* this) {
 }
 ```
 
-#### 3.5.2. 创建 `_Owned struct`实例
+#### 3.6.2. 创建 `_Owned struct`实例
 
 `_Owned struct` 允许使用 `struct initializer` 语法创建实例，也允许单独对每个成员变量初始化（如果成员变量是 `_Public`, 此时与 `struct` 一样单独跟踪每个成员的初始化状态，但是需要在安全区状态下保证在发生 `move`、传参、析构和返回等场景下该变量一定已经完整初始化, 非安全区不做保证。同时为了方便 **`_Owned struct` 类型在声明、定义时不携带 `_Owned struct` 关键字**。
 
-### 3.6. 安全区
+### 3.7. 安全区
 
-#### 3.6.1. 概述
+#### 3.7.1. 概述
 
 c 语言有很多规则过于灵活，不方便编译器做静态检查。因此我们引入一个新语法，使得在一定范围内的毕昇 c 代码必须遵循更严格的约束，保证在这个范围内的代码肯定不会出现“内存安全”问题。
 
@@ -5793,7 +6577,7 @@ int main(void) {
 }
 ```
 
-#### 3.6.2. 语法与作用域规则
+#### 3.7.2. 语法与作用域规则
 
 1. 允许使用`_Safe/_Unsafe`修饰函数声明、函数签名、函数定义、函数指针、语句、括号表达式。
 
@@ -5851,7 +6635,7 @@ int main() {
 }
 ```
 
-#### 3.6.3. `_Safe` 函数的声明约束
+#### 3.7.3. `_Safe` 函数的声明约束
 
 1. `_Safe`修饰的函数，参数类型和返回类型允许是裸指针类型、成员中包含裸指针的`struct`类型、数组类型以及`union`类型。
 
@@ -5938,11 +6722,11 @@ _Safe T struct MyStruct<T>::foo(T a) {
 int main() { return 0; }
 ```
 
-#### 3.6.4. 安全区内的操作限制
+#### 3.7.4. 安全区内的操作限制
 
-##### 3.6.4.1. 内存安全基本规则
+##### 3.7.4.1. 内存安全基本规则
 
-1. 安全区内被调用的函数或函数指针必须是`_Safe`的函数签名，不允许调用非安全函数或函数指针。有关同名函数重声明的调用解析，详见 [3.6.5 节](#365-函数的重声明与混合模式)。作为例外，不会破坏安全区约束的内置函数可以在安全区内调用，完整白名单见 [附录D](#附录d-安全区可调用的内置函数)。
+1. 安全区内被调用的函数或函数指针必须是`_Safe`的函数签名，不允许调用非安全函数或函数指针。有关同名函数重声明的调用解析，详见 [3.7.5 节](#375-函数的重声明与混合模式)。作为例外，不会破坏安全区约束的内置函数可以在安全区内调用，完整白名单见 [附录D](#附录d-安全区可调用的内置函数)。
 
 ```c
 _Safe void safe_foo(void) {}
@@ -5978,7 +6762,7 @@ _Safe int inc(int a) { return a + 1; }
 void test(unary_f _Nonnull fn) {
   _Safe {
     int a = 10;
-    
+
     int *b = &a; // error: 安全区不允许取地址符号
     int c = *b; // error: 安全区不允许解引用裸指针
 
@@ -6001,14 +6785,14 @@ _Safe int test2(unary_f f) {
 }
 ```
 
-##### 3.6.4.2. 类型安全限制
+##### 3.7.4.2. 类型安全限制
 
 1. 安全区内不允许指向类型不同的指针类型之间转换，但有以下例外：
     1. 允许指向其他类型的owned指针显式转换为指向void类型的owned指针，该转换需要符合 [3.1.4.3 owned指针强制类型转换](#3143-强制类型转换) 的规则。
     2. 允许指向其他类型的borrow指针隐式或显式转换为指向void类型的borrow指针，但原类型必须满足 is_trivial_data 的条件（不含指针和 _Owned struct），否则不允许转换。允许可变借用隐式转换为不可变借用，不能使用C风格强制类型转换。从 `T*_Borrow` 一步转为 `const void*_Borrow` 时需同时满足两种转换各自的条件。
     3. 允许裸指针`T*`隐式或显式转换为`void*`、`const T*`和`const void*`，转换为`void*`和`const void*`时原类型必须满足 is_trivial_data 的条件，显式转换与隐式转换规则一致。
 
-    安全区内不允许指针和非指针类型之间的转换。关于数组退化到指针的完整规则，详见 [3.3.2 数组退化规则拓展](#332-数组退化规则拓展)。除数组退化规则和上述例外外，安全区内不允许`_Owned/_Borrow/raw`指针之间的转换；另外，允许 `T *_Borrow _ArrayElem` 转换为 `T *_Borrow`。
+    安全区内不允许指针和非指针类型之间的转换。关于数组退化到指针的完整规则，详见 [3.4.2 数组退化规则拓展](#342-数组退化规则拓展)。除数组退化规则和上述例外外，安全区内不允许`_Owned/_Borrow/raw`指针之间的转换；另外，允许 `T *_Borrow _ArrayElem` 转换为 `T *_Borrow`。
 
 ```c
 void test() {
@@ -6090,7 +6874,7 @@ _Safe void foo(union U *p) {       // ok: 安全区允许指向union的裸指针
 }
 ```
 
-##### 3.6.4.3. 数值类型转换规则
+##### 3.7.4.3. 数值类型转换规则
 
 安全区内不允许**隐式执行**表达范围从大向小的类型转换（比如从`long`转换为`int`，从`int`转换为`_Bool`，从`int`转换为`enum`），不允许**隐式执行**表达精度从高向低的类型转换（比如从`double`转换为`float`）。安全区内不允许将一个算术类型转换为一个枚举类型，除非是从一个枚举类型显式转换为一个表达范围更大或相等的枚举类型。安全区内不允许从浮点类型转换到整数类型。对于编译期能确定值的常量发生类型转换，或是编译期能确定取值范围的整数类型表达式转换为其他整数类型，如果目标类型可以描述这个值，那么在安全区内该类型转换可以隐式执行，否则此类转换必须显式执行且需符合上述规则。
 
@@ -6274,7 +7058,7 @@ _Safe {
 }
 ```
 
-##### 3.6.4.4. 其他语法规则
+##### 3.7.4.4. 其他语法规则
 
 1.  安全区内`switch`语句中的`case/default`只能存在于`switch`后面的第一层代码块中，且第一层代码块不允许有变量定义。
 
@@ -6346,11 +7130,11 @@ _Safe void foo(void) {
 
 ```
 
-#### 3.6.5. 函数的重声明与混合模式
+#### 3.7.5. 函数的重声明与混合模式
 
 同一函数标识符可以有多个声明,支持`_Safe`和`_Unsafe`混合声明。
 
-##### 3.6.5.1. 函数声明、定义检查规则
+##### 3.7.5.1. 函数声明、定义检查规则
 
 1. 在一个编译单元内，允许对一个函数标识符进行重声明 (redeclaration)，且允许多个声明中一些是 `_Unsafe` 修饰的，一些是 `_Safe` 修饰的。同一函数名的多个声明没有顺序限制，可以先是 `_Unsafe` 声明，后是 `_Safe` 声明，也可以先是 `_Safe` 声明、再是 `_Unsafe` 声明。
 
@@ -6363,7 +7147,7 @@ _Safe void f2(int *_Borrow p); // safe 版本在前
 void f2(int *p);               // ok, 允许再声明 unsafe 版本
 ```
 
-2. 如果一个函数名存在多个 `_Unsafe` 修饰的声明，则这些 `_Unsafe` 修饰的声明的类型之间必须是兼容的。如果一个函数名存在多个 `_Safe` 修饰的声明，则这些 `_Safe` 修饰的声明的类型之间必须是兼容的。（类型兼容的定义见 [3.8 节](#38-类型兼容)）
+2. 如果一个函数名存在多个 `_Unsafe` 修饰的声明，则这些 `_Unsafe` 修饰的声明的类型之间必须是兼容的。如果一个函数名存在多个 `_Safe` 修饰的声明，则这些 `_Safe` 修饰的声明的类型之间必须是兼容的。（类型兼容的定义见 [3.9 节](#39-类型兼容)）
 
 ```c
 void f1(int a, int *p); // void (int, int *)
@@ -6375,7 +7159,7 @@ _Safe void f2(int a, int *_Borrow p); // ok, 兼容
 _Safe void f2(int a, int *_Owned p);  // error: int * _Owned 与 int * _Borrow 不兼容
 ```
 
-3. 如果一个函数名既存在 `_Unsafe` 修饰的声明，又存在 `_Safe` 修饰的声明，则 `_Unsafe` 修饰的声明的类型与 `_Safe` 修饰的声明的类型必须满足 unsafe-safe 精化关系。unsafe-safe 精化关系的定义见 [3.6.5.4 节](#3654-unsafe-safe-精化关系)。
+3. 如果一个函数名既存在 `_Unsafe` 修饰的声明，又存在 `_Safe` 修饰的声明，则 `_Unsafe` 修饰的声明的类型与 `_Safe` 修饰的声明的类型必须满足 unsafe-safe 精化关系。unsafe-safe 精化关系的定义见 [3.7.5.4 节](#3754-unsafe-safe-精化关系)。
 
 ```c
 void f1(int a, int *p); // void (int, int *)
@@ -6403,7 +7187,7 @@ _Safe void foo<T>(T a);
 _Unsafe void foo<T>(T a); // error
 ```
 
-##### 3.6.5.2. 函数调用解析规则
+##### 3.7.5.2. 函数调用解析规则
 
 1. 在 safe 上下文使用函数名进行函数调用时，只能使用 `_Safe` 声明（如果有多个 `_Safe` 声明则会检查合并后的 `_Safe` 声明）。如果被调用的函数没有 `_Safe` 修饰的声明、只有 `_Unsafe` 修饰的声明，则编译报错。
 2. 在 unsafe 上下文使用函数名进行函数调用时，优先匹配 `_Safe` 声明，如果实参无法匹配则尝试匹配 `_Unsafe` 声明（如果有多个 `_Safe` 或者多个 `_Unsafe` 声明的话会检查合并后的 `_Safe` 或 `_Unsafe` 声明）。如果都无法匹配成功，则编译报错。
@@ -6434,10 +7218,10 @@ void baz(int * _Owned p) {
 }
 ```
 
-##### 3.6.5.3. 函数指针赋值规则
+##### 3.7.5.3. 函数指针赋值规则
 
 对于函数指针变量 `p` 和表达式 `e` ，如果有初始化或赋值 `p = e`，且 `e` 为函数名(如 `foo`)或是对函数名的取地址表达式(如 `&foo`),则有如下规则：
-1. 如果 `p` 指向的函数类型是 `_Safe` 的，则要求被用于赋值的函数 `foo` 有 `_Safe` 的声明，且该声明的类型与 `p` 指向的函数类型兼容（定义见 [3.8 节](#38-类型兼容)），否则报错。
+1. 如果 `p` 指向的函数类型是 `_Safe` 的，则要求被用于赋值的函数 `foo` 有 `_Safe` 的声明，且该声明的类型与 `p` 指向的函数类型兼容（定义见 [3.9 节](#39-类型兼容)），否则报错。
 2. 如果 `p` 指向的函数类型是 `_Unsafe` 的，则要求被用于赋值的函数 `foo` 有 `_Unsafe` 的声明，且该声明的类型与 `p` 指向的函数类型兼容，否则报错。
 
 如果 `e` 不是函数名(如 `foo`)或是对函数名的取地址表达式(如 `&foo`),则使用兼容性介绍中赋值场景的规则。
@@ -6463,13 +7247,13 @@ void test(void) {
 }
 ```
 
-##### 3.6.5.4. unsafe-safe 精化关系
+##### 3.7.5.4. unsafe-safe 精化关系
 
 类型 A 对类型 B 满足 unsafe-safe 精化关系意味着类型B在去除毕昇C语言层面的安全特性（包括类型限定符、attribute）后，与类型 A 兼容。
 
 当函数同时具有 `_Unsafe` 声明和 `_Safe` 声明时，毕昇C要求 `_Unsafe` 声明的函数类型对 `_Safe` 声明的类型满足 unsafe-safe 精化关系。毕昇C会将 `_Unsafe` 声明与 `_Safe` 声明都保留、不会合并。
 
-unsafe-safe 精化关系的设计基于以下指导思想：`_Safe` 声明的类型应当包含最准确的类型限定符、attribute 修饰。对于每种毕昇C引入的粘性限定符、attribute（定义见 [3.8.5 节](#385-粘性非粘性的限定符与-attribute)），`_Unsafe` 声明的类型可以无修饰，若有修饰则必须与 `_Safe` 声明的修饰一致。
+unsafe-safe 精化关系的设计基于以下指导思想：`_Safe` 声明的类型应当包含最准确的类型限定符、attribute 修饰。对于每种毕昇C引入的粘性限定符、attribute（定义见 [3.9.5 节](#395-粘性非粘性的限定符与-attribute)），`_Unsafe` 声明的类型可以无修饰，若有修饰则必须与 `_Safe` 声明的修饰一致。
 
 **定义：**
 当两个类型兼容时，它们一定互相满足 unsafe-safe 精化关系。如果类型 A 与类型 B 不兼容，则当且仅当满足以下情况之一时，也视为类型 A 对类型 B 满足 unsafe-safe 精化关系：
@@ -6482,10 +7266,10 @@ unsafe-safe 精化关系的设计基于以下指导思想：`_Safe` 声明的类
         2. 省略号(`...`,表示可变参数)的使用必须一致。
         3. A的每个参数类型在经过调整后对B的对应参数类型满足 unsafe-safe 精化关系。
 2. （对于指针类型）两指针类型如果不兼容，则需要满足以下所有条件：
-    1. A的非粘性限定符、attribute（定义见 [3.8.5 节](#385-粘性非粘性的限定符与-attribute)）与 B 相同。
+    1. A的非粘性限定符、attribute（定义见 [3.9.5 节](#395-粘性非粘性的限定符与-attribute)）与 B 相同。
     2. A指向的类型对B指向的类型满足 unsafe-safe 精化关系
     3. 如果 B 有以下两类限定符、attribute 中的一个或多个：
-       1. 安全指针类型限定符：`_Owned`、`_Borrow`、`_Owned _ArrayElem`、`_Borrow _ArrayElem`。(`_ArrayElem`与相连的`_Owned`/`_Borrow` 作为整体进行判断)
+       1. 安全指针类型限定符：`_Owned`、`_Borrow`、`_Owned _ArrayElem`、`_Borrow _ArrayElem`、`_Take`。(`_ArrayElem`与相连的`_Owned`/`_Borrow` 作为整体进行判断)
        2. 初始化分析 attribute：`__attribute__((ensure_init))`, `__attribute__((ensure_init_if_ret(...)))`
        那么 A 中可以没有这些修饰，但是反之不允许。
     4. 不允许 A 是 `_Nonnull` 的但 B 是 `_Nullable` 的。
@@ -6528,9 +7312,9 @@ _Safe void f11(int *_Borrow           p); // ok
 _Safe void f12(int *_Borrow _Nullable p); // error
 ```
 
-### 3.7. 初始化分析
+### 3.8. 初始化分析
 
-#### 3.7.1. 概述
+#### 3.8.1. 概述
 
 在 C 语言中，使用未初始化的变量是一种常见的未定义行为。编译器可能不会对此产生警告，但未初始化的值会导致不可预测的程序行为、安全漏洞或崩溃。
 
@@ -6538,7 +7322,7 @@ _Safe void f12(int *_Borrow _Nullable p); // error
 
 初始化分析默认在 `_Safe` 区域内生效，也可通过 `-uninit-check=all` 选项扩展到所有代码区域，或通过 `-uninit-check=none` 禁用。
 
-#### 3.7.2. 代码示例
+#### 3.8.2. 代码示例
 
 ```c
 _Safe void example(int cond) {
@@ -6560,7 +7344,7 @@ _Safe void example_ok(int cond) {
 }
 ```
 
-#### 3.7.3. 语法及语义规则
+#### 3.8.3. 语法及语义规则
 
 1. 在安全区中，所有局部变量（标量、指针、结构体等）在使用前必须被确定初始化。未初始化或仅在部分路径上初始化的变量会导致编译错误。
 
@@ -6641,7 +7425,7 @@ _Safe void rule3_ok(int cond) {
 }
 ```
 
-4. 取地址操作（`&_Mut`、`&_Const`、`&`）被视为对变量的使用。对未初始化的变量取地址会报错。例外：作为 `ensure_init`、`ensure_init_if_ret` 参数或 `__assume_initialized` 参数的取地址表达式不受此限制（详见 3.7.4、3.7.5 和 3.7.6）。
+4. 取地址操作（`&_Mut`、`&_Const`、`&`）被视为对变量的使用。对未初始化的变量取地址会报错。例外：作为 `ensure_init`、`ensure_init_if_ret` 参数或 `__assume_initialized` 参数的取地址表达式不受此限制（详见 3.8.4、3.8.5 和 3.8.6）。
 
 ```c
 _Safe void rule4(void) {
@@ -6666,7 +7450,7 @@ _Safe int rule5(int cond) {
 } // error: return value of `rule5` may not be initialized on all paths
 ```
 
-6. 数组元素的逐个赋值**不会**将数组标记为已初始化。数组必须通过初始化列表或在 `_Unsafe` 区域中使用 `__assume_initialized` 来初始化（详见 3.7.6）。此规则同样适用于结构体中的数组字段——对数组元素的逐个写入不会将该字段标记为已初始化。
+6. 数组元素的逐个赋值**不会**将数组标记为已初始化。数组必须通过初始化列表或在 `_Unsafe` 区域中使用 `__assume_initialized` 来初始化（详见 3.8.6）。此规则同样适用于结构体中的数组字段——对数组元素的逐个写入不会将该字段标记为已初始化。
 
 ```c
 _Safe void rule6_error(void) {
@@ -6825,7 +7609,7 @@ _Safe void rule11(void) {
 }
 ```
 
-#### 3.7.4. `__attribute__((ensure_init))`
+#### 3.8.4. `__attribute__((ensure_init))`
 
 `__attribute__((ensure_init))` 是一个参数属性，用于标注指针参数，建立初始化契约：
 
@@ -6866,7 +7650,7 @@ _Safe void field_level(void) {
 }
 ```
 
-当 `ensure_init` 指针所指向的类型没有可初始化存储（空结构体或递归地只含空结构体字段的结构体，见 3.7.3 规则 2）时，该契约被自动视为已履行：被调用端即使不写入 `*param` 也不会在返回处报错。
+当 `ensure_init` 指针所指向的类型没有可初始化存储（空结构体或递归地只含空结构体字段的结构体，见 3.8.3 规则 2）时，该契约被自动视为已履行：被调用端即使不写入 `*param` 也不会在返回处报错。
 
 ```c
 struct Empty { };
@@ -6957,7 +7741,7 @@ _Safe void foo(int *__attribute__((ensure_init)) _Borrow out) { // ok: 一致
 
 // 不safe/safe unsafe/unsafe compatible ：allow differences
 void init_value(int *__attribute__((ensure_init)) out);
-_Safe void init_value(int *_Borrow out) { // ok: 不safe/safe unsafe/unsafe compatible 
+_Safe void init_value(int *_Borrow out) { // ok: 不safe/safe unsafe/unsafe compatible
     // ...
 }
 ```
@@ -6990,7 +7774,7 @@ _Safe void indirect_call(InitFn fn) {
 }
 ```
 
-#### 3.7.5. `__attribute__((ensure_init_if_ret(arg)))`
+#### 3.8.5. `__attribute__((ensure_init_if_ret(arg)))`
 
 **概要**：`ensure_init_if_ret` 用于表达「函数内有条件地对入参做初始化」——把「是否初始化」与「函数返回值」绑定，从而减少不必要的声明时初始化。
 
@@ -7283,7 +8067,7 @@ _Safe int bar(int a, int *_Borrow __attribute__((ensure_init_if_ret(0))) p) {
 - 把返回值复制到的局部变量若被重新赋值、取地址或取可变借用，原先的关联会被丢弃。
 
 
-#### 3.7.6. `__assume_initialized`
+#### 3.8.6. `__assume_initialized`
 
 `__assume_initialized(&x)` 是一个内建函数，用于在某个程序点将变量标记为已初始化。与 `ensure_init` 不同，它**不做契约验证**——由用户保证变量确实已初始化。
 
@@ -7368,7 +8152,7 @@ _Safe void array_subscript_example(void) {
 }
 ```
 
-#### 3.7.7. 检查模式
+#### 3.8.7. 检查模式
 
 通过编译选项 `-uninit-check=<mode>` 控制初始化分析的范围：
 
@@ -7380,21 +8164,21 @@ _Safe void array_subscript_example(void) {
 
 注：只要启用了初始化分析（即模式不为 `none`）, 则`ensure_init` 契约验证生效（包括非安全区）。
 
-### 3.8. 类型兼容
+### 3.9. 类型兼容
 
 由于毕昇C引入了多种类型限定符、attribute，因此需要对 C 语言中原生的类型兼容概念进行扩展。
 
-#### 3.8.1. 概述
+#### 3.9.1. 概述
 
 两个类型"兼容"（compatible）意味着这两个类型可以指向同一个函数、对象等实体，且它们可以合并为一个类型（称为这两个类型的组合类型 composite type），组合类型与原来的两类型都兼容。该概念在合并声明、赋值检查等规则中被使用。
 
-类型兼容与 unsafe-safe 精化关系（见 [3.6.5.4 节](#3654-unsafe-safe-精化关系)）中都涉及粘性、非粘性限定符与 attribute 的概念。简单来说，非粘性的限定符、attribute 在进行值传递时可以被去除或增加，因此在部分场景不影响兼容性判定；其余限定符、attribute 则都是粘性的。详细定义见 [3.8.5 节](#385-粘性非粘性的限定符与-attribute)。
+类型兼容与 unsafe-safe 精化关系（见 [3.7.5.4 节](#3754-unsafe-safe-精化关系)）中都涉及粘性、非粘性限定符与 attribute 的概念。简单来说，非粘性的限定符、attribute 在进行值传递时可以被去除或增加，因此在部分场景不影响兼容性判定；其余限定符、attribute 则都是粘性的。详细定义见 [3.9.5 节](#395-粘性非粘性的限定符与-attribute)。
 
-#### 3.8.2. 涉及场景
+#### 3.9.2. 涉及场景
 
 毕昇C中以下场景要求两个类型兼容：
 
-1. 相同 `_Safe`/`_Unsafe` 的函数声明与函数定义、多个函数声明之间，要求函数类型兼容；编译器会将这些兼容的函数类型合并。不同 `_Safe`/`_Unsafe` 时的规则见 [3.6.5.4 节](#3654-unsafe-safe-精化关系)。
+1. 相同 `_Safe`/`_Unsafe` 的函数声明与函数定义、多个函数声明之间，要求函数类型兼容；编译器会将这些兼容的函数类型合并。不同 `_Safe`/`_Unsafe` 时的规则见 [3.7.5.4 节](#3754-unsafe-safe-精化关系)。
 ```c
 void f(int);
 void f(int a) { ... }      // ok
@@ -7423,7 +8207,7 @@ struct S { int x; }; // ok
 4. 对于简单赋值场景（只包括`=`, 不包括复合赋值如`+=`,`-=`）。（初始化、函数返回、函数调用传参时对下列情况也有相同要求）
     1. 等号左右两侧类型是 `struct` 或 `union` 时，要求两侧在去除非粘性限定符、attribute后兼容。
     2. 等号左右两侧类型是指针时，若左侧是 `T * p`, 右侧是 `U * q`, 则(1)要求 `T` 和 `U` 在去除非粘性限定符、attribute后兼容，或者 `T` 或 `U` 某一方在去除非粘性限定符、attribute后是`void`；(2)每个 `U` 有的非粘性限定符、attribute 需要在 `T` 上也有修饰。
-    3. 等号左侧是函数指针、右侧是函数名`foo` 或对函数名取地址的表达式`&foo`时：见 [3.6.5.3 节](#3653-函数指针赋值规则)“函数指针赋值规则”。
+    3. 等号左侧是函数指针、右侧是函数名`foo` 或对函数名取地址的表达式`&foo`时：见 [3.7.5.3 节](#3753-函数指针赋值规则)“函数指针赋值规则”。
 
 ```c
 struct S {...};
@@ -7474,7 +8258,7 @@ void (*p2)(int) = (void (*)(int))p1; // p2 指向类型与 f 兼容，可以调�
 p2(42); // ok
 ```
 
-#### 3.8.3. 兼容性定义
+#### 3.9.3. 兼容性定义
 
 当两个类型完全相同时，它们是兼容的。组合类型即源类型。
 
@@ -7557,7 +8341,7 @@ void f13(int * _Owned); // _Owned 指针默认 _Nonnull
 void f13(int * _Owned _Nullable); // error, int * _Owned 与 int * _Owned _Nullable 不兼容
 ```
 
-#### 3.8.4. 函数参数的类型调整
+#### 3.9.4. 函数参数的类型调整
 
 所有函数声明、定义的函数参数类型都会先经过以下调整，再作为函数类型的一部分参与兼容性判断：
 
@@ -7581,12 +8365,12 @@ void bar(const volatile int * p); // 调整后
 4. 如果函数参数是指针类型且有默认的限定符、attribute（如 `_Nullable`,`_Nonnull`），但是参数未显式修饰，则为其补充默认修饰。
 5. 当类型本身不是函数类型或数组类型时，类型本身不作调整，只按照规则3、4调整限定符、attribute。
 
-#### 3.8.5. 粘性、非粘性的限定符与 attribute
+#### 3.9.5. 粘性、非粘性的限定符与 attribute
 
 毕昇C将限定符、attribute 划分为粘性、非粘性两种，在进行值传递时不影响兼容性检查的为非粘性，否则为粘性。
 
 **定义**：在毕昇C中：
-* 粘性的类型限定符包括：`_Owned`, `_Borrow`, `_ArrayElem`, `_Nullable`, `_Nonnull`
+* 粘性的类型限定符包括：`_Owned`, `_Borrow`, `_ArrayElem`, `_Nullable`, `_Nonnull`, `_Take`
 * 粘性的 attribute 包括：`__attribute__((ensure_init))`, `__attribute__((ensure_init_if_ret(...)))`
 * 非粘性的类型限定符包括：`const`, `volatile`, `restrict`, `_Atomic`
 * 目前毕昇C还没有在语言层面定义非粘性的 attribute。
@@ -8484,11 +9268,11 @@ clang -fbsc-diag=exhaustive test.cbs
 
 #### 5.3.3. `-nullability-check=safeonly|all`
 
-用于控制非空指针检查（`_Nonnull`/`_Nullable`）的作用范围，默认值为 `safeonly`。详细介绍见 [3.4.8 非空指针检查的范围和控制选项](#348-非空指针检查的范围和控制选项)。
+用于控制非空指针检查（`_Nonnull`/`_Nullable`）的作用范围，默认值为 `safeonly`。详细介绍见 [3.5.9 非空指针检查的范围和控制选项](#359-非空指针检查的范围和控制选项)。
 
 #### 5.3.4. `-uninit-check=safeonly|none|all`
 
-用于控制初始化分析的作用范围，默认值为 `safeonly`。详细介绍见 [3.7.7 检查模式](#377-检查模式)。
+用于控制初始化分析的作用范围，默认值为 `safeonly`。详细介绍见 [3.8.7 检查模式](#387-检查模式)。
 
 #### 5.3.5. `-rewrite-bsc` 与 `-line`
 
@@ -8635,7 +9419,7 @@ _Safe void example(void) {
 `safe_malloc_array` 是 BiShengC 语言提供的用于分配数组的安全内存分配函数。
 该函数接收一个泛型类型参数 `T`、数组长度 `size` 以及用于初始化每个元素的值 `initializer`，在堆上分配一块足以存放 `size` 个 `T` 类型对象的内存，并将每个元素初始化为 `initializer`。
 该函数的返回值为 `T * _Owned _ArrayElem` 类型，即指向分配好的堆数组的 `_Owned _ArrayElem` 指针。
-关于 `_Owned _ArrayElem` 指针的语义与使用限制，可参考 [3.3.1.1](#3311-_owned-_arrayelem-指针) 节。
+关于 `_Owned _ArrayElem` 指针的语义与使用限制，可参考 [3.4.1.1](#3411-_owned-_arrayelem-指针) 节。
 
 ```c
 #include "bishengc_safety.hbs"
@@ -8669,7 +9453,7 @@ _Safe void example(void) {
 }
 ```
 
-由于 `_Owned _ArrayElem` 指针不允许进行指针算术运算，在调用 `safe_free_array` 前必须保证传入的是未偏移的数组首地址，否则可能导致 invalid free。若需要对数组进行偏移访问，应先生成 `_Borrow _ArrayElem` 借用指针后再进行运算（参见 [3.3.1.1](#3311-_owned-_arrayelem-指针) 节）。
+由于 `_Owned _ArrayElem` 指针不允许进行指针算术运算，在调用 `safe_free_array` 前必须保证传入的是未偏移的数组首地址，否则可能导致 invalid free。若需要对数组进行偏移访问，应先生成 `_Borrow _ArrayElem` 借用指针后再进行运算（参见 [3.4.1.1](#3411-_owned-_arrayelem-指针) 节）。
 
 #### 6.1.6. `safe_calloc_array`
 
@@ -9693,6 +10477,7 @@ void test() {
 - `_Unsafe`: 用于声明非安全区
 - `_Owned`: 用于修饰拥有所有权的指针类型或`_Owned struct`
 - `_Borrow`: 用于修饰借用指针类型
+- `_Take`: 用于修饰指针形参，支持通过指针转移所指对象中的所有权
 - `_ArrayElem`: 用于修饰指向数组的带所有权的指针或指向数组元素的借用指针
 - `_Const`: 用于获取不可变借用
 - `_Mut`: 用于获取可变借用
@@ -9726,7 +10511,7 @@ void test() {
 
 `_keyword`的产生式规则有如下变化：
 
-1. 新增 19 个关键字，为`_keyword`新增 19 条产生式：
+1. 新增 20 个关键字，为`_keyword`新增 20 条产生式：
 
 ```text
 _keyword : one of
@@ -9736,7 +10521,7 @@ _keyword : one of
     _Borrow      _Private      _Unsafe
     constexpr    _Public       _Nonnull
     _Safe        _Nullable     _Const
-    _Mut         _ArrayElem
+    _Mut         _ArrayElem    _Take
 ```
 
 ##### B.1.3. Identifiers
@@ -9759,13 +10544,14 @@ _keyword : one of
 
 `_punctuator`的产生式规则有如下变化：
 
-1. 新增 5 个运算符和分隔符，为`_punctuator`新增 5 条产生式。
+1. 新增 6 个运算符和分隔符，为`_punctuator`新增 6 条产生式。
 
 ```text
 _punctuator : one of
     ....          ::
     &_Const       &_Mut
     &_Const *     &_Mut *
+    &_Take
 ```
 
 ##### B.1.8. Header names
@@ -9828,12 +10614,13 @@ _unary-expression :
 
 `_unary-operator`的产生式规则有如下变化：
 
-1. 新增 4 种一元运算符，为`_unary-operator`新增 4 条产生式。
+1. 新增 5 种一元运算符，为`_unary-operator`新增 5 条产生式。
 
 ```text
 _unary-operator : one of
     ....         &_Const *     &_Mut
     &_Const       &_Mut *
+    &_Take
 ```
 
 ##### B.2.2. Declarations
@@ -9928,7 +10715,7 @@ _struct-or-union-specifier :
 
 `_type-qualifier`的产生式规则有如下变化：
 
-1. 新增 5 种类型限定符，为`_type-qualifier`新增 5 条产生式。
+1. 新增 6 种类型限定符，为`_type-qualifier`新增 6 条产生式。
 
 ```text
 _type-qualifier :
@@ -9938,6 +10725,7 @@ _type-qualifier :
     _ArrayElem
     _Nonnull
     _Nullable
+    _Take
 ```
 
 新增`_safe-specifier`，表示安全限定符：

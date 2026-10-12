@@ -379,7 +379,8 @@ public:
     BSCQ_unspecified = 0,
     BSCQ_owned       = 1,
     BSCQ_borrow      = 2,
-    BSCQ_arrayelem   = 4
+    BSCQ_arrayelem   = 4,
+    BSCQ_take        = 8
   };
 #endif
 
@@ -433,7 +434,7 @@ private:
   LLVM_PREFERRED_TYPE(TQ)
   unsigned TypeQualifiers : 5;  // Bitwise OR of TQ.
 #if ENABLE_BSC
-  unsigned BSCQualifiers : 3;  // Bitwise OR of BSCQual.
+  unsigned BSCQualifiers : 4;  // Bitwise OR of BSCQual.
 #endif
 
   // function-specifier
@@ -505,7 +506,7 @@ private:
   SourceLocation FriendLoc, ModulePrivateLoc, ConstexprLoc;
   SourceLocation TQ_pipeLoc;
 #if ENABLE_BSC
-  SourceLocation BSCQ_ownedLoc, BSCQ_borrowLoc, BSCQ_arrayelemLoc;
+  SourceLocation BSCQ_ownedLoc, BSCQ_borrowLoc, BSCQ_arrayelemLoc, BSCQ_takeLoc;
   SourceLocation FS_asyncLoc, FS_safe_zone_loc;
   bool IsImplTrait = false; // if parsing impl trait decl
 #endif
@@ -691,6 +692,7 @@ public:
   static const char *getSpecifierName(ConstexprSpecKind C);
 #if ENABLE_BSC
   static const char *getSpecifierName(BSCQual Q);
+  static const char *getSpecifierName(BSCPointerKind Kind);
 #endif
 
   // type-qualifiers
@@ -713,6 +715,8 @@ public:
       P.Kind = BPK_Owned;
     else if (BSCQuals & BSCQ_borrow)
       P.Kind = BPK_Borrow;
+    else if (BSCQuals & BSCQ_take)
+      P.Kind = BPK_Take;
     P.ArrayElem = (BSCQuals & BSCQ_arrayelem) != 0;
     return P;
   }
@@ -730,6 +734,7 @@ public:
 
   SourceLocation getOwnedSpecLoc() const { return BSCQ_ownedLoc; }
   SourceLocation getBorrowSpecLoc() const { return BSCQ_borrowLoc; }
+  SourceLocation getTakeSpecLoc() const { return BSCQ_takeLoc; }
   SourceLocation getArrayElemSpecLoc() const { return BSCQ_arrayelemLoc; }
   void setImplTrait() { IsImplTrait = true; }
   bool getImplTrait() { return IsImplTrait; }
@@ -748,6 +753,7 @@ public:
     BSCQualifiers = BSCQ_unspecified;
     BSCQ_ownedLoc = SourceLocation();
     BSCQ_borrowLoc = SourceLocation();
+    BSCQ_takeLoc = SourceLocation();
     BSCQ_arrayelemLoc = SourceLocation();
 #endif
     TQ_restrictLoc = SourceLocation();
@@ -1437,7 +1443,7 @@ struct DeclaratorChunk {
 #if ENABLE_BSC
     /// BSC qualifiers, kept out of TypeQuals for the same reason as in
     /// DeclSpec: they are not C qualifiers.  Bitwise OR of DeclSpec::BSCQual.
-    unsigned BSCQuals : 3;
+    unsigned BSCQuals : 4;
 #endif
 
     /// The location of the const-qualifier, if any.

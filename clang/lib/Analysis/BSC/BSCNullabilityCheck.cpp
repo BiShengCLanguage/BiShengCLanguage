@@ -33,7 +33,7 @@ using namespace std;
 //   specifier.
 //   2. has no nullability specifier, DefNullability depends on type:
 //      1) raw pointer is nullable by default,
-//      2) owned or borrow pointer is nonnull by default.
+//      2) owned borrow and take pointer is nonnull by default.
 // Pointer with nullable DefNullability have PathNullability,
 // which will change with control flow.
 // A nullable-pointer cell is named by a bsc::Place: a root variable followed by
@@ -471,11 +471,12 @@ NullabilityKind TransferFunctions::getExprPathNullability(Expr *E) {
     }
     case Expr::UnaryOperatorClass: {
       UnaryOperator::Opcode Op = cast<UnaryOperator>(E)->getOpcode();
-      if (Op == UO_AddrOf || Op == UO_AddrMut || Op == UO_AddrConst) {
+      if (Op == UO_AddrOf || Op == UO_AddrMut || Op == UO_AddrConst ||
+          Op == UO_AddrTake) {
         // &_Mut p[i] / &_Const p[i] borrow an array element without
         // dereferencing p; the result follows the base pointer's
         // path-sensitive nullability, exactly like &_Mut *p.
-        if (Op != UO_AddrOf) {
+        if (Op == UO_AddrMut || Op == UO_AddrConst) {
           if (auto *ASE = dyn_cast<ArraySubscriptExpr>(
                   cast<UnaryOperator>(E)->getSubExpr()->IgnoreParenImpCasts())) {
             Expr *Base = ASE->getBase()->IgnoreParenImpCasts();
@@ -671,12 +672,13 @@ static void checkNestedPointerNullability(QualType LHS, QualType RHS,
   }
 }
 
-/// If \p E is &_Mut var / &_Const var, return var (the borrowed
+/// If \p E is &_Mut var / &_Const var / &_Take var, return var (the borrowed
 /// variable expression); otherwise return nullptr
 static Expr *stripBorrow(Expr *E) {
   if (auto *UO = dyn_cast<UnaryOperator>(E->IgnoreParenImpCasts()))
     if (UO->getOpcode() == UO_AddrMut ||
-        UO->getOpcode() == UO_AddrConst)
+        UO->getOpcode() == UO_AddrConst ||
+        UO->getOpcode() == UO_AddrTake)
       return UO->getSubExpr()->IgnoreParenImpCasts();
   return nullptr;
 }
@@ -1006,9 +1008,13 @@ void TransferFunctions::VisitCallExpr(CallExpr *CE) {
       }
       return;
     }
-    for (unsigned i = 0; i < FD->getNumParams(); i++) {
-      ParmVarDecl *PVD = FD->getParamDecl(i);
-      if (PVD->getType().getDefNullability() == NullabilityKind::NonNull) {
+  }
+  const auto *FPT = CE->getCallee()->getType()->getPointeeType()
+                        ->getAs<FunctionProtoType>();
+  if (FPT) {
+    for (unsigned i = 0; i < FPT->getNumParams() && i < CE->getNumArgs(); i++) {
+      QualType ParamType = FPT->getParamType(i);
+      if (ParamType.getDefNullability() == NullabilityKind::NonNull) {
         Expr *ArgE = CE->getArg(i);
         if (getExprPathNullability(ArgE) == NullabilityKind::Nullable && ShouldReportNullPtrError(CE)) {
           NullabilityCheckDiagInfo DI(ArgE->getBeginLoc(), PassNullableArgument,
@@ -1018,7 +1024,7 @@ void TransferFunctions::VisitCallExpr(CallExpr *CE) {
       }
 
       Expr *ArgBase = CE->getArg(i)->IgnoreParenImpCasts();
-      QualType CurParam = PVD->getType();
+      QualType CurParam = ParamType;
       QualType CurArg = ArgBase->getType();
       QualType OrigParam = CurParam;
       QualType OrigArg = CurArg;

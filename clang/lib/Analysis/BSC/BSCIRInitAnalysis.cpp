@@ -85,9 +85,9 @@ static std::optional<LocalId> asCopiedLocal(const Rvalue &R) {
   return std::nullopt;
 }
 
-/// The place `&`, `&_Mut` or `&_Const` takes, or null for any other rvalue.
+/// The place `&`, `&_Mut`, `&_Const` or `&_Take` takes, or null otherwise.
 static const Place *addressedPlace(const Rvalue &Src) {
-  if (Src.K == Rvalue::AddressOf)
+  if (Src.K == Rvalue::AddressOf || Src.K == Rvalue::AddrTake)
     return &Src.getAddrOf().P;
   if (Src.K == Rvalue::Ref)
     return &Src.getRef().P;
@@ -275,11 +275,12 @@ bool InitAnalysis::transferStatement(const Statement &S,
       LocalId DestId = S.getAssign().Dest.Base;
       const Rvalue &Src = S.getAssign().Src;
 
-      // Only address-of or a mutable borrow can change the local; an
-      // immutable (&_Const) borrow must not invalidate the association.
+      // Raw/Take addresses and mutable borrows may change the local;
+      // immutable (&_Const) borrows must not invalidate the association.
       if (const Place *P = addressedPlace(Src))
         if (P->Projections.empty() &&
-            (Src.K == Rvalue::AddressOf || Src.getRef().BK == BorrowKind::Mut))
+            (Src.K == Rvalue::AddressOf || Src.K == Rvalue::AddrTake ||
+             Src.getRef().BK == BorrowKind::Mut))
           invalidateLocal(State, P->Base);
 
       // DestId is overwritten: drop every fact about it (and any fact that
@@ -1267,6 +1268,7 @@ std::optional<LocalId> InitAnalysis::pointerHandedOn(const Rvalue &Src) const {
       Op = &Src.getCast().Op;
     break;
   case Rvalue::Ref:
+  case Rvalue::AddrTake:
   case Rvalue::AddressOf: {
     const Place &P = *addressedPlace(Src);
     // A reborrow's place is the pointer, but the result carries its value.

@@ -336,6 +336,7 @@ enum BSCPointerKind : unsigned {
   BPK_None = 0,
   BPK_Owned,
   BPK_Borrow,
+  BPK_Take,
 };
 
 /// Nullability exactly as written on a pointer type.  Distinct from
@@ -414,8 +415,9 @@ enum class BSCLookThrough : unsigned {
   RawPointers = 1 << 0,
   OwnedPointers = 1 << 1,
   BorrowPointers = 1 << 2,
-  AnyPointer = RawPointers | OwnedPointers | BorrowPointers,
-  LLVM_MARK_AS_BITMASK_ENUM(/*LargestValue=*/BorrowPointers)
+  TakePointers = 1 << 3,
+  AnyPointer = RawPointers | OwnedPointers | BorrowPointers | TakePointers,
+  LLVM_MARK_AS_BITMASK_ENUM(/*LargestValue=*/TakePointers)
 };
 
 #endif
@@ -1125,7 +1127,8 @@ public:
   bool isOwnedPointer() const;
   /// Manual 3.2: a `_Borrow` pointer.
   bool isBorrowPointer() const;
-  /// A pointer with no BSC kind: neither `_Owned` nor `_Borrow`.
+  bool isTakePointer() const;
+  /// A pointer with no BSC kind : `_Owned`, `_Borrow`, `_Take`.
   bool isRawPointer() const;
 
   /// As a qualifier (the type is such a pointer, or an array of them):
@@ -1143,6 +1146,9 @@ public:
   bool isOrContainsBSC(BSCPointerKind Kind, BSCLookThrough LookThrough) const;
   bool isOrContainsOwned(BSCLookThrough LookThrough) const;
   bool isOrContainsBorrow(BSCLookThrough LookThrough) const;
+  /// Such a value itself, or one that contains a Take pointer, following the
+  /// same containment rules as the owned and borrow queries.
+  bool isOrContainsTake(BSCLookThrough LookThrough) const;
 
   /// Explicit nullability only (qualifier bits).
   /// Does not apply owned→nonnull / raw→nullable defaults. Returns None when
@@ -8715,6 +8721,10 @@ inline bool QualType::isOwnedPointerOrOwnedStruct() const {
 inline bool QualType::isBorrowPointer() const {
   return getTypePtr()->isPointerType() &&
          getBSCPointerProperties().Kind == BPK_Borrow;
+}
+inline bool QualType::isTakePointer() const {
+  return getTypePtr()->isPointerType() &&
+         getBSCPointerProperties().Kind == BPK_Take;
 }
 inline bool QualType::isRawPointer() const {
   return getTypePtr()->isPointerType() &&

@@ -14,3 +14,40 @@ void maybe_uninit_field_move(void) {
     }
     free(__move_to_raw(h.data)); // expected-error {{use of uninitialized value: 'h.data'}}
 }
+
+void take(struct H);
+void inspect(struct H *);
+
+// A whole-object use must reject the same possibly uninitialized field.
+void fn(int c) {
+    struct H h;
+    h.tag = 1;
+    if (c)
+        h.data = safe_malloc_int();
+    take(h); // expected-error {{use of uninitialized value: 'h.data'}}
+}
+
+// Taking an address performs a read check without moving the source.
+void fn1(int c) {
+    struct H h;
+    h.tag = 1;
+    if (c)
+        h.data = safe_malloc_int();
+    inspect(&h); // expected-error {{use of uninitialized value: 'h.data'}}
+    __forget(h);
+}
+
+void fn2(int c) {
+    struct H h = (struct H){safe_malloc_int(), 1};
+    take(h);
+}
+
+void fn3(int c) {
+    struct H h;
+    h.tag = 1;
+    if (c)
+        h.data = safe_malloc_int();
+    else
+        h.data = safe_malloc_int();
+    take(h);
+}

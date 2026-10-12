@@ -1,0 +1,67 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+int *_Take p; // expected-error {{'_Take' is only allowed on function parameters}}
+typedef int *_Take T; // expected-error {{'_Take' is only allowed on function parameters}}
+struct S { int *_Take p; }; // expected-error {{'_Take' is only allowed on function parameters}}
+int *_Take test(void); // expected-error {{'_Take' is only allowed on function parameters}}
+void test1(int *_Take *p); // expected-error {{'_Take' is only allowed on the outermost pointer}}
+void test2(int *_Take *_Take p); // expected-error {{'_Take' is only allowed on the outermost pointer}}
+void test3(int _Take p); // expected-error {{type of 'int' cannot be qualified by '_Take'}}
+void test4(int *_Take _ArrayElem p); // expected-error {{'_ArrayElem' cannot be combined with '_Take'}}
+void test5(int *_Take _Owned p); // expected-error {{cannot combine '_Take' and '_Owned' qualifiers on the same type}}
+void test6(int *_Borrow _Take p); // expected-error {{cannot combine '_Borrow' and '_Take' qualifiers on the same type}}
+
+// Each rejected pointer qualifier conflicts with the first accepted kind.
+void test7(int *_Take
+               _Borrow // expected-error {{cannot combine '_Take' and '_Borrow' qualifiers on the same type}}
+               _Owned p); // expected-error {{cannot combine '_Take' and '_Owned' qualifiers on the same type}}
+
+// Typedef qualifiers use the declaration-specifier parser instead.
+typedef int *P;
+void test8(P _Take
+             _Borrow // expected-error {{cannot combine '_Take' and '_Borrow' qualifiers on the same type}}
+             _Owned p); // expected-error {{cannot combine '_Take' and '_Owned' qualifiers on the same type}}
+
+// A Take parameter cannot initialize a local Take variable.
+void test9(int *_Take p) {
+  int *_Take q = p; // expected-error {{'_Take' is only allowed on function parameters}}
+}
+
+// A nested callback must not repeat its parameter's diagnostic.
+void test10(void (*p)(int *_Take *)); // expected-error {{'_Take' is only allowed on the outermost pointer}}
+
+// Array elements are not the outermost parameter pointer.
+void test11(int *_Take p[2]); // expected-error {{'_Take' is only allowed on the outermost pointer}}
+
+// Both placement rules apply to an inner Take outside a parameter.
+void test12(int **q) {
+  int *_Take *p = q; // expected-error {{'_Take' is only allowed on function parameters}} expected-error {{'_Take' is only allowed on the outermost pointer}}
+  // An outer violation must not hide the inner one or repeat either error.
+  int *_Take *_Take r; // expected-error {{'_Take' is only allowed on function parameters}} expected-error {{'_Take' is only allowed on the outermost pointer}}
+}
+
+// Take cannot qualify the function pointer itself, including through typedefs.
+void test13(int (*_Take p)(int)); // expected-error {{type of 'int (*)(int)' cannot be qualified by '_Take'}}
+typedef int (*Callback)(int);
+void test14(Callback _Take p); // expected-error {{type of 'Callback' (aka 'int (*)(int)') cannot be qualified by '_Take'}}
+typedef int Function(int);
+void test15(Function *_Take p); // expected-error {{type of 'Function *' (aka 'int (*)(int)') cannot be qualified by '_Take'}}
+typedef void (*BadCallback)(int (*_Take p)(int)); // expected-error {{type of 'int (*)(int)' cannot be qualified by '_Take'}}
+
+void type_argument<Elem>(void) {}
+void test16(void) {
+  type_argument<int *_Take>(); // expected-error {{'_Take' is only allowed on function parameters}}
+  type_argument<int *_Take *>(); // expected-error {{'_Take' is only allowed on function parameters}} expected-error {{'_Take' is only allowed on the outermost pointer}}
+}
+
+void take(int *_Take);
+void test17(int *_Take p, int **q) {
+  take((int *_Take)p); // expected-error {{'_Take' is only allowed on function parameters}}
+  (void)(int *_Take)p; // expected-error {{'_Take' is only allowed on function parameters}}
+  (void)(int *_Take *)q; // expected-error {{'_Take' is only allowed on function parameters}} expected-error {{'_Take' is only allowed on the outermost pointer}}
+  (void)sizeof(int *_Take); // expected-error {{'_Take' is only allowed on function parameters}}
+}
+
+void test18<Elem>(void) {
+  (void)sizeof(Elem _Take); // expected-error {{'_Take' is only allowed on function parameters}}
+}

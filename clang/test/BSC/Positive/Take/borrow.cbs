@@ -1,0 +1,108 @@
+// RUN: %clang_cc1 -verify %s
+// expected-no-diagnostics
+
+void take(int *_Take);
+void fn(int, int *_Take);
+void pair(int *_Take, int *_Take);
+void use(const int *_Borrow);
+void read(int *const _Owned *_Borrow);
+void drop(int *_Owned);
+
+// An earlier scalar argument is a snapshot; independent fields do not overlap.
+struct S { int a, b; };
+void test(struct S s) {
+  fn(s.a, &_Take s.a);
+  pair(&_Take s.a, &_Take s.b);
+  s.a = 1;
+}
+
+// The temporary call loan ends without permanently freezing the source.
+void test1(int *_Take p) {
+  take(p);
+  *p = 1;
+  ++*p;
+  (*p)--;
+  _Generic(0, int: *p) = 1;
+  take(p);
+}
+
+// A Take value read in an index does not make the assigned array a Take target.
+void test2(int *_Take p, int (*_Take q)[2]) {
+  int a[2] = {0, 0};
+  a[*p] = 1;
+  _Generic(0, int: a[0], default: *p) = 2;
+  // Array elements in the Take referent are writable too.
+  (*q)[0] = 1;
+}
+
+// A local reborrow ends at its last use, before the ownership move.
+void test3(int *_Owned *_Take p) {
+  int *const _Owned *_Borrow r = &_Const *p;
+  read(r);
+  int *_Owned q = *p;
+  drop(q);
+}
+
+// A local scalar reborrow may be forwarded to an ordinary Borrow callee.
+void test4(int *_Take p) {
+  const int *_Borrow r = &_Const *p;
+  use(r);
+  take(p);
+}
+
+// Each Take parameter has a separate source region.
+void test5(int *_Take p, int *_Take q) {
+  const int *_Borrow r = &_Const *p;
+  take(q);
+  use(r);
+  take(p);
+}
+
+// Returning the actual Borrow input is independent of the Take input.
+const int *_Borrow test6(int *_Take p, const int *_Borrow q) {
+  take(p);
+  return q;
+}
+
+// Take formal regions do not constrain a Borrow result from another argument.
+const int *_Borrow fn1(int *_Take, const int *_Borrow);
+const int *_Borrow test7(int n, const int *_Borrow q) {
+  const int *_Borrow r = fn1(&_Take n, q);
+  n = 1;
+  return r;
+}
+
+// Inner lifetime constraints still allow access through nested Borrow pointers.
+void test8(int *_Borrow *_Borrow *_Take p) {
+  ***p = 1;
+  const int *_Borrow r = &_Const ***p;
+  use(r);
+  ***p = 2;
+}
+
+// Ownership-free fields remain writable before and after consuming an owner.
+struct U { int x; int *_Borrow r; int *_Owned q; };
+int test9(struct U *_Take p) {
+  p->x = 1;
+  *p->r = p->x;
+  drop(p->q);
+  return p->x;
+}
+
+// A conditional call's loan ends before either source is accessed again.
+void test10(int *_Take p, int *_Take q, int c) {
+  if (c)
+    take(p);
+  else
+    take(q);
+  *p = 1;
+  *q = 2;
+}
+
+// Transparent wrappers keep the loan local to the call.
+void test11(int *_Take p) {
+  take(((p)));
+  *p = 1;
+  take(_Unsafe(p));
+  *p = 2;
+}

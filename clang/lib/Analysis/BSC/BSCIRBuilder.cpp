@@ -900,6 +900,17 @@ Operand BSCIRBuilder::VisitUnaryOperator(UnaryOperator *UO) {
     return Operand::createCopy(TmpPlace);
   }
 
+  if (Op == UO_AddrTake) {
+    Place P = lowerToPlace(UO->getSubExpr());
+    LocalId Tmp = TheBody->addTemp(UO->getType(), UO->getExprLoc());
+    Place TmpPlace(Tmp, UO->getType(), UO->getExprLoc());
+    AddrOfOrigins[Tmp] = P;
+    emit(Statement::createAssign(
+        TmpPlace, Rvalue::createAddrTake(P),
+        inSafeZone(), UO, UO->getExprLoc()));
+    return Operand::createCopy(TmpPlace);
+  }
+
   // C-style address-of
   // C-style &: no RegionId — raw pointers don't participate in borrow checking.
   if (Op == UO_AddrOf) {

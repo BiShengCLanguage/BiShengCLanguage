@@ -1,0 +1,110 @@
+// RUN: %clang_cc1 -fbsc-experimental -fsyntax-only -verify %s
+
+_Safe void fn(int *_Take p); // expected-note 3 {{passing argument to parameter 'p' here}}
+_Safe void fn1(int *_Borrow p); // expected-note {{passing argument to parameter 'p' here}}
+_Safe void fn2(int *_Owned p); // expected-note {{passing argument to parameter 'p' here}}
+
+// Outer kinds cannot be changed by implicit conversion or a C-style cast.
+void test(int *_Take p, int *raw, int *_Borrow q, int *_Owned r) {
+  fn(raw); // expected-error {{incompatible _Take types, cannot cast 'int *' to 'int *_Take'}}
+  fn(q); // expected-error {{incompatible _Take types, cannot cast 'int *_Borrow' to 'int *_Take'}}
+  fn(r); // expected-error {{incompatible _Take types, cannot cast 'int *_Owned' to 'int *_Take'}}
+  fn1(p); // expected-error {{incompatible _Take types, cannot cast 'int *_Take' to 'int *_Borrow'}}
+  fn2(p); // expected-error {{incompatible _Take types, cannot cast 'int *_Take' to 'int *_Owned'}}
+  int *s = p; // expected-error {{incompatible _Take types, cannot cast 'int *_Take' to 'int *'}}
+  fn1((int *_Borrow)p); // expected-error {{incompatible _Take types, cannot cast 'int *_Take' to 'int *_Borrow'}}
+  fn2((int *_Owned)p); // expected-error {{incompatible _Take types, cannot cast 'int *_Take' to 'int *_Owned'}}
+}
+
+_Safe void fn3(float *_Take p); // expected-note {{passing argument to parameter 'p' here}}
+
+// Keeping Take does not permit a different scalar referent.
+void test1(int *_Take p) {
+  fn3(p); // expected-error {{incompatible _Take types, cannot cast 'int *_Take' to 'float *_Take'}}
+}
+
+// Non-void raw-pointer casts preserve T, including its inner kind.
+void test2(int *_Take p, int *_Borrow *_Take q) {
+  float *r = (float *)p; // expected-error {{incompatible _Take types, cannot cast 'int *_Take' to 'float *'}}
+  int **t = (int **)q; // expected-error {{incompatible _Take types, cannot cast 'int *_Borrow *_Take' to 'int **'}}
+}
+
+void fn4(int **_Take p); // expected-note 2 {{passing argument to parameter 'p' here}}
+void fn5(void *_Take p); // expected-note 4 {{passing argument to parameter 'p' here}}
+
+// Implicit conversions preserve the slot's ownership and borrow kind.
+void test3(int *_Owned *_Take p, int *_Borrow *_Take q) {
+  fn4(p); // expected-error {{incompatible _Take types, cannot cast 'int *_Owned *_Take' to 'int **_Take'}}
+  fn4(q); // expected-error {{incompatible _Take types, cannot cast 'int *_Borrow *_Take' to 'int **_Take'}}
+  fn5(p); // expected-error {{incompatible _Take types, cannot cast 'int *_Owned *_Take' to 'void *_Take'}}
+  fn5(q); // expected-error {{incompatible _Take types, cannot cast 'int *_Borrow *_Take' to 'void *_Take'}}
+}
+
+// Implicit void conversion cannot hide ownership in or on a record.
+struct S { int *_Owned p; };
+_Owned struct T { int x; };
+void test4(struct S s, T t) {
+  fn5(&_Take s); // expected-error {{incompatible _Take types, cannot cast 'struct S *_Take' to 'void *_Take'}}
+  fn5(&_Take t); // expected-error {{incompatible _Take types, cannot cast '_Owned struct T *_Take' to 'void *_Take'}}
+}
+
+_Safe void fn6(int *_Take p); // expected-note {{passing argument to parameter 'p' here}}
+_Safe void fn7(int *_Borrow p); // expected-note {{passing argument to parameter 'p' here}}
+_Safe void fn8(int *_Owned p); // expected-note {{passing argument to parameter 'p' here}}
+_Safe void fn9(float *_Take p); // expected-note {{passing argument to parameter 'p' here}}
+
+// Safe-zone checking is a separate entry path for implicit and explicit casts.
+_Safe void test5(int *_Take p, int *raw) {
+  int *r = p; // expected-error {{conversion from type 'int *_Take' to 'int *' is forbidden in the safe zone}}
+  r = (int *)p; // expected-error {{conversion from type 'int *_Take' to 'int *' is forbidden in the safe zone}}
+  fn6(raw); // expected-error {{conversion from type 'int *' to 'int *_Take' is forbidden in the safe zone}}
+  fn7(p); // expected-error {{conversion from type 'int *_Take' to 'int *_Borrow' is forbidden in the safe zone}}
+  fn7((int *_Borrow)p); // expected-error {{conversion from type 'int *_Take' to 'int *_Borrow' is forbidden in the safe zone}}
+  fn8(p); // expected-error {{conversion from type 'int *_Take' to 'int *_Owned' is forbidden in the safe zone}}
+  fn8((int *_Owned)p); // expected-error {{conversion from type 'int *_Take' to 'int *_Owned' is forbidden in the safe zone}}
+  fn9(p); // expected-error {{conversion from type 'int *_Take' to 'float *_Take' is forbidden in the safe zone}}
+}
+
+_Safe void fn10(int *_Take p); // expected-note {{passing argument to parameter 'p' here}}
+void fn11(void *_Take p); // expected-note 2 {{passing argument to parameter 'p' here}}
+
+// Implicit Take-to-Take conversions cannot change the pointee to or from void.
+void test6(int *_Take p, void *_Take q, void **_Take r) {
+  fn11(p); // expected-error {{incompatible _Take types, cannot cast 'int *_Take' to 'void *_Take'}}
+  fn10(q); // expected-error {{incompatible _Take types, cannot cast 'void *_Take' to 'int *_Take'}}
+  fn11(r); // expected-error {{incompatible _Take types, cannot cast 'void **_Take' to 'void *_Take'}}
+}
+
+// Implicit conversions cannot change the inner pointee or its ownership.
+void fn12(int *_Owned *_Take p); // expected-note {{passing argument to parameter 'p' here}}
+void fn13(void *_Owned *_Take p); // expected-note {{passing argument to parameter 'p' here}}
+void test7(int *_Owned *_Take p, void *_Owned *_Take q) {
+  fn13(p); // expected-error {{incompatible _Take types, cannot cast 'int *_Owned *_Take' to 'void *_Owned *_Take'}}
+  fn12(q); // expected-error {{incompatible _Take types, cannot cast 'void *_Owned *_Take' to 'int *_Owned *_Take'}}
+}
+
+// The safe zone also rejects explicit casts between Take and raw pointers.
+_Safe void test8(int *_Take p, void *_Take q) {
+  (void)(void *)p; // expected-error {{conversion from type 'int *_Take' to 'void *' is forbidden in the safe zone}}
+  (void)(int *)q; // expected-error {{conversion from type 'void *_Take' to 'int *' is forbidden in the safe zone}}
+}
+
+// Void does not permit implicit removal of Take or other outer kind changes.
+void test9(int *_Take p, void *_Take q) {
+  void *r = p; // expected-error {{incompatible _Take types, cannot cast 'int *_Take' to 'void *'}}
+  int *s = q; // expected-error {{incompatible _Take types, cannot cast 'void *_Take' to 'int *'}}
+  (void)(void *_Borrow)q; // expected-error {{incompatible _Take types, cannot cast 'void *_Take' to 'void *_Borrow'}}
+}
+
+// Unequal depth without void is still rejected.
+void test10(int **_Take p, int ***_Take q) {
+  (void)(int *)p; // expected-error {{incompatible _Take types, cannot cast 'int **_Take' to 'int *'}}
+  // The raw-pointer exception only handles a direct void pointee.
+  (void)(void **)q; // expected-error {{incompatible _Take types, cannot cast 'int ***_Take' to 'void **'}}
+}
+
+// Casting to void * does not make a fresh Take address a direct call argument.
+void test11(void) {
+  int x = 0;
+  (void)(void *)&_Take x; // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+}

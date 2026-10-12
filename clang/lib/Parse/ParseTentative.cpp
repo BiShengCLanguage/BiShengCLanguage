@@ -885,7 +885,7 @@ Parser::TPResult Parser::TryParseDeclarator(bool mayBeAbstract,
     ConsumeToken();
 
 #if ENABLE_BSC
-  if (Tok.isOneOf(tok::kw__Borrow, tok::kw__Owned, tok::kw__ArrayElem))
+  if (Tok.isOneOf(tok::kw__Borrow, tok::kw__Owned, tok::kw__Take, tok::kw__ArrayElem))
     ConsumeToken();
 
 #endif
@@ -1013,7 +1013,7 @@ bool Parser::isBSCTemplateDecl() {
           tok::kw_const, tok::kw_volatile, tok::kw_restrict,
           tok::kw_static, tok::kw_extern, tok::kw_inline, tok::kw_typedef,
           tok::kw_constexpr, tok::star, tok::kw___attribute, tok::kw___declspec,
-          tok::kw__Owned, tok::kw__Borrow, tok::kw__ArrayElem,
+          tok::kw__Owned, tok::kw__Borrow, tok::kw__Take, tok::kw__ArrayElem,
           tok::kw__Safe, tok::kw__Unsafe,
           tok::kw__Async, tok::kw__Trait))
     return false;
@@ -1366,6 +1366,7 @@ Parser::isCXXDeclarationSpecifier(ImplicitTypenameContext AllowImplicitTypename,
   case tok::kw_volatile:
 #if ENABLE_BSC
   case tok::kw__Owned:
+  case tok::kw__Take:
   case tok::kw__Borrow:
   case tok::kw__ArrayElem:
 #endif

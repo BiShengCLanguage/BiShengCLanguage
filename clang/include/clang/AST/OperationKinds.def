@@ -458,6 +458,7 @@ UNARY_OPERATION(AddrMut, "&_Mut")
 UNARY_OPERATION(AddrMutDeref, "&_Mut *")
 UNARY_OPERATION(AddrConst, "&_Const")
 UNARY_OPERATION(AddrConstDeref, "&_Const *")
+UNARY_OPERATION(AddrTake, "&_Take")
 #endif
 
 #undef CAST_OPERATION

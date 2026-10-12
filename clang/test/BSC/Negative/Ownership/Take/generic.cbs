@@ -1,0 +1,151 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+// Bare T captures Take; local declarations still cannot hold it.
+void fn<T>(T p) {
+  T q; // expected-error {{'_Take' is only allowed on function parameters}}
+}
+
+// Qualifying a nonpointer is rejected when substitution resolves T.
+void fn1<T>(T _Take p); // expected-note {{type of 'int' cannot be qualified by '_Take'}}
+
+// The captured pointer kind does not permit a Take return type.
+T fn2<T>(T p); // expected-note {{'_Take' is only allowed on function parameters}}
+
+void test(int *_Take p) {
+  fn(p); // expected-note {{in instantiation of function template specialization}}
+  fn1<int>(0); // expected-error {{no matching function for call to 'fn1'}}
+  fn2(p); // expected-error {{no matching function for call to 'fn2'}}
+}
+
+// An alias instantiated inside a function cannot name Take directly.
+void fn3<T>(T p) {
+  typedef T U; // expected-error {{'_Take' is only allowed on function parameters}}
+}
+void test1(int *_Take p) {
+  fn3(p); // expected-note {{in instantiation of function template specialization}}
+}
+
+// Raw and Borrow arguments are checked against the substituted Take parameter.
+void fn4<T>(T *_Take p); // expected-note 3 {{passing argument to parameter 'p' here}}
+void test2(int *p, int *_Borrow q) {
+  fn4(p); // expected-error {{incompatible _Take types, cannot cast 'int *' to 'int *_Take'}}
+  fn4(q); // expected-error {{incompatible _Take types, cannot cast 'int *_Borrow' to 'int *_Take'}}
+  fn4<int>(p); // expected-error {{incompatible _Take types, cannot cast 'int *' to 'int *_Take'}}
+}
+
+// Kind and ArrayElem conflicts are checked after dependent qualification resolves.
+void fn5<T>(T _Take p); // expected-note {{cannot combine '_Owned' and '_Take' qualifiers on the same type}}
+void fn6<T>(T _Take p); // expected-note {{'_ArrayElem' cannot be combined with '_Take'}}
+void test3(int *_Owned p, int *_Borrow _ArrayElem q) {
+  fn5<int *_Owned>(p); // expected-error {{no matching function for call to 'fn5'}}
+  fn6<int *_Borrow _ArrayElem>(q); // expected-error {{no matching function for call to 'fn6'}}
+}
+
+// Substitution preserves explicit Nullable long enough to reject Take.
+void fn7<T>(T _Take p); // expected-note {{'_Nullable' cannot be combined with '_Take'}}
+typedef int *_Nullable P;
+void test4(void) {
+  fn7<P>(nullptr); // expected-error {{no matching function for call to 'fn7'}}
+}
+
+// Substitution can introduce an inner Take into a local pointer.
+void fn8<T>(T p) {
+  T *q; // expected-error {{'_Take' is only allowed on function parameters}} expected-error {{'_Take' is only allowed on the outermost pointer}}
+}
+void test5(int *_Take p) {
+  fn8(p); // expected-note {{in instantiation of function template specialization}}
+}
+
+// Substitution uses the shared operation checks.
+void fn9<T>(T p) { p++; } // expected-error {{'++' is not supported on 'int *_Take'}} expected-note {{pointer 'p' declared here}} expected-note {{declare 'p' as a raw pointer for pointer arithmetic}}
+void test6(int *_Take p) {
+  fn9(p); // expected-note {{in instantiation of function template specialization}}
+}
+
+// A dependent Take position is checked once, after substitution.
+void fn10<T>(T t) { T t2 = *(&_Take t); } // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+void test7(int x) {
+  fn10<int>(x); // expected-note {{in instantiation of function template specialization}}
+}
+
+// A pattern that is never instantiated is not checked.
+void fn11<T>(T t) { *(&_Take t); }
+
+// A qualified dependent alias already carries a conflicting kind.
+typedef U<T> = T _Owned;
+void fn12<T>(U<T> _Borrow p); // expected-error {{cannot combine '_Owned' and '_Borrow' qualifiers on the same type}}
+
+// Substitution checks the full argument, before looking inside its body.
+void fn13<T>(T p) {
+  fn4(({ p; })); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+}
+void test8(int *_Take p) {
+  fn13(p); // expected-note {{in instantiation of function template specialization}}
+}
+
+// Substitution checks dependent arguments in every association.
+void fn14<T>(T p) {
+  (void)_Generic(0, int: fn4(((void)0, p)), default: 0); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+  (void)_Generic(0, int: 0, default: fn4(((void)0, p))); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+}
+void test9(int *_Take p) {
+  fn14(p); // expected-note {{in instantiation of function template specialization}}
+}
+
+// A dependent callee is resolved before checking the converted arguments.
+void fn15<F>(F cb, int *_Take p) {
+  cb(((void)0, p)); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+}
+void test10(int *_Take p) {
+  fn15(&fn4<int>, p); // expected-note {{in instantiation of function template specialization}}
+}
+
+// Dependent addresses still require a direct argument outside sizeof.
+void fn16<T>(T t) {
+  fn4(((void)0, &_Take t)); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+}
+void test11(void) {
+  fn16(0); // expected-note {{in instantiation of function template specialization}}
+}
+
+// sizeof still checks nested address usage after substitution.
+void fn17<T>(T t) {
+  (void)sizeof(*(&_Take t)); // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+  (void)sizeof(({ &_Take t; })); // expected-error {{'&_Take' expression is only allowed as a direct argument of a function call}}
+}
+void test12(void) {
+  fn17(0); // expected-note {{in instantiation of function template specialization}}
+}
+
+// Dependent arguments and callees inside sizeof retain the form check.
+void fn18<T, F>(T t, F cb, int *_Take p) {
+  (void)sizeof(fn4(((void)0, &_Take t))); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+  (void)sizeof(cb(((void)0, p))); // expected-error {{unsupported '_Take' argument}} expected-note {{pass the '_Take' pointer directly to the function}}
+}
+void test13(int *_Take p) {
+  fn18(0, &fn4<int>, p); // expected-note {{in instantiation of function template specialization}}
+}
+
+// A captured Take parameter cannot satisfy the Borrow-return signature rule.
+const int *_Borrow fn19<T>(T p); // expected-note {{return type cannot be _Borrow-qualified because no function parameter is _Borrow-qualified}}
+void test14(const int *_Borrow *_Take p) {
+  fn19(p); // expected-error {{no matching function for call to 'fn19'}}
+}
+
+// Substitution cannot turn a Take parameter into a qualified function pointer.
+typedef int (*Callback)(int);
+typedef int Function(int);
+void fn20<T>(T _Take p); // expected-note {{type of 'Callback' (aka 'int (*)(int)') cannot be qualified by '_Take'}}
+void fn21<T>(T *_Take p); // expected-note {{type of 'Function *' (aka 'int (*)(int)') cannot be qualified by '_Take'}}
+void test15(void) {
+  fn20<Callback>(nullptr); // expected-error {{no matching function for call to 'fn20'}}
+  fn21<Function>(nullptr); // expected-error {{no matching function for call to 'fn21'}}
+}
+
+// A deduced Take kind precedes the qualifier applied when instantiating the body.
+void fn22<T>(T p) {
+  typedef void (*TakeCallback)(T _Owned); // expected-error {{cannot combine '_Take' and '_Owned' qualifiers on the same type}}
+}
+void test16(int *_Take p) {
+  fn22(p); // expected-note {{in instantiation of function template specialization 'fn22<int *_Take>' requested here}}
+}

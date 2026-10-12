@@ -257,10 +257,56 @@ bool Sema::getBSCFunctionProtoPair(QualType LHSType, Expr *RHSExpr,
   return LHS && RHS;
 }
 
+bool Sema::DiagnoseTakeDeclarationTypeError(QualType T, SourceLocation Loc,
+                                            bool IsParameter) {
+  BSCTakeTypeError Error = getTakeDeclarationTypeError(T, IsParameter);
+  if ((Error & BSCTakeTypeError::NotParameter) != BSCTakeTypeError::None)
+    Diag(Loc, diag::err_take_non_parameter);
+  if ((Error & BSCTakeTypeError::NotOutermost) != BSCTakeTypeError::None)
+    Diag(Loc, diag::err_take_invalid_position);
+  return Error != BSCTakeTypeError::None;
+}
+
+bool Sema::CheckTakeQualTypeAssignment(QualType LHSType, QualType RHSType) {
+  QualType LHSCan = LHSType.getCanonicalType();
+  QualType RHSCan = RHSType.getCanonicalType();
+  if (LHSCan->isDependentType() || RHSCan->isDependentType())
+    return true;
+  bool LTake = LHSCan.isTakePointer(), RTake = RHSCan.isTakePointer();
+  if (RTake && LHSCan->isBooleanType())
+    return true;
+  if (LTake != RTake)
+    return false;
+  QualType LValue =
+      Context.getTypeWithoutCVRAndNullability(LHSCan->getPointeeType());
+  QualType RValue =
+      Context.getTypeWithoutCVRAndNullability(RHSCan->getPointeeType());
+  return Context.typesAreCompatible(LValue, RValue);
+}
+
+bool Sema::CheckTakeQualTypeAssignment(QualType LHSType, Expr *RHS) {
+  if (LHSType.isTakePointer() &&
+      RHS->isNullPointerConstant(Context, Expr::NPC_ValueDependentIsNull))
+    return true;
+  return CheckTakeQualTypeAssignment(LHSType, RHS->getType());
+}
+
 AssignConvertType
 Sema::CheckBSCQualTypeAssignment(QualType LHSType, ExprResult &RHS) {
   QualType LHSCan = LHSType.getCanonicalType();
   QualType RHSCan = RHS.get()->getType().getCanonicalType();
+
+  if (LHSCan->isDependentType() || RHSCan->isDependentType())
+    return AssignConvertType::Compatible;
+  // Null pointer constants also bypass checks for inner pointer kinds.
+  if (LHSCan->isPointerType() &&
+      RHS.get()->isNullPointerConstant(Context,
+                                      Expr::NPC_ValueDependentIsNull))
+    return AssignConvertType::Compatible;
+
+  if ((LHSCan.isTakePointer() || RHSCan.isTakePointer()) &&
+      !CheckTakeQualTypeAssignment(LHSType, RHS.get()))
+    return AssignConvertType::IncompatibleTakePointer;
 
   bool MayHaveOwned = LHSCan.isOwnedPointerOrOwnedStruct() ||
                       RHSCan.isOwnedPointerOrOwnedStruct();
@@ -305,6 +351,8 @@ Sema::CheckBSCFunctionPointerType(QualType LHSType, Expr *RHSExpr) {
     return AssignConvertType::IncompatibleOwnedPointer;
   case BSCFunctionMismatch::Borrow:
     return AssignConvertType::IncompatibleBorrowPointer;
+  case BSCFunctionMismatch::Take:
+    return AssignConvertType::IncompatibleTakePointer;
   case BSCFunctionMismatch::Incompatible:
     return AssignConvertType::IncompatibleFunctionPointer;
   }
@@ -399,7 +447,7 @@ static bool IsBorrowRoot(const Expr *E, const VarDecl **RootDecl = nullptr) {
       // `(&a[0])->p` and `(*a)->p`) are intentionally not tracked; an owned
       // pointer base is followed to its own provenance (the borrowed storage
       // it was loaded from).
-      if (BaseTy.isRawPointer())
+      if (BaseTy.isRawPointer() || BaseTy.isTakePointer())
         return false;
       if (BaseTy.isOwnedPointer())
         return IsBorrowRoot(Base, RootDecl);
@@ -431,7 +479,7 @@ static bool IsBorrowRoot(const Expr *E, const VarDecl **RootDecl = nullptr) {
       // `p[i]`: the pointer base decides (composite pointer expressions are
       // covered by the type check). Raw pointer bases are intentionally not
       // tracked; an owned pointer base is followed to its own provenance.
-      if (BaseTy.isRawPointer())
+      if (BaseTy.isRawPointer() || BaseTy.isTakePointer())
         return false;
       if (BaseTy.isOwnedPointer())
         return IsBorrowRoot(Base, RootDecl);
@@ -449,7 +497,7 @@ static bool IsBorrowRoot(const Expr *E, const VarDecl **RootDecl = nullptr) {
       QualType OperandTy = Operand->getType();
       // A raw pointer operand is untracked; an owned pointer operand is
       // followed to its own provenance.
-      if (OperandTy.isRawPointer())
+      if (OperandTy.isRawPointer() || OperandTy.isTakePointer())
         return false;
       if (OperandTy.isOwnedPointer())
         return IsBorrowRoot(Operand, RootDecl);
@@ -528,9 +576,12 @@ void Sema::CheckMoveFromBorrow(Expr* E, SourceLocation SL) {
   // raw pointer (e.g. `*(&a[1])`, `(&a[0])->p`, `**a`) are intentionally
   // not tracked.
   if (auto *UO = dyn_cast_or_null<UnaryOperator>(E)) {
-    if (UO->getOpcode() == UO_Deref &&
-        IsOwnedConsuming(UO->getType()) && IsBorrowRoot(UO))
-      DiagMoveBorrow(UO);
+    if (UO->getOpcode() != UO_Deref && UO->getOpcode() != UO_AddrTake)
+      return;
+    // A Take argument consumes the ownership carried by its operand.
+    const Expr *Source = UO->getOpcode() == UO_AddrTake ? UO->getSubExpr() : UO;
+    if (IsOwnedConsuming(Source->getType()) && IsBorrowRoot(Source))
+      DiagMoveBorrow(Source);
   } else if (auto *ME = dyn_cast_or_null<MemberExpr>(E)) {
     if (IsOwnedConsuming(ME->getType()) && IsBorrowRoot(ME))
       DiagMoveBorrow(ME);
@@ -844,6 +895,8 @@ bool Sema::CheckBorrowFunctionType(QualType ReturnTy,
       if (PT->isDependentType()) {
         return true;
       }
+      if (PT.isTakePointer())
+        continue;
       if (PT.isOrContainsBorrow(BSCLookThrough::AnyPointer)) {
         HasBorrowParam = true;
         break;
@@ -918,4 +971,190 @@ void Sema::CheckBorrowOrIndirectBorrowType(SourceLocation ErrLoc, QualType T,
         << BorrowFields << "_Borrow" << Env << T;
   }
 }
+namespace {
+static const Expr *ignoreTakeArgumentWrappers(const Expr *E) {
+  while (true) {
+    if (const auto *PE = dyn_cast<ParenExpr>(E)) {
+      E = PE->getSubExpr();
+      continue;
+    }
+
+    const auto *ICE = dyn_cast<ImplicitCastExpr>(E);
+    if (!ICE || !ICE->getType().isTakePointer() ||
+        !ICE->getSubExpr()->getType().isTakePointer())
+      return E;
+
+    switch (ICE->getCastKind()) {
+    case CK_LValueToRValue:
+    case CK_NoOp:
+    case CK_NullToPointer:
+      E = ICE->getSubExpr();
+      break;
+    default:
+      return E;
+    }
+  }
+}
+
+static bool isDirectTakeArgument(const Expr *E, ASTContext &Ctx) {
+  E = ignoreTakeArgumentWrappers(E);
+  if (const auto *DRE = dyn_cast<DeclRefExpr>(E))
+    return isa<ParmVarDecl>(DRE->getDecl()) && E->getType().isTakePointer();
+  if (const auto *UO = dyn_cast<UnaryOperator>(E))
+    return UO->getOpcode() == UO_AddrTake;
+
+  // C permits a cast to raw void * in a null pointer constant.
+  if (const auto *ICE = dyn_cast<ImplicitCastExpr>(E)) {
+    const Expr *Source = ICE->getSubExpr()->IgnoreParenImpCasts();
+    QualType Ty = Source->getType();
+    if (Ty.isTakePointer())
+      return false;
+    if (isa<ExplicitCastExpr>(Source) &&
+        !(Ty.isRawPointer() && Ty->isVoidPointerType()))
+      return false;
+    return Source->isNullPointerConstant(Ctx, Expr::NPC_ValueDependentIsNotNull);
+  }
+  return false;
+}
+
+// An implicit boolean conversion does not change the source argument form.
+static const UnaryOperator *getDirectTakeAddressArgument(const Expr *Arg) {
+  const Expr *E = Arg->IgnoreParens();
+  if (const auto *ICE = dyn_cast<ImplicitCastExpr>(E)) {
+    if (ICE->getCastKind() == CK_PointerToBoolean &&
+        ICE->getType()->isBooleanType() &&
+        ICE->getSubExpr()->getType().isTakePointer())
+      E = ICE->getSubExpr();
+  }
+  E = ignoreTakeArgumentWrappers(E);
+  const auto *UO = dyn_cast<UnaryOperator>(E);
+  return UO && UO->getOpcode() == UO_AddrTake ? UO : nullptr;
+}
+} // namespace
+
+Expr *Sema::MaybeCreateImplicitTakeForwarding(QualType DestType, Expr *Source) {
+  QualType SrcType = Source->getType();
+  if (!DestType.isTakePointer() || !SrcType.isTakePointer())
+    return Source;
+
+  const auto *DRE = dyn_cast<DeclRefExpr>(ignoreTakeArgumentWrappers(Source));
+  if (!DRE || !isa<ParmVarDecl>(DRE->getDecl()))
+    return Source;
+
+  // Attribute the implicit operators to the parameter, including through parens.
+  SourceLocation Loc = DRE->getExprLoc();
+  Expr *Deref = UnaryOperator::Create(
+      Context, Source, UO_Deref, SrcType->getPointeeType(), VK_LValue,
+      OK_Ordinary, Loc, false, FPOptionsOverride());
+  return UnaryOperator::Create(Context, Deref, UO_AddrTake, SrcType,
+                               VK_PRValue, OK_Ordinary, Loc, false,
+                               FPOptionsOverride());
+}
+
+bool Sema::CheckTakeCallArguments(CallExpr *Call) {
+  if (Call->isInstantiationDependent())
+    return false;
+
+  bool Invalid = false;
+  for (const Expr *Arg : Call->arguments()) {
+    if (!Arg || Arg->containsErrors() || Arg->isInstantiationDependent())
+      continue;
+    if (Arg->getType().isTakePointer() &&
+        !isDirectTakeArgument(Arg, Context)) {
+      Diag(Arg->getExprLoc(), diag::err_take_argument_form)
+          << Arg->getSourceRange();
+      Diag(Arg->getExprLoc(), diag::note_take_argument_direct);
+      Invalid = true;
+    }
+  }
+  return Invalid;
+}
+
+void Sema::CheckTakeAddressUsage(Stmt *Node) {
+  if (!Node)
+    return;
+  if (auto *E = dyn_cast<Expr>(Node))
+    if (E->containsErrors() || E->isInstantiationDependent())
+      return;
+  // sizeof permits a direct address, but its operand still needs checking.
+  if (auto *Trait = dyn_cast<UnaryExprOrTypeTraitExpr>(Node)) {
+    if (Trait->getKind() == UETT_SizeOf && !Trait->isArgumentType()) {
+      Expr *E = Trait->getArgumentExpr();
+      while (auto *PE = dyn_cast<ParenExpr>(E))
+        E = PE->getSubExpr();
+      if (auto *UO = dyn_cast<UnaryOperator>(E)) {
+        if (UO->getOpcode() == UO_AddrTake) {
+          CheckTakeAddressUsage(UO->getSubExpr());
+          return;
+        }
+      }
+    }
+  }
+  // Only variable initializers are checked within declarations.
+  if (auto *DS = dyn_cast<DeclStmt>(Node)) {
+    for (Decl *D : DS->decls())
+      if (auto *VD = dyn_cast<VarDecl>(D))
+        CheckTakeAddressUsage(VD->getInit());
+    return;
+  }
+  if (auto *Call = dyn_cast<CallExpr>(Node)) {
+    CheckTakeAddressUsage(Call->getCallee());
+    for (Expr *Arg : Call->arguments()) {
+      Expr *CheckRoot = Arg;
+      if (const auto *UO = getDirectTakeAddressArgument(Arg))
+        CheckRoot = UO->getSubExpr();
+      CheckTakeAddressUsage(CheckRoot);
+    }
+    return;
+  }
+  if (auto *UO = dyn_cast<UnaryOperator>(Node))
+    if (UO->getOpcode() == UO_AddrTake)
+      Diag(UO->getExprLoc(), diag::err_take_argument_context)
+          << UO->getSourceRange();
+  for (Stmt *Child : Node->children())
+    CheckTakeAddressUsage(Child);
+}
+
+bool Sema::CheckTakeQualTypeCStyleCast(QualType DestType, QualType SrcType) {
+  if (SrcType->isDependentType() || DestType->isDependentType())
+    return true;
+  bool DTake = DestType.isTakePointer(), STake = SrcType.isTakePointer();
+  if (STake && DestType->isBooleanType())
+    return true;
+  if (DTake && STake) {
+    QualType DestPointee = DestType.getCanonicalType()->getPointeeType();
+    QualType SrcPointee = SrcType.getCanonicalType()->getPointeeType();
+    while (true) {
+      // A void pointee permits different remaining pointer depths.
+      if (DestPointee->isVoidType() || SrcPointee->isVoidType())
+        return true;
+      if (!DestPointee->isPointerType() || !SrcPointee->isPointerType())
+        return Context.typesAreCompatible(DestPointee.getUnqualifiedType(),
+                                          SrcPointee.getUnqualifiedType());
+      DestPointee = DestPointee->getPointeeType();
+      SrcPointee = SrcPointee->getPointeeType();
+    }
+  }
+  if (!STake || !DestType.isRawPointer() || IsInEvaluatedSafeZone())
+    return false;
+
+  // Unsafe casts may remove the outer Take and convert to or from void *.
+  // Nullability is checked separately, including path-sensitive refinements.
+  QualType DestPointee =
+      Context.getTypeWithoutAnyNullability(DestType->getPointeeType());
+  QualType SrcPointee =
+      Context.getTypeWithoutAnyNullability(SrcType->getPointeeType());
+  return DestPointee->isVoidType() || SrcPointee->isVoidType() ||
+         Context.typesAreCompatible(DestPointee, SrcPointee);
+}
+
+bool Sema::CheckTakeQualTypeCStyleCast(QualType DestType, QualType SrcType,
+                                     SourceLocation Loc) {
+  if (!CheckTakeQualTypeCStyleCast(DestType, SrcType)) {
+    Diag(Loc, diag::err_take_qualcheck_incompatible) << SrcType << DestType;
+    return false;
+  }
+  return true;
+}
+
 #endif

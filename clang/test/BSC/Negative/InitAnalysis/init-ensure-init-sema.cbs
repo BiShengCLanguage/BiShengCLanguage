@@ -32,9 +32,14 @@ void bad_attr(int __attribute__((ensure_init)) x); // expected-error {{attribute
 void const_pointee(const int *__attribute__((ensure_init)) p); // expected-error {{attribute only applies to raw pointer or mutable borrow parameters to a non-const type}}
 void const_borrow(const int *_Borrow __attribute__((ensure_init)) p); // expected-error {{attribute only applies to raw pointer or mutable borrow parameters to a non-const type}}
 void owned_param(int *_Owned __attribute__((ensure_init)) p); // expected-error {{attribute only applies to raw pointer or mutable borrow parameters to a non-const type}}
+void take_param(int *_Take __attribute__((ensure_init)) p); // expected-error {{attribute only applies to raw pointer or mutable borrow parameters to a non-const type}}
 
 void raw_ok(int *__attribute__((ensure_init)) p);
 void borrow_ok(int *_Borrow __attribute__((ensure_init)) p);
+
+// Take in a nested function signature does not qualify the outer pointer.
+typedef void (*T)(int *_Take);
+void fnptr_ok(T *__attribute__((ensure_init)) p);
 
 // --- Array parameter is a pointer parameter ---------------------------------
 // An array parameter decays to a pointer (the size is discarded), so it is a

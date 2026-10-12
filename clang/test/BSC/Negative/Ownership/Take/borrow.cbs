@@ -1,0 +1,150 @@
+// RUN: %clang_cc1 -verify %s
+// RUN: %clang_cc1 -DSIGNATURE -verify %s
+
+#ifdef SIGNATURE
+
+// Take alone does not satisfy the existing Borrow-return signature rule.
+int *_Borrow fn(int *_Take); // expected-error {{return type cannot be _Borrow-qualified because no function parameter is _Borrow-qualified}}
+
+// The same signature condition applies in a safe zone.
+_Safe int *_Borrow fn1(int *_Take); // expected-error {{return type cannot be _Borrow-qualified because no function parameter is _Borrow-qualified}}
+
+// Inner Borrow pointers do not make a Take parameter a return lifetime source.
+const int *_Borrow fn2(const int *_Borrow *_Take); // expected-error {{return type cannot be _Borrow-qualified because no function parameter is _Borrow-qualified}}
+
+// Borrow fields behind Take do not satisfy the signature requirement either.
+struct S { const int *_Borrow r; };
+const int *_Borrow fn3(struct S *_Take); // expected-error {{return type cannot be _Borrow-qualified because no function parameter is _Borrow-qualified}}
+
+// Function-pointer declarations follow the same parameter rule.
+typedef const int *_Borrow (*F)(const int *_Borrow *_Take); // expected-error {{return type cannot be _Borrow-qualified because no function parameter is _Borrow-qualified}}
+
+#else
+
+void read(int *const _Owned *_Borrow);
+void drop(int *_Owned);
+void use(const int *_Borrow);
+
+// Consumption conflicts with a local reborrow that remains live.
+void test1(int *_Owned *_Take p) {
+  int *const _Owned *_Borrow r = &_Const *p; // expected-note {{'*p' is borrowed here}}
+  int *_Owned q = *p; // expected-error {{cannot move out of '*p' because it is borrowed}}
+  read(r);
+  drop(q);
+}
+
+// A live mutable reborrow still freezes reads through the Take source.
+void test2(int *_Take p) {
+  int *_Borrow r = &_Mut *p; // expected-note {{'*p' is borrowed here}}
+  int n = *p; // expected-error {{cannot use '*p' because it was mutably borrowed}}
+  use(r);
+}
+
+// A mutable reborrow conflicts with a live immutable reborrow.
+void test3(int *_Take p) {
+  const int *_Borrow r = &_Const *p; // expected-note {{immutable borrow occurs here}}
+  int *_Borrow s = &_Mut *p; // expected-error {{cannot borrow '*p' as mutable because it is also borrowed as immutable}}
+  use(r);
+  use(s);
+}
+
+// A Borrow parameter does not permit returning a borrow of a local object.
+int *_Borrow test4(int *_Take p, int *_Borrow q) {
+  int n = 0;
+  return &_Mut n; // expected-error {{'n' does not live long enough}} expected-note {{'n' dropped here while still borrowed}}
+}
+
+// Inner Borrow regions of a Take output cannot outlive a local source.
+void test5(int *_Borrow *_Take out) {
+  int *_Borrow *_Borrow p = &_Mut *out;
+  int n = 0;
+  *p = &_Mut n; // expected-error {{'n' does not live long enough}}
+} // expected-note {{'n' dropped here while still borrowed}}
+
+// Take parameters retain independent lifetimes for their inner Borrow pointers.
+void test6(int *_Borrow *_Take p, int *_Borrow *_Take q) {
+  *p = *q; // expected-error 2 {{lifetime may not live long enough}}
+}
+
+// Rule 3.2(2) also applies to Borrow fields beside ownership fields.
+struct R { int x; int *_Borrow q1; int *_Owned q2; };
+void test7(struct R *_Take p, struct R *_Take q) {
+  p->q1 = q->q1; // expected-error 2 {{lifetime may not live long enough}}
+  drop(p->q2);
+  drop(q->q2);
+}
+
+// Reborrowing the Take sources must not bypass the inner lifetime constraints.
+void test8(int *_Borrow *_Take p, int *_Borrow *_Take q) {
+  int *_Borrow *_Borrow r = &_Mut *p;
+  int *_Borrow *_Borrow s = &_Mut *q; // expected-error 2 {{lifetime may not live long enough}}
+  *r = *s;
+}
+
+// A Take destination cannot acquire an unrelated Borrow parameter's lifetime.
+void test9(int *_Borrow *_Take p, int *_Borrow *_Borrow q) {
+  *p = *q; // expected-error 2 {{lifetime may not live long enough}}
+}
+
+// The same constraint applies when the Take parameter is the source.
+void test10(int *_Borrow *_Borrow p, int *_Borrow *_Take q) {
+  *p = *q; // expected-error 2 {{lifetime may not live long enough}}
+}
+
+// All inner regions are constrained, including deeper Borrow pointers.
+void test11(int *_Borrow *_Borrow *_Take p,
+            int *_Borrow *_Borrow *_Take q) {
+  **p = **q; // expected-error 3 {{lifetime may not live long enough}}
+}
+
+// Nested records and arrays retain the regions of later Borrow fields too.
+struct T { int *_Borrow a; int *_Borrow b[2]; };
+struct U { struct T t; };
+void test12(struct U *_Take p, struct U *_Take q) {
+  p->t.b[1] = q->t.b[1]; // expected-error 2 {{lifetime may not live long enough}}
+}
+
+// An unrelated Borrow parameter cannot extend a Take source to the return.
+int *_Borrow test13(int *_Borrow q, int *_Take p) {
+  return &_Mut *p; // expected-error {{lifetime may not live long enough}}
+}
+
+// Returning a local Borrow alias must retain the Take source's lifetime bound.
+const int *_Borrow test14(int *_Take p, const int *_Borrow q) {
+  const int *_Borrow r = &_Const *p; // expected-error {{lifetime may not live long enough}}
+  const int *_Borrow s = r;
+  return s;
+}
+
+// A Borrow-returning helper cannot extend a Take source either.
+const int *_Borrow fn2(const int *_Borrow);
+const int *_Borrow test15(int *_Take p, const int *_Borrow q) {
+  return fn2(&_Const *p); // expected-error {{lifetime may not live long enough}}
+}
+
+// An output Borrow slot cannot extend a Take source to its own lifetime.
+void test16(int *_Take p, const int *_Borrow *_Borrow out) {
+  *out = &_Const *p; // expected-error {{lifetime may not live long enough}}
+}
+
+// Taking the whole borrowed struct would move its owned field.
+struct SS { int *_Owned q2; };
+void take(struct SS *_Take);
+void test17(struct SS *_Borrow p) {
+  take(&_Take *p); // expected-error {{cannot take ownership of a borrowed value}}
+}
+
+// Member access through a borrowed object must not transfer ownership.
+struct V { struct SS s; };
+void test18(struct V *_Borrow w) {
+  take(&_Take w->s); // expected-error {{cannot take ownership of a borrowed value}}
+}
+
+// A local Borrow alias cannot transfer the referent's ownership either.
+void test19(void) {
+  struct SS s;
+  struct SS *_Borrow r = &_Mut s;
+  take(&_Take *r); // expected-error {{cannot take ownership of a borrowed value}}
+}
+
+#endif

@@ -1,0 +1,24 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+void fn(int *_Take p);
+struct S { unsigned x : 1; };
+void test(struct S s) {
+  fn(&_Take 1); // expected-error {{cannot take the address of an rvalue}}
+  fn(&_Take s.x); // expected-error {{address of bit-field requested}}
+  fn(&_Take fn); // expected-error {{'&_Take' cannot be applied to a function}}
+}
+
+_Safe void take_array(char (*_Take)[3]);
+_Safe void take_char(char *_Take);
+
+// String literal storage cannot be exposed through a Take argument.
+void test1(void) {
+  take_array(&_Take "xy"); // expected-error {{cannot take the address of string literal storage with '&_Take'; string literals are immutable}}
+  take_char(&_Take *"xy"); // expected-error {{cannot take the address of string literal storage with '&_Take'; string literals are immutable}}
+  take_char(&_Take "xy"[0]); // expected-error {{cannot take the address of string literal storage with '&_Take'; string literals are immutable}}
+  take_char(&_Take *("xy" + 1)); // expected-error {{cannot take the address of string literal storage with '&_Take'; string literals are immutable}} expected-warning {{adding 'int' to a string does not append to the string}} expected-note {{use array indexing to silence this warning}}
+}
+
+_Safe void test2(void) {
+  take_char(&_Take *"xy"); // expected-error {{cannot take the address of string literal storage with '&_Take'; string literals are immutable}}
+}

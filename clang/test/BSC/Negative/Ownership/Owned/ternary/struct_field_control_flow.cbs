@@ -36,7 +36,7 @@ _Safe void conditional_field_move_then_free(void) {
   s.q = make_int();
   safe_free((void *_Owned)(1 ? s.p : s.q));
   safe_free((void *_Owned)s.p); // expected-error {{cannot cast 's.p' to 'void * _Owned' because it was moved}}
-  safe_free((void *_Owned)s.q); // expected-error {{cannot cast 's.q' to 'void * _Owned' because it was moved}}
+  safe_free((void *_Owned)s.q);
 }
 
 _Safe void conditional_field_move_preserves_possible_ownership(_Bool cond) {

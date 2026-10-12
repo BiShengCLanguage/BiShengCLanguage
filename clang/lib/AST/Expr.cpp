@@ -2660,6 +2660,7 @@ bool Expr::isUnusedResultAWarning(const Expr *&WarnE, SourceLocation &Loc,
     case UO_Minus:
     case UO_AddrOf:
 #if ENABLE_BSC
+    case UO_AddrTake:
     case UO_AddrMut:
     case UO_AddrConst:
     case UO_AddrMutDeref:

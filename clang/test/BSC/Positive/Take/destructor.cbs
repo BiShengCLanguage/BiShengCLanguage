@@ -1,0 +1,271 @@
+// RUN: %clang -fbsc-experimental -g %s -o %t && %t
+// RUN: %clang -fbsc-experimental -rewrite-bsc %s -o %t.c
+// RUN: %clang -x c %t.c -o %t-c && %t-c
+// RUN: %clang_cc1 -fbsc-experimental -emit-pch -o %t.pch %s
+// RUN: %clang_cc1 -fbsc-experimental -x bsc -include-pch %t.pch -emit-obj -o %t.o /dev/null
+// RUN: %clang %t.o -o %t-pch && %t-pch
+
+int drops[33];
+int effects;
+int calls;
+
+// An integer handle still transfers the whole destructor responsibility.
+_Owned struct S {
+_Public:
+  int id;
+  ~S(S this) { drops[this.id]++; }
+};
+
+int take(S *_Take p) {
+  // An absent source carries no destructor responsibility.
+  if (p == nullptr)
+    return 0;
+  S s = *p;
+  calls++;
+  return 7;
+}
+
+int next(S *_Take p) { return take(p); }
+
+void next1(S s) { next(&_Take s); }
+
+void test() {
+  S s = {0};
+  next1(s);
+}
+
+// A call in a branch body updates the marker only on that branch.
+void test1(int c) {
+  S s = {1};
+  if (c) {
+    take(&_Take s);
+  }
+}
+
+int test2() {
+  S s = {3};
+  return take(&_Take s);
+}
+
+// Whole-variable restoration re-enables cleanup for the new handle.
+void test3() {
+  S s = {4};
+  take(&_Take s);
+  S t = {5};
+  s = t;
+}
+
+struct T { S s; S t; int n; };
+void test4() {
+  struct T t = {{6}, {7}, 42};
+  take(&_Take t.s);
+  take(&_Take t.t);
+  if (t.n != 42)
+    calls = -100;
+}
+
+_Owned struct U {
+_Public:
+  S s;
+  S t;
+  ~U(U this) { drops[10]++; }
+};
+
+// A consumed field must be restored before its owned parent is dropped.
+void test5() {
+  U u = {{8}, {9}};
+  take(&_Take u.s);
+  S s = {11};
+  u.s = s;
+}
+
+// Indirect calls apply the same Take consumption as direct calls.
+void test6() {
+  S s = {12};
+  int (*f)(S *_Take) = take;
+  int n = f(&_Take s);
+  if (n != 7)
+    calls = -100;
+}
+
+// Void calls transfer the source's destructor responsibility.
+void drop(S *_Take p) { S s = *p; calls++; }
+void test7() {
+  S s = {13};
+  drop(&_Take s);
+}
+
+// An owned return transfers destructor responsibility to its receiver.
+V take1<V>(V *_Take p) { return *p; }
+void test8() {
+  S s = {14};
+  S t = take1(&_Take s);
+}
+
+// A single-statement return excludes the consumed source from cleanup.
+int test9(int c) {
+  S s = {15};
+  if (c)
+    return take(&_Take s);
+  return 3;
+}
+
+// A void return expression also excludes the consumed source from cleanup.
+void test10() {
+  S s = {16};
+  return drop(&_Take s);
+}
+
+// A call in an initializer transfers the source's destructor responsibility.
+void test11() {
+  S s = {17};
+  int a[1] = {take(&_Take s)};
+  if (a[0] != 7)
+    calls = -100;
+}
+
+// Nested designated initializers also transfer their Take sources.
+void test12() {
+  S s = {18};
+  struct V { int a[2]; } v = {.a = {0, take(&_Take s)}};
+  if (v.a[0] != 0 || v.a[1] != 7)
+    calls = -100;
+}
+
+// Unevaluated calls do not update move flags or execute the callee.
+void test13() {
+  S s = {20};
+  int n = calls;
+  (void)sizeof(take(&_Take s));
+  if (calls != n || drops[20] != 0)
+    calls = -100;
+  take(&_Take s);
+}
+
+void side() { effects++; }
+int next2(S *_Take p) {
+  (void)sizeof(p);
+  (void)p;
+  side();
+  return take(p);
+}
+void test14() {
+  S s = {21};
+  int n = next2(&_Take s);
+  if (n != 7 || effects != 1)
+    calls = -100;
+}
+
+// Evaluate a condition before forwarding the same Take source.
+int next3(S *_Take p, int c) {
+  c ? side() : side();
+  return take(p);
+}
+void test15() {
+  S s = {22};
+  int n = next3(&_Take s, 1);
+  if (n != 7 || effects != 2)
+    calls = -100;
+}
+
+int next4(S *_Take p) {
+  return ({ side(); here: side(); take(p); });
+}
+void test16() {
+  S s = {23};
+  int n = next4(&_Take s);
+  if (n != 7 || effects != 4)
+    calls = -100;
+}
+int next5(S *_Take p) { return take(((p))); }
+void test17() {
+  S s = {24};
+  int n = next5(&_Take s);
+  if (n != 7)
+    calls = -100;
+}
+
+int next6(S *_Take p) {
+  return _Generic(0, int: (side(), take(p)),
+                  default: (side(), side(), take(p)));
+}
+void test18() {
+  S s = {25};
+  int n = next6(&_Take s);
+  if (n != 7 || effects != 5)
+    calls = -100;
+}
+
+// An unevaluated call must also leave automatic cleanup enabled.
+void test19() {
+  S s = {26};
+  (void)sizeof(take(&_Take s));
+}
+
+void keep(S s) { S t = s; }
+int choose(int c) { effects++; return c; }
+int next7(S *_Take p, S *_Take q, int c) {
+  if (choose(c)) {
+    keep(*q);
+    return take(p);
+  }
+  keep(*p);
+  return take(q);
+}
+void test20() {
+  S s = {27};
+  S t = {28};
+  int n = next7(&_Take s, &_Take t, 1);
+  if (n != 7)
+    calls = -100;
+  S u = {29};
+  S v = {30};
+  int m = next7(&_Take u, &_Take v, 0);
+  if (m != 7)
+    calls = -100;
+}
+
+// Handle-only elements transfer their whole destructor responsibility.
+void next8(S (*_Take p)[2]) {
+  for (int i = 0; i < 2; ++i) {
+    S s = (*p)[i];
+  }
+}
+void test21() {
+  S a[2] = {{31}, {32}};
+  next8(&_Take a);
+}
+
+int main() {
+  test();
+  test1(0);
+  test1(1);
+  if (test2() != 7)
+    return 1;
+  test3();
+  test4();
+  test5();
+  test6();
+  test7();
+  test8();
+  if (test9(0) != 3 || test9(1) != 7)
+    return 1;
+  test10();
+  test11();
+  test12();
+  test13();
+  test14();
+  test15();
+  test16();
+  test17();
+  test18();
+  test19();
+  test20();
+  test21();
+  for (int i = 0; i <= 32; i++) {
+    int expected = (i == 2 || i == 19) ? 0 : ((i == 1 || i == 15) ? 2 : 1);
+    if (drops[i] != expected)
+      return 2;
+  }
+  return calls != 21 || effects != 7;
+}

@@ -227,6 +227,8 @@ static void printQualifiersWithBSC(raw_ostream &OS, Qualifiers Quals,
       emit("_Owned");
     else if (P.Kind == BPK_Borrow)
       emit("_Borrow");
+    else if (P.Kind == BPK_Take)
+      emit("_Take");
     if (P.ArrayElem)
       emit("_ArrayElem");
     if (P.Nullability == BWN_Nullable)

@@ -131,7 +131,7 @@ static void checkNoBSCQualifiersInKNRFunction(
     if (PI.Param)
       Slots.push_back(cast<ParmVarDecl>(PI.Param)->getType());
   static constexpr std::pair<BSCPointerKind, const char *> Kinds[] = {
-      {BPK_Owned, "_Owned"}, {BPK_Borrow, "_Borrow"}};
+      {BPK_Owned, "_Owned"}, {BPK_Borrow, "_Borrow"}, {BPK_Take, "_Take"}};
   for (const auto &KS : Kinds) {
     if (llvm::none_of(Slots, [&](QualType T) {
           return T.isOrContainsBSC(KS.first, BSCLookThrough::AnyPointer);
@@ -1782,6 +1782,22 @@ QualType Sema::BuildQualifiedType(QualType T, SourceLocation Loc,
            diag::err_arrayelem_requires_safe_pointer);
       BP.ArrayElem = false;
     }
+    if ((BP.Kind == BPK_Take || T.getBSCPointerProperties().Kind == BPK_Take) &&
+        (BP.ArrayElem || T.getBSCPointerProperties().ArrayElem)) {
+      Diag(Loc, diag::err_take_arrayelem_conflict);
+      return QualType();
+    }
+    if (BP.Kind == BPK_Take && !T->isPointerType() && !T->isDependentType()) {
+      Diag(DS ? DS->getTakeSpecLoc() : Loc,
+           diag::err_owned_qualifier_non_pointer) << "_Take" << T;
+      return QualType();
+    }
+    if ((BP.Kind == BPK_Take || T.getBSCPointerProperties().Kind == BPK_Take) &&
+        (BP.Nullability == BWN_Nullable ||
+         T.getBSCPointerProperties().Nullability == BWN_Nullable)) {
+      Diag(Loc, diag::err_take_nullable_conflict);
+      return QualType();
+    }
     // Reject at construction so the invalid type never poisons later uses.
     if (BP.Kind == BPK_Owned && (!DS || DS->getOwnedSpecLoc().isValid()) &&
         !T->isPointerType() && !T->isDependentType() &&
@@ -1802,7 +1818,7 @@ QualType Sema::BuildQualifiedType(QualType T, SourceLocation Loc,
           << T;
       BP.Kind = BPK_None;
     }
-    // Check _Owned/_Borrow qualifier cannot be applied to function pointer types.
+    // Check _Owned / _Borrow / _Take qualifier cannot be applied to function pointer types.
     if (T->isFunctionPointerType()) {
       if (BP.Kind == BPK_Owned) {
         Diag(DS ? DS->getOwnedSpecLoc() : Loc,
@@ -1814,6 +1830,12 @@ QualType Sema::BuildQualifiedType(QualType T, SourceLocation Loc,
         Diag(DS ? DS->getBorrowSpecLoc() : Loc,
              diag::err_owned_qualifier_non_pointer)
             << "_Borrow" << T;
+        BP.Kind = BPK_None;
+      }
+      if (BP.Kind == BPK_Take) {
+        Diag(DS ? DS->getTakeSpecLoc() : Loc,
+             diag::err_owned_qualifier_non_pointer)
+            << "_Take" << T;
         BP.Kind = BPK_None;
       }
     }
@@ -1909,7 +1931,9 @@ QualType Sema::BuildQualifiedType(QualType T, SourceLocation Loc,
       !BP.empty()) {
     BSCPointerProperties Cur2 = T.getBSCPointerProperties();
     if (mergeBSCProperties(Cur2, BP))
-      Diag(Loc, diag::err_owned_and_borrow_conflict);
+      Diag(Loc, diag::err_bsc_kind_conflict)
+          << DeclSpec::getSpecifierName(Cur2.Kind)
+          << DeclSpec::getSpecifierName(BP.Kind);
     T = Context.getTypeWithBSCProperties(T, Cur2);
     BP = BSCPointerProperties();
   }
@@ -1917,7 +1941,9 @@ QualType Sema::BuildQualifiedType(QualType T, SourceLocation Loc,
   if (getLangOpts().BSC && !BP.empty() && T->isPointerType()) {
     BSCPointerProperties P = T.getBSCPointerProperties();
     if (mergeBSCProperties(P, BP))
-      Diag(Loc, diag::err_owned_and_borrow_conflict);
+      Diag(Loc, diag::err_bsc_kind_conflict)
+          << DeclSpec::getSpecifierName(P.Kind)
+          << DeclSpec::getSpecifierName(BP.Kind);
     T = Context.getTypeWithBSCProperties(T, P);
   }
 
@@ -5615,6 +5641,10 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
 
         for (unsigned i = 0, e = FTI.NumParams; i != e; ++i) {
           ParmVarDecl *Param = cast<ParmVarDecl>(FTI.Params[i].Param);
+#if ENABLE_BSC
+          if (LangOpts.BSC && Param->isInvalidDecl())
+            D.setInvalidType();
+#endif
           QualType ParamTy = Param->getType();
           assert(!ParamTy.isNull() && "Couldn't parse type?");
 
@@ -6133,6 +6163,16 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
 
   if (state.didParseHLSLParamMod() && !T->isConstantArrayType())
     T = S.HLSL().getInoutParameterType(T);
+#if ENABLE_BSC
+  if (LangOpts.BSC && !D.isInvalidType()) {
+    bool IsParameter = D.isPrototypeContext() ||
+                       D.getContext() == DeclaratorContext::KNRTypeList;
+    SourceLocation Loc = D.getIdentifier() ? D.getIdentifierLoc()
+                                           : D.getBeginLoc();
+    if (S.DiagnoseTakeDeclarationTypeError(T, Loc, IsParameter))
+      D.setInvalidType();
+  }
+#endif
   return GetTypeSourceInfoForDeclarator(state, T, TInfo);
 }
 
@@ -7705,6 +7745,11 @@ static bool CheckNullabilityTypeSpecifier(
   // Check for existing nullability attributes on the type.
 #if ENABLE_BSC
   // BSC nullability lives on the pointer, not in AttributedType sugar.
+  if (S.getLangOpts().BSC && Nullability == NullabilityKind::Nullable &&
+      QT.getBSCPointerProperties().Kind == BPK_Take) {
+    S.Diag(NullabilityLoc, diag::err_take_nullable_conflict);
+    return true;
+  }
   if (S.getLangOpts().BSC &&
       diagnoseBSCNullabilityClash(S, QT, Nullability, NullabilityLoc,
                                   IsContextSensitive, /*WarnDuplicate=*/true))

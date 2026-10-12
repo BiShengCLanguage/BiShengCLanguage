@@ -1453,6 +1453,11 @@ Decl *TemplateDeclInstantiator::InstantiateTypedefNameDecl(TypedefNameDecl *D,
     SemaRef.MarkDeclarationsReferencedInType(D->getLocation(), DI->getType());
   }
 
+#if ENABLE_BSC
+  if (SemaRef.getLangOpts().BSC && !Invalid &&
+      SemaRef.DiagnoseTakeDeclarationTypeError(DI->getType(), D->getLocation()))
+    Invalid = true;
+#endif
   // HACK: 2012-10-23 g++ has a bug where it gets the value kind of ?: wrong.
   // libstdc++ relies upon this bug in its implementation of common_type.  If we
   // happen to be processing that implementation, fake up the g++ ?:
@@ -1657,6 +1662,11 @@ Decl *TemplateDeclInstantiator::VisitVarDecl(VarDecl *D,
   if (!DI)
     return nullptr;
 
+#if ENABLE_BSC
+  if (SemaRef.getLangOpts().BSC &&
+      SemaRef.DiagnoseTakeDeclarationTypeError(DI->getType(), D->getLocation()))
+    return nullptr;
+#endif
   if (DI->getType()->isFunctionType()) {
     SemaRef.Diag(D->getLocation(), diag::err_variable_instantiates_to_function)
       << D->isStaticDataMember() << DI->getType();
@@ -2707,6 +2717,8 @@ Decl *TemplateDeclInstantiator::VisitFunctionDecl(
 
   // FIXME: It's more proper to move those type checking to BuildFunctionType.
   if (SemaRef.getLangOpts().BSC) {
+    if (SemaRef.DiagnoseTakeDeclarationTypeError(T, D->getLocation()))
+      return nullptr;
     if (const FunctionProtoType *FPT = T->getAs<FunctionProtoType>()) {
       if (!SemaRef.CheckBorrowFunctionType(
               FPT->getReturnType(), FPT->getParamTypes(), D->getLocation())) {

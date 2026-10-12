@@ -670,6 +670,9 @@ public:
     return EmitLValue(E->getSubExpr()).getPointer(CGF);
   }
 #if ENABLE_BSC
+  Value *VisitUnaryAddrTake(const UnaryOperator *E) {
+    return VisitUnaryAddrOf(E);
+  }
   Value *VisitUnaryAddrMut(const UnaryOperator *E) {
     if (isa<MemberPointerType>(E->getType())) // never sugared
       return CGF.CGM.getMemberPointerConstant(E);

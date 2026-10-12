@@ -104,6 +104,7 @@ public:
       case UO_Extension: DISPATCH(UnaryExtension, UnaryOperator);
       case UO_Coawait:   DISPATCH(UnaryCoawait,   UnaryOperator);
 #if ENABLE_BSC
+      case UO_AddrTake:  DISPATCH(UnaryAddrTake, UnaryOperator);
       case UO_AddrMut:   DISPATCH(UnaryAddrMut, UnaryOperator);
       case UO_AddrConst:   DISPATCH(UnaryAddrConst, UnaryOperator);
       case UO_AddrMutDeref: DISPATCH(UnaryAddrMutDeref, UnaryOperator);
@@ -177,6 +178,7 @@ public:
   UNARYOP_FALLBACK(Real)      UNARYOP_FALLBACK(Imag)
   UNARYOP_FALLBACK(Extension) UNARYOP_FALLBACK(Coawait)
 #if ENABLE_BSC
+  UNARYOP_FALLBACK(AddrTake)
   UNARYOP_FALLBACK(AddrMut)   UNARYOP_FALLBACK(AddrMutDeref)
   UNARYOP_FALLBACK(AddrConst) UNARYOP_FALLBACK(AddrConstDeref)
 #endif

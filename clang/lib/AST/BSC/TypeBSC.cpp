@@ -20,6 +20,7 @@
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SCCIterator.h"
 #include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/ADT/SmallVector.h"
 #include <algorithm>
 #include <memory>
 
@@ -274,6 +275,8 @@ BSCLookThrough lookThroughBitFor(QualType Pointer) {
     return BSCLookThrough::OwnedPointers;
   case BPK_Borrow:
     return BSCLookThrough::BorrowPointers;
+  case BPK_Take:
+    return BSCLookThrough::TakePointers;
   case BPK_None:
     return BSCLookThrough::RawPointers;
   }
@@ -314,7 +317,7 @@ bool holdsBSC(QualType QT, BSCPointerKind Kind, BSCLookThrough LookThrough,
   // As written for either kind; ownership also comes from a declaration.
   bool Self = Kind == BPK_Owned
                   ? (QT.isOwnedQualified() || (!ViaPointer && QT->isOwnedStruct()))
-                  : QT.isBorrowQualified();
+                  : QT.getBSCElementProperties().Kind == Kind;
   return Self || containsBSCImpl(QT, Kind, LookThrough, Visited);
 }
 } // namespace
@@ -336,6 +339,10 @@ bool QualType::isOrContainsOwned(BSCLookThrough LookThrough) const {
 
 bool QualType::isOrContainsBorrow(BSCLookThrough LookThrough) const {
   return isOrContainsBSC(BPK_Borrow, LookThrough);
+}
+
+bool QualType::isOrContainsTake(BSCLookThrough LookThrough) const {
+  return isOrContainsBSC(BPK_Take, LookThrough);
 }
 
 namespace {
@@ -417,7 +424,7 @@ unsigned ComputeNumRegions(const ASTContext &Ctx, QualType Type,
   Type = Type.getCanonicalType();
 
   if (Type->isPointerType()) {
-    if (Type.isBorrowQualified())
+    if (Type.isBorrowQualified() || Type.isTakePointer())
       return ComputeNumRegions(Ctx, Type->getPointeeType(), Layouts) + 1;
     if (Type.isOwnedPointer())
       return ComputeNumRegions(Ctx, Type->getPointeeType(), Layouts);
@@ -516,7 +523,8 @@ bool satisfiesUnsafeSafeRefinement(QualType Unsafe, QualType Safe) {
 static bool carriesOwnership(const FunctionProtoType *F) {
   auto Carries = [](QualType T) {
     return T.isOrContainsOwned(BSCLookThrough::AnyPointer) ||
-           T.isOrContainsBorrow(BSCLookThrough::AnyPointer);
+           T.isOrContainsBorrow(BSCLookThrough::AnyPointer) ||
+           T.isOrContainsTake(BSCLookThrough::AnyPointer);
   };
   return Carries(F->getReturnType()) || llvm::any_of(F->param_types(), Carries);
 }
@@ -536,11 +544,14 @@ BSCFunctionMismatch firstBSCFunctionTypeMismatch(const ASTContext &Ctx,
     BSCPointerProperties PA = A.getBSCPointerProperties();
     BSCPointerProperties PB = B.getBSCPointerProperties();
     if (!PA.stickyMatches(PB))
-      M = HasOwned ? BSCFunctionMismatch::Owned : BSCFunctionMismatch::Borrow;
+      M = PA.Kind == BPK_Take || PB.Kind == BPK_Take
+              ? BSCFunctionMismatch::Take
+              : HasOwned ? BSCFunctionMismatch::Owned
+                         : BSCFunctionMismatch::Borrow;
     else if (A->isPointerType() && B->isPointerType() &&
              A.getDefNullability() != B.getDefNullability())
       M = BSCFunctionMismatch::Incompatible;
-    else if ((HasOwned || PA.Kind == BPK_Borrow) &&
+    else if ((HasOwned || PA.Kind == BPK_Borrow || PA.Kind == BPK_Take) &&
              Ctx.getTypeWithoutCVRAndNullability(A).getCanonicalType() !=
                  Ctx.getTypeWithoutCVRAndNullability(B).getCanonicalType())
       M = BSCFunctionMismatch::Incompatible;
@@ -789,7 +800,31 @@ bool QualType::isConstBorrow() const {
          getTypePtr()->getPointeeType().isConstQualified();
 }
 
-
-
+BSCTakeTypeError clang::getTakeDeclarationTypeError(QualType T,
+                                                    bool IsParameter,
+                                                    bool IsOutermost) {
+  if (T.isNull())
+    return BSCTakeTypeError::None;
+  BSCTakeTypeError Error = BSCTakeTypeError::None;
+  if (T.getBSCPointerProperties().Kind == BPK_Take) {
+    if (!IsParameter)
+      Error |= BSCTakeTypeError::NotParameter;
+    if (!IsOutermost)
+      Error |= BSCTakeTypeError::NotOutermost;
+  }
+  if (T->isPointerType())
+    Error |= getTakeDeclarationTypeError(T->getPointeeType(), IsParameter, false);
+  else if (const auto *AT = dyn_cast<ArrayType>(T.getCanonicalType()))
+    Error |= getTakeDeclarationTypeError(AT->getElementType(), IsParameter,
+                                         false);
+  else if (const auto *FT = T->getAs<FunctionType>()) {
+    Error |= getTakeDeclarationTypeError(FT->getReturnType());
+    if (const auto *FPT = dyn_cast<FunctionProtoType>(FT)) {
+      for (QualType P : FPT->param_types())
+        Error |= getTakeDeclarationTypeError(P, true);
+    }
+  }
+  return Error;
+}
 
 #endif

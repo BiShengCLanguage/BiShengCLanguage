@@ -1,0 +1,46 @@
+// RUN: %clang_cc1 -fbsc-experimental -fsyntax-only -verify %s
+// RUN: %clang -fbsc-experimental -rewrite-bsc %s -o %t.c
+// RUN: %clang -x c -fsyntax-only %t.c
+// expected-no-diagnostics
+
+void read(const int *_Take);
+void drop(int *_Owned);
+
+// Const qualification does not prevent taking an addressable source.
+void test(const int *p) {
+  const int n = 0;
+  read(&_Take n);
+  read(&_Take *p);
+}
+
+// Consuming a const pointer slot does not assign to that slot.
+void take(int *const _Owned *_Take p) { drop(*p); }
+void test1(int *_Owned p) {
+  int *const _Owned q = p;
+  take(&_Take q);
+}
+
+// Const aggregates can transfer ownership of their fields as well.
+struct S { int *_Owned p; };
+void take1(const struct S *_Take s) { drop(s->p); }
+void test2(int *_Owned p) {
+  const struct S s = {p};
+  take1(&_Take s);
+}
+
+void take2(char (*_Take)[2]);
+void take3(char *_Take);
+
+// An initialized character array has its own writable storage.
+void test3(void) {
+  char buf[] = "x";
+  take2(&_Take buf);
+  take3(&_Take *buf);
+  take3(&_Take buf[0]);
+}
+
+void take4(const char **_Take);
+void test4(void) {
+  const char *x = "xy";
+  take4(&_Take x);
+}

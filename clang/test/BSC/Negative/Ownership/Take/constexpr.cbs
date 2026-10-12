@@ -1,0 +1,4 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+// Existing BSC constexpr rules still disallow pointer parameters.
+constexpr int fn(int *_Take p) { return *p; } // expected-error {{BSC constexpr function does not support type 'int *_Take'}}

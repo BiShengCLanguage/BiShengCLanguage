@@ -97,7 +97,19 @@ QualType mergeNullabilityAtEveryPointerLevel(const ASTContext &Ctx, QualType T,
 
 /// Manual 3.8.3 for a function-pointer assignment; Incompatible is what C
 /// would only warn about but ownership must not let pass.
-enum class BSCFunctionMismatch { None, Owned, Borrow, Incompatible };
+enum class BSCFunctionMismatch { None, Owned, Borrow, Take, Incompatible };
+
+enum class BSCTakeTypeError {
+  None = 0,
+  NotParameter = 1 << 0,
+  NotOutermost = 1 << 1,
+  LLVM_MARK_AS_BITMASK_ENUM(/*LargestValue=*/NotOutermost)
+};
+
+/// Return all violations: Take may only qualify the outermost parameter pointer.
+BSCTakeTypeError getTakeDeclarationTypeError(QualType T,
+                                             bool IsParameter = false,
+                                             bool IsOutermost = true);
 BSCFunctionMismatch firstBSCFunctionTypeMismatch(const ASTContext &Ctx,
                                                  const FunctionProtoType *L,
                                                  const FunctionProtoType *R);

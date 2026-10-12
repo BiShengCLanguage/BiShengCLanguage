@@ -128,7 +128,7 @@ static const VarDecl *GetSizeofArrayBound(const Expr *E) {
       SizeOfElem->isArgumentType())
     return nullptr;
   const Expr *ElemExpr = SizeOfElem->getArgumentExpr()->IgnoreParenImpCasts();
-  const DeclRefExpr *ArrDRE = dyn_cast<DeclRefExpr>(ArrExpr);
+  const DeclRefExpr *ArrDRE = GetOwnershipObjectRoot(ArrExpr);
   if (!ArrDRE)
     return nullptr;
   const Expr *ElemBase = nullptr;
@@ -137,7 +137,7 @@ static const VarDecl *GetSizeofArrayBound(const Expr *E) {
   else if (const UnaryOperator *UO = dyn_cast<UnaryOperator>(ElemExpr))
     if (UO->getOpcode() == UO_Deref)
       ElemBase = UO->getSubExpr()->IgnoreParenImpCasts();
-  const DeclRefExpr *ElemDRE = dyn_cast_or_null<DeclRefExpr>(ElemBase);
+  const DeclRefExpr *ElemDRE = GetOwnershipObjectRoot(ElemBase);
   if (!ElemDRE || ElemDRE->getDecl() != ArrDRE->getDecl())
     return nullptr;
   return dyn_cast<VarDecl>(ArrDRE->getDecl());
@@ -153,7 +153,7 @@ static const VarDecl *GetSizeofArrayLengthVar(const ASTContext &Context,
   if (!ArrVD)
     return nullptr;
   if (const auto *VAT = dyn_cast_or_null<VariableArrayType>(
-          ArrVD->getType()->getAsArrayTypeUnsafe()))
+          GetOwnershipObjectType(ArrVD)->getAsArrayTypeUnsafe()))
     if (const DeclRefExpr *SizeDRE = dyn_cast<DeclRefExpr>(
             VAT->getSizeExpr()->IgnoreParenImpCasts()))
       return dyn_cast<VarDecl>(SizeDRE->getDecl());
@@ -167,7 +167,7 @@ static bool ArrayBoundMatches(const ASTContext &Context, const VarDecl *ArrVD,
                               bool IsConstantBound,
                               const llvm::APSInt &BoundVal,
                               const VarDecl *BoundVD) {
-  QualType Ty = ArrVD->getType();
+  QualType Ty = GetOwnershipObjectType(ArrVD);
   if (IsConstantBound) {
     if (const auto *CAT = Context.getAsConstantArrayType(Ty))
       return CAT->getSize().getZExtValue() == BoundVal.getZExtValue();
@@ -206,6 +206,7 @@ static bool TouchesLoopVar(const Stmt *S, const VarDecl *LoopVar,
   }
   if (const UnaryOperator *UO = dyn_cast<UnaryOperator>(S)) {
     if (UO->isIncrementDecrementOp() || UO->getOpcode() == UO_AddrOf ||
+        UO->getOpcode() == UO_AddrTake ||
         UO->getOpcode() == UO_AddrMut ||
         UO->getOpcode() == UO_AddrConst) {
       if (const DeclRefExpr *Sub = dyn_cast<DeclRefExpr>(
@@ -634,6 +635,7 @@ static void CheckBoundVarModification(
   }
   if (const UnaryOperator *UO = dyn_cast<UnaryOperator>(S)) {
     if (UO->isIncrementDecrementOp() || UO->getOpcode() == UO_AddrOf ||
+        UO->getOpcode() == UO_AddrTake ||
         UO->getOpcode() == UO_AddrMut ||
         UO->getOpcode() == UO_AddrConst) {
       if (const DeclRefExpr *Sub = dyn_cast<DeclRefExpr>(
@@ -1096,7 +1098,7 @@ class OwnedArrayLoopClassifier {
         NonQualifyingLoopReason R = NonQualifyingLoopReason::BoundMismatch;
         if (!IsConstantBound) {
           if (const auto *VAT = dyn_cast_or_null<VariableArrayType>(
-                  KV.first->getType()->getAsArrayTypeUnsafe())) {
+                  GetOwnershipObjectType(KV.first)->getAsArrayTypeUnsafe())) {
             if (const DeclRefExpr *SizeDRE = dyn_cast<DeclRefExpr>(
                     VAT->getSizeExpr()->IgnoreParenImpCasts())) {
               if (SizeDRE->getDecl() != BoundVD)
@@ -1267,10 +1269,10 @@ class OwnedArrayLoopClassifier {
       const Expr *Base = nullptr;
       PeelSubscriptChain(ASE, Idxs, Base, SubscriptIdxsCache,
                         SubscriptBaseCache);
-      if (const DeclRefExpr *BaseDRE = dyn_cast<DeclRefExpr>(Base)) {
+      if (const DeclRefExpr *BaseDRE = GetOwnershipObjectRoot(Base)) {
         if (const VarDecl *ArrVD =
                 dyn_cast<VarDecl>(BaseDRE->getDecl())) {
-          if (IsOwnedElementArrayType(ArrVD->getType())) {
+          if (IsOwnedElementArrayType(GetOwnershipObjectType(ArrVD))) {
             bool GoodIdx = false;
             const Expr *ReusedIdx = nullptr;
             if (Idxs.size() == 1) {
@@ -1278,8 +1280,8 @@ class OwnedArrayLoopClassifier {
                       dyn_cast<DeclRefExpr>(Idxs.front()))
                 GoodIdx = IsLoopIndex(IdxDRE, LoopVar);
             } else if (Idxs.size() > 1) {
-              GoodIdx = matchNestedDimensions(FS, ArrVD->getType(), ArrVD,
-                                        Idxs);
+              GoodIdx = matchNestedDimensions(
+                  FS, GetOwnershipObjectType(ArrVD), ArrVD, Idxs);
               if (GoodIdx)
                 MultiDimDone.insert(ArrVD);
               else
@@ -1307,10 +1309,10 @@ class OwnedArrayLoopClassifier {
           MIdx = A->getIdx()->IgnoreParenImpCasts();
           MBase = A->getBase()->IgnoreParenImpCasts();
         }
-        if (const DeclRefExpr *BaseDRE = dyn_cast<DeclRefExpr>(MBase)) {
+        if (const DeclRefExpr *BaseDRE = GetOwnershipObjectRoot(MBase)) {
           if (const VarDecl *ArrVD =
                   dyn_cast<VarDecl>(BaseDRE->getDecl())) {
-            if (IsOwnedElementArrayType(ArrVD->getType())) {
+            if (IsOwnedElementArrayType(GetOwnershipObjectType(ArrVD))) {
               bool GoodIdx = false;
               // `s->arr[j]` (array host) has no explicit host subscript, so
               // MIdx is null; only the `s[i].arr[j]` spelling has one.
@@ -1364,7 +1366,7 @@ class OwnedArrayLoopClassifier {
         const bsc::Place *FieldPath = nullptr;
         if (PeelHostAndFieldPlace(PB, FieldME, FieldPath)) {
           if (const VarDecl *HostVD = FieldPath->getRoot()) {
-            if (IsTrackedType(HostVD->getType()) &&
+            if (IsTrackedType(GetOwnershipObjectType(HostVD)) &&
                 IsOwnedArrayField(FieldPath)) {
               // Build the level chain of this access, outermost level first:
               // the host subscript levels (e.g. the k of s[k].arr[j]) followed
@@ -1431,10 +1433,10 @@ class OwnedArrayLoopClassifier {
               dyn_cast<ArraySubscriptExpr>(Base)) {
         const Expr *Idx = ASE->getIdx()->IgnoreParenImpCasts();
         Base = ASE->getBase()->IgnoreParenImpCasts();
-        if (const DeclRefExpr *BaseDRE = dyn_cast<DeclRefExpr>(Base)) {
+        if (const DeclRefExpr *BaseDRE = GetOwnershipObjectRoot(Base)) {
           if (const VarDecl *ArrVD =
                   dyn_cast<VarDecl>(BaseDRE->getDecl())) {
-            if (IsOwnedElementArrayType(ArrVD->getType())) {
+            if (IsOwnedElementArrayType(GetOwnershipObjectType(ArrVD))) {
               bool GoodIdx = IsLoopIndex(Idx, LoopVar);
               setCovered(ArrVD, GoodIdx);
             }
@@ -1450,7 +1452,7 @@ class OwnedArrayLoopClassifier {
           llvm::SmallVector<std::pair<const MemberExpr *, const Expr *>, 4>
               Fields;
           if (PeelFieldIndexLevels(ASE, HostVD, Fields) && HostVD) {
-            if (IsTrackedType(HostVD->getType())) {
+            if (IsTrackedType(GetOwnershipObjectType(HostVD))) {
                 for (const auto &F : Fields) {
                   // Host-array levels (s[i] in s[i].p) carry no field
                   // length; only field levels participate in the bound
@@ -1543,7 +1545,7 @@ class OwnedArrayLoopClassifier {
       const Expr *Base = nullptr;
       PeelSubscriptChain(ASE, Idxs, Base, SubscriptIdxsCache,
                         SubscriptBaseCache);
-      if (const DeclRefExpr *BaseDRE = dyn_cast<DeclRefExpr>(Base)) {
+      if (const DeclRefExpr *BaseDRE = GetOwnershipObjectRoot(Base)) {
         if (const VarDecl *ArrVD =
                 dyn_cast<VarDecl>(BaseDRE->getDecl())) {
           if (llvm::is_contained(Covered, ArrVD) && !Idxs.empty()) {
@@ -1564,7 +1566,7 @@ class OwnedArrayLoopClassifier {
           MIdx = A->getIdx()->IgnoreParenImpCasts();
           MBase = A->getBase()->IgnoreParenImpCasts();
         }
-        if (const DeclRefExpr *BaseDRE = dyn_cast<DeclRefExpr>(MBase)) {
+        if (const DeclRefExpr *BaseDRE = GetOwnershipObjectRoot(MBase)) {
           if (const VarDecl *ArrVD =
                   dyn_cast<VarDecl>(BaseDRE->getDecl())) {
             if (llvm::is_contained(Covered, ArrVD) && MIdx) {

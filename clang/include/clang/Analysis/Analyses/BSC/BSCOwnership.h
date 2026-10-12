@@ -87,6 +87,32 @@ static inline bool IsTrackedType(QualType type) {
   return false;
 }
 
+// A Take parameter denotes its referent for ownership's aggregate operations.
+static inline QualType GetOwnershipObjectType(const VarDecl *VD) {
+  QualType Ty = VD->getType();
+  return Ty.isTakePointer() ? Ty->getPointeeType() : Ty;
+}
+
+// Resolve an actual object root. A bare Take value is a pointer, whereas *p
+// denotes its referent.
+static inline const DeclRefExpr *GetOwnershipObjectRoot(const Expr *E) {
+  E = E ? E->IgnoreParenImpCasts() : nullptr;
+  if (const auto *UO = dyn_cast_or_null<UnaryOperator>(E)) {
+    if (UO->getOpcode() != UO_Deref)
+      return nullptr;
+    const Expr *Base = UO->getSubExpr()->IgnoreParenImpCasts();
+    if (Base->getType().isTakePointer())
+      Base = Base->IgnoreParenCasts();
+    const auto *DRE = dyn_cast<DeclRefExpr>(Base);
+    if (DRE && isa<ParmVarDecl>(DRE->getDecl()) &&
+        DRE->getType().isTakePointer())
+      return DRE;
+    return nullptr;
+  }
+  const auto *DRE = dyn_cast_or_null<DeclRefExpr>(E);
+  return DRE && !DRE->getType().isTakePointer() ? DRE : nullptr;
+}
+
 // Whether E is a null pointer constant (after peeling casts), e.g. nullptr
 // / (void*)0. Shared by the CFG dataflow and the loop classifier's
 // null-check recognition.
@@ -114,6 +140,8 @@ static inline const VarDecl *PeelHostVar(const Expr *E) {
   if (const auto *UO = dyn_cast_or_null<UnaryOperator>(E))
     if (UO->getOpcode() == UO_Deref)
       E = UO->getSubExpr()->IgnoreParenImpCasts();
+  if (E && E->getType().isTakePointer())
+    E = E->IgnoreParenCasts();
   const auto *DRE = dyn_cast<DeclRefExpr>(E);
   return DRE ? dyn_cast<VarDecl>(DRE->getDecl()) : nullptr;
 }
@@ -206,7 +234,9 @@ static inline bool IsOwnedArrayField(const bsc::Place *Path) {
     const bsc::Ty *T = Base ? Base->getType() : nullptr;
     if (!T)
       return nullptr;
-    QualType QT = T->getQualType();
+    QualType QT = Base->getKind() == bsc::Place::Kind::Var
+                      ? GetOwnershipObjectType(Base->getRoot())
+                      : T->getQualType();
     while (const auto *AT = QT->getAsArrayTypeUnsafe())
       QT = AT->getElementType();
     if (Base->getKind() == bsc::Place::Kind::Var && QT->isPointerType())
@@ -318,6 +348,8 @@ enum OwnershipDiagKind {
   OwnedStructPartiallyMoved,
   OwnedStructNotProperlyFreed,
   PassCastToArgOrRet,
+  TakeNotConsumed,
+  TakeAccessOwned,
   OwnershipMaxDiagKind
 };
 
@@ -465,7 +497,9 @@ public:
 
     // Everything tracked about one variable. The static schema of its owned
     // field paths (All) is written once by init and never mutated by an
-    // ownership transition; Root and Cells are the flow state.
+    // ownership transition; Root and Cells are the flow state. For a Take
+    // parameter p, Vars keeps the real declaration p, but this entire state
+    // describes *p. GetOwnershipObjectType supplies that object's type.
     struct VarState {
       HostKind Kind = HostKind::Unset;
       OwnershipSet Root = None;
@@ -654,10 +688,15 @@ public:
     void setToOwned(const VarDecl *VD);
     void setToAllMoved(const VarDecl *VD);
     void setToAllMoved(const Expr *E, ASTContext &Ctx);
+    // Set the whole analysis object to Null, including struct array fields.
     void setToNull(const VarDecl *VD);
     void setToNull(const Expr *E, ASTContext &Ctx);
+    void setTakeNull(const ParmVarDecl *VD);
     void setToMoved(const VarDecl *VD);
     void setToMoved(const Expr *E, ASTContext &Ctx);
+    void consumeTake(const bsc::Place *Object, QualType Ty);
+    llvm::SmallVector<OwnershipDiagInfo>
+    checkTakeConsumed(const VarDecl *VD, SourceLocation Loc) const;
 
     // whole-array / struct-field ownership transition applied
     // by the dataflow when a qualifying for-loop transfers array elements.
@@ -671,6 +710,13 @@ public:
     // state from the owned-field count vs the static field count.
     void refreshArrayFieldState(const VarDecl *VD, size_t OwnedCount,
                                 size_t AllCount);
+    // Refresh the aggregate bit of a pointer host (OPS / BOP) after one of its
+    // ownership units was consumed at field granularity (Take of a field, or of
+    // a field's pointee). The whole-host branches of consumeTake set the bit
+    // themselves; the field-level branches change Cells only and must not leave
+    // the host looking wholly owned. S hosts derive their aggregate state from
+    // Cells, so this is a no-op for them.
+    void refreshPointerHostState(const VarDecl *VD);
     // Whether the aggregate is (possibly) uninitialized, or owns nothing (the
     // whole aggregate / the given field is null). Shared by the move-out checks
     // (BOP uses status bits; S/OPS use the per-field sets).
@@ -769,6 +815,10 @@ public:
     OwnershipStatus() : Vars(0) {}
 
   private:
+    // Replace field states without changing the schema or root state. A null
+    // Prefix selects all fields; otherwise include Prefix and its descendants.
+    void setFieldStates(const VarDecl *VD, Status S,
+                        const bsc::Place *Prefix = nullptr);
     // init* register the owned field paths of a tracked variable into its
     // schema: Parent threads the place of the enclosing field chain from the
     // root variable (nullptr at the root). Field keys are Field chains from
@@ -829,7 +879,9 @@ static const unsigned OwnershipDiagIdList[] = {
     diag::err_ownership_array_elem_assign_owned,
     diag::err_ownership_owned_struct_partially_moved,
     diag::err_ownership_owned_struct_not_properly_freed,
-    diag::err_ownership_cast_pass_to_arg_or_ret};
+    diag::err_ownership_cast_pass_to_arg_or_ret,
+    diag::err_take_not_consumed,
+    diag::err_take_access_owned};
 
 // One diag:: per OwnershipDiagKind, in enum order: getOwnershipDiagID indexes
 // this table by the enum value, and the runtime assert only bounds the index —
@@ -914,6 +966,8 @@ public:
       case InvalidUseOfUninit:
       case MemoryLeak:
       case ArrayElemPathInconsistent:
+      case TakeNotConsumed:
+      case TakeAccessOwned:
         S.Diag(DI.Loc, getOwnershipDiagID(DI.Kind)) << DI.Name;
         break;
       case ArrayElemTransferForbidden:

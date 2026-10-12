@@ -130,6 +130,9 @@ void forget_struct_var(void) {
   s.p1 = safe_malloc(1);
   s.p2 = safe_malloc(2);
   _Unsafe { __forget(s); }
+  // Forgetting the owned fields leaves ordinary fields readable.
+  int x = s.x;
+  (void)x;
 }
 
 // __forget(*s) on an owned struct pointer: forgets every owned field of the

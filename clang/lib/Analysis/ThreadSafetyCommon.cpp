@@ -500,6 +500,7 @@ til::SExpr *SExprBuilder::translateUnaryOperator(const UnaryOperator *UO,
 
   case UO_AddrOf:
 #if ENABLE_BSC
+  case UO_AddrTake:
   case UO_AddrMut:
   case UO_AddrConst:
 #endif

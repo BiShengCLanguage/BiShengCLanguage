@@ -1,0 +1,392 @@
+// RUN: %clang_cc1 -fbsc-experimental -fsyntax-only -verify %s
+
+void drop(int *_Owned _Nullable p);
+void take(int *_Owned _Nullable *_Take p);
+
+void test(int *_Owned _Nullable p) {
+  take(&_Take p);
+  drop(p); // expected-error {{use of moved value: 'p'}}
+}
+
+void test1(void) {
+  int *_Owned _Nullable p;
+  take(&_Take p); // expected-error {{use of uninitialized value: 'p'}}
+}
+
+void test2(void) {
+  int *_Owned _Nullable p = nullptr;
+  take(&_Take p);
+  drop(p); // expected-error {{use of moved value: 'p'}}
+}
+
+void test3(int *_Owned _Nullable *_Take p) {} // expected-error {{ownership of 'p' must be consumed before returning}}
+void test4(int *_Owned _Nullable *_Take p, int n) {
+  if (n)
+    drop(*p);
+} // expected-error {{ownership of 'p' must be consumed before returning}}
+
+void test5(int *_Owned _Nullable *_Take p, int n) {
+  if (n)
+    return;
+  drop(*p);
+} // expected-error {{ownership of 'p' must be consumed before returning}}
+void test6(int *_Owned _Nullable *_Take p) {
+  take(p);
+  take(p); // expected-error {{use of moved value: '*p'}}
+}
+
+struct S { int *_Owned _Nullable p; int *_Owned _Nullable q; int n; };
+void test7(struct S *_Take s) {
+  // Assigning the slot still checks whether its previous ownership was consumed.
+  s->p = nullptr; // expected-error {{cannot assign to '*s.p' because it still holds an _Owned value}}
+  drop(s->p);
+} // expected-error {{ownership of 's' must be consumed before returning}}
+
+// Owning the pointer slot does not grant access through the owned pointer.
+void test8(int *_Owned *_Take p) {
+  int n = **p; // expected-error {{cannot access members of an ownership member through '_Take' parameter 'p'}}
+  (**p)++; // expected-error {{cannot access members of an ownership member through '_Take' parameter 'p'}}
+  drop(*p);
+}
+
+_Owned struct H {
+_Public:
+  int n;
+  ~H(H this) {}
+};
+void test9(H *_Take p) {} // expected-error {{ownership of 'p' must be consumed before returning}}
+void test10(H *_Take p) {
+  int n = p->n; // expected-error {{cannot access members of an ownership member through '_Take' parameter 'p'}}
+  H h = *p;
+}
+
+void take_struct(struct S *_Take);
+void test11(struct S s) {
+  drop(s.p);
+  take_struct(&_Take s); // expected-error {{use of partially moved value: 's', s.p is moved}}
+  drop(s.q); // expected-error {{use of moved value: 's.q'}}
+}
+
+typedef int *_Owned A[2];
+void test12(A *_Take p) {
+  for (int i = 0; i < 2; ++i) {
+    int n = *(*p)[i]; // expected-error {{cannot access members of an ownership member through '_Take' parameter 'p'}}
+    drop((*p)[i]);
+  }
+}
+
+typedef H B[2];
+void test13(B *_Take p) {
+  for (int i = 0; i < 2; ++i) {
+    int n = (*p)[i].n; // expected-error {{cannot access members of an ownership member through '_Take' parameter 'p'}}
+    H h = (*p)[i];
+  }
+}
+
+void fill(int *_Owned _Nullable *_Borrow p);
+
+// A mutable reborrow can refill a slot that was proved null.
+void test14(int *_Owned _Nullable *_Take p) {
+  if (*p != nullptr)
+    drop(*p);
+  else
+    fill(&_Mut *p);
+} // expected-error {{ownership of 'p' must be consumed before returning}}
+
+void test15(int *_Owned _Nullable *_Take p) {
+  if (*p != nullptr) {
+    drop(*p);
+  } else {
+    int *_Owned _Nullable *_Borrow r = &_Mut *p;
+    fill(r);
+  }
+} // expected-error {{ownership of 'p' must be consumed before returning}}
+
+void test16(struct S *_Take s) {
+  if (s->p != nullptr)
+    drop(s->p);
+  else
+    fill(&_Mut s->p);
+  drop(s->q);
+} // expected-error {{ownership of 's' must be consumed before returning}}
+
+// After moving out the aggregate, a field null on only one branch can leak.
+void test17(struct S *_Take s, int c) {
+  struct S t = *s;
+  if (c) {
+    drop(t.p);
+    t.p = nullptr;
+  }
+  drop(t.q);
+} // expected-error {{memory leak because t.p is not freed or moved before 't' goes out of scope}}
+
+void release(void *_Owned p);
+
+// Casts and ordinary moves must observe the same consumed slot.
+void test18(int *_Owned *_Take p) {
+  release((void *_Owned)*p);
+  release((void *_Owned)*p); // expected-error {{cannot cast '*p' to 'void * _Owned' because it was moved}}
+  drop(*p); // expected-error {{use of moved value: '*p'}}
+}
+
+void drop1(int *_Owned *_Owned p);
+
+// A cast cannot bypass the prohibition on traversing an owned member.
+void test19(int *_Owned *_Owned *_Take p) {
+  release((void *_Owned)**p); // expected-error {{cannot access members of an ownership member through '_Take' parameter 'p'}}
+  drop1(*p);
+}
+
+// Erasing the pointee type still requires its owned fields to be consumed.
+void test20(struct S *_Owned *_Take p) {
+  release((void *_Owned)*p); // expected-error {{*p.p, *p.q are still _Owned; move it out first}}
+}
+
+// A null path cannot discharge the obligation on another unconsumed path.
+void test21(int *_Owned *_Take p, int n) {
+  if (p == nullptr)
+    return;
+  if (n)
+    drop(*p);
+} // expected-error {{ownership of 'p' must be consumed before returning}}
+
+// Forwarding still checks and consumes the slot on an outer-null branch.
+void test22(int *_Owned _Nullable *_Take p) {
+  if (p == nullptr) {
+    take(p);
+    take(p); // expected-error {{use of moved value: '*p'}}
+  } else {
+    drop(*p);
+  }
+}
+
+// Casts through a struct member must also check Take traversal permissions.
+struct T { int *_Owned *_Owned p; };
+void test23(struct T *_Take s) {
+  release((void *_Owned)*s->p); // expected-error {{cannot access members of an ownership member through '_Take' parameter 's'}}
+  drop1(s->p);
+}
+
+// Taking a null member consumes its slot, while its sibling stays owned.
+void test24(struct S s) {
+  drop(s.p);
+  s.p = nullptr;
+  take(&_Take s.p);
+  drop(s.p); // expected-error {{use of moved value: 's.p'}}
+  drop(s.q);
+}
+
+// An owned pointer host also records a null member as explicitly moved.
+void test25(struct S *_Owned s) {
+  drop(s->p);
+  s->p = nullptr;
+  take(&_Take s->p);
+  drop(s->p); // expected-error {{use of moved value: 's.p'}}
+  drop(s->q);
+  release((void *_Owned)s);
+}
+
+// Discarding the outer pointer does not discharge the referent's exit obligation.
+void test26(int *_Owned _Nullable *_Take p) {
+  p; // expected-warning {{expression result unused}}
+  (void)sizeof(p);
+  (void)p;
+} // expected-error {{ownership of 'p' must be consumed before returning}}
+
+// A preceding call consumes the same source before it is forwarded.
+void test27(int *_Owned _Nullable *_Take p) {
+  drop(*p);
+  take(p); // expected-error {{use of moved value: '*p'}}
+}
+
+// Parentheses preserve consumption of the forwarded source.
+void test28(int *_Owned _Nullable *_Take p) {
+  take(((p)));
+  take(p); // expected-error {{use of moved value: '*p'}}
+}
+
+void test29(int *_Owned _Nullable *_Take p) {
+  ({ drop(*p); });
+  take(p); // expected-error {{use of moved value: '*p'}}
+}
+void test30(int *_Owned _Nullable *_Take p) {
+  take(_Unsafe(p));
+  take(p); // expected-error {{use of moved value: '*p'}}
+}
+
+void test31(int *_Owned _Nullable *_Take p) {
+  take(_Safe(p));
+  take(p); // expected-error {{use of moved value: '*p'}}
+}
+
+// Effects in an ordinary scalar argument still invalidate its later read.
+void fn(int *_Take, int);
+void test32(int *_Take p, int *_Owned _Nullable q) {
+  fn(p, (drop(q), *q)); // expected-error {{use of moved value: 'q'}}
+}
+
+// Rule 3.2(1): moving, assigning, reading and writing past an owned unit.
+void test33(int *_Owned *_Owned *_Take p) {
+  int *_Owned q = **p; // expected-error {{cannot access members of an ownership member through '_Take' parameter 'p'}}
+  drop(q);
+  **p = nullptr; // expected-error {{cannot access members of an ownership member through '_Take' parameter 'p'}}
+  int n = ***p; // expected-error {{cannot access members of an ownership member through '_Take' parameter 'p'}}
+  ***p = 1; // expected-error {{cannot access members of an ownership member through '_Take' parameter 'p'}}
+  drop1(*p);
+}
+
+// Each parameter retains an unconsumed path after this branch merge.
+void test34(int *_Owned _Nullable *_Take p,
+            int *_Owned _Nullable *_Take q, int c) {
+  if (c)
+    drop(*p);
+  else
+    drop(*q);
+} // expected-error {{ownership of 'p' must be consumed before returning}} expected-error {{ownership of 'q' must be consumed before returning}}
+
+int *_Owned _Nullable make(void);
+
+// Consuming the entry value does not discharge ownership acquired afterwards.
+void test35(int *_Owned _Nullable *_Take p) {
+  take(p);
+  *p = make();
+} // expected-error {{ownership of 'p' must be consumed before returning}}
+
+// Owned struct array elements carry a whole-object obligation even without fields.
+void test36(B *_Take p) {} // expected-error {{ownership of 'p' must be consumed before returning}}
+
+void take_struct1(struct S *_Take);
+
+// An aggregate with uninitialized ownership members is not a Take source.
+void test37(void) {
+  struct S s;
+  take_struct1(&_Take s); // expected-error {{use of partially moved value: 's', s.p, s.q are moved}}
+}
+
+// A possible move on one path is enough to reject taking the aggregate.
+void test38(struct S s, int c) {
+  if (c)
+    drop(s.p);
+  take_struct1(&_Take s); // expected-error {{use of partially moved value: 's', s.p is moved}}
+}
+
+// Moving the inner pointer through Take must remain visible through q.
+void test39(int *_Owned _Nullable *_Owned q) {
+  take(&_Take *q);
+  drop(*q); // expected-error {{use of moved value: '*q'}}
+  release((void *_Owned)q);
+}
+
+// Choosing one source leaves the other parameter unconsumed on that path.
+void test40(int *_Owned _Nullable *_Take p,
+            int *_Owned _Nullable *_Take q, int c) {
+  if (c)
+    take(p);
+  else
+    take(q);
+} // expected-error {{ownership of 'p' must be consumed before returning}} expected-error {{ownership of 'q' must be consumed before returning}}
+
+struct Z { struct S *_Owned p; };
+void take_struct2(struct S *_Take);
+void test41(struct Z s) {
+  take_struct2(&_Take *s.p);
+  drop(s.p->p); // expected-error {{use of moved value: 's.p.p'}}
+  release((void *_Owned)s.p);
+}
+
+void test42(int *_Owned _Nullable *_Take p, int c) {
+  while (c) {
+    drop(*p);
+    return;
+  }
+} // expected-error {{ownership of 'p' must be consumed before returning}}
+
+void test43(int c) {
+  struct S s;
+  if (c)
+    s = (struct S){make(), make(), 0};
+  take_struct2(&_Take s); // expected-error {{use of uninitialized value: 's.p'}}
+}
+
+void consume(H *_Take);
+void consume1(B *_Take);
+
+// A handle-only Owned struct retains its whole-unit moved state.
+void test44(H *_Owned p) {
+  consume(&_Take *p);
+  consume(&_Take *p); // expected-error {{use of moved value: '*p'}}
+  release((void *_Owned)p);
+}
+void test45(void) {
+  B a = {{1}, {2}};
+  consume1(&_Take a);
+  consume1(&_Take a); // expected-error {{use of partially moved value: 'a', a is moved}}
+}
+
+// Builtin state updates must not traverse an owned pointer through Take.
+void test46(int *_Owned _Nullable *_Owned *_Take p) {
+  __forget(**p); // expected-error {{cannot access members of an ownership member through '_Take' parameter 'p'}}
+  __assume_null(**p); // expected-error {{cannot access members of an ownership member through '_Take' parameter 'p'}}
+  __forget(*p);
+}
+
+// The same restriction applies to an owned pointer field's pointee.
+void test47(struct Z *_Take p) {
+  __forget(p->p->p); // expected-error {{cannot access members of an ownership member through '_Take' parameter 'p'}}
+  __assume_null(p->p->q); // expected-error {{cannot access members of an ownership member through '_Take' parameter 'p'}}
+  __forget(p->p);
+}
+
+// Taking a field out of a pointer host leaves the host partially moved: the
+// ownership unit now belongs to the callee, so consuming the host afterwards
+// would free it while still owning that unit.
+struct FieldHost {
+  int *_Owned _Nullable p;
+  int *_Owned _Nullable q;
+};
+void releaseFieldHost(struct FieldHost *_Owned h);
+
+void test48(struct FieldHost *_Owned h) {
+  take(&_Take h->p);
+  releaseFieldHost(h); // expected-error {{use of partially moved value: 'h', h.p is moved}}
+}
+
+// Taking every field leaves an all-moved shell; moving it out is still
+// rejected (the units were handed to other owners).
+void test49(struct FieldHost *_Owned h) {
+  take(&_Take h->p);
+  take(&_Take h->q);
+  releaseFieldHost(h); // expected-error {{use of 'h' after all its fields were moved}}
+}
+
+// Taking a field's pointee moves the pointee's ownership members out of the
+// host; the pointer field keeps its allocation, but the host is no longer
+// wholly owned.
+struct InnerHost { int *_Owned _Nullable v; };
+struct OuterHost { struct InnerHost *_Owned in; };
+void takeInnerHost(struct InnerHost *_Take i);
+void releaseOuterHost(struct OuterHost *_Owned o);
+
+void test50(struct OuterHost *_Owned o) {
+  takeInnerHost(&_Take *o->in);
+  releaseOuterHost(o); // expected-error {{use of partially moved value: 'o', o.in.v is moved}}
+}
+
+void take_struct3(struct S *_Take);
+
+// Forwarding a Take parameter is the only place checkTakeArgument's phase 1
+// supplies the diagnostic: no generic use check runs for a Take-typed DRE.
+void test51(struct S *_Take s) {
+  drop(s->p);
+  take_struct3(s); // expected-error {{use of partially moved value: '*s', *s.p is moved}}
+}
+
+// Checking the owned referent itself still restores its ownership obligation.
+void test52(int *_Owned _Nullable *_Take p) {
+  if (*p == nullptr) {
+    if (*p != nullptr)
+      return;
+  } else {
+    drop(*p);
+  }
+} // expected-error {{ownership of 'p' must be consumed before returning}}

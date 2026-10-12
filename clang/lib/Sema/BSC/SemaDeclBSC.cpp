@@ -1144,6 +1144,7 @@ class BorrowCheckerPrologue : public TreeTransform<BorrowCheckerPrologue> {
       }
 
       if (UO->getOpcode() == UO_AddrOf ||
+          UO->getOpcode() == UO_AddrTake ||
           UO->getOpcode() == UO_AddrMut ||
           UO->getOpcode() == UO_AddrConst ||
           UO->getOpcode() == UO_AddrMutDeref ||

@@ -1,0 +1,10 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+_Safe void fn(int *_Take p);
+int x;
+_Safe void test(int *raw) {
+  fn(&_Take x); // expected-error {{global or static variables are not allowed to be mutably borrowed}}
+  static int y;
+  fn(&_Take y); // expected-error {{global or static variables are not allowed to be mutably borrowed}}
+  fn(&_Take *raw); // expected-error {{'*' operator is forbidden in the safe zone}}
+}

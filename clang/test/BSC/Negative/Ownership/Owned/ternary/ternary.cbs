@@ -22,3 +22,14 @@ _Safe void differently_treated_subexpressions(int *_Owned _Nullable p, int *_Own
     consume(p);
 }  // expected-error {{memory leak because 'q' is not freed or moved before it goes out of scope}} 
 // expected-error@-1 {{memory leak because 'r' is not freed or moved before it goes out of scope}}
+
+// p is null on the false arm, but q still owns on the true arm.
+_Safe void fn(int *_Owned _Nullable p, int *_Owned _Nullable q) {
+    consume(p ? p : q);
+} // expected-error {{memory leak because 'q' is not freed or moved before it goes out of scope}}
+
+// Both the condition and the true arm read an already moved pointer.
+_Safe void fn1(int *_Owned _Nullable p) {
+    consume(p);
+    consume(p ? p : nullptr); // expected-error 2 {{use of moved value: 'p'}}
+}

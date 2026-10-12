@@ -3078,10 +3078,20 @@ void CastOperation::CheckCStyleCast() {
       return;
     }
     // A null pointer constant (NULL, which expands to ((void *)0), or integer
-    // zero) can be cast to any _Owned/_Borrow pointer, just like nullptr.
+    // zero) can be cast to any _Owned/_Borrow/_Take pointer, just like nullptr.
     const bool SrcIsNullPointerConstant =
         SrcExpr.get()->isNullPointerConstant(
             Self.Context, Expr::NPC_ValueDependentIsNull) != Expr::NPCK_NotNull;
+    // bsc take type CStyleCast
+    if (!SrcIsNullPointerConstant &&
+        (SrcExpr.get()->getType().isTakePointer() ||
+         DestType.isTakePointer())) {
+      if (!Self.CheckTakeQualTypeCStyleCast(DestType, SrcExpr.get()->getType(),
+                                           SrcExpr.get()->getExprLoc())) {
+        SrcExpr = ExprError();
+        return;
+      }
+    }
     // bsc owned type CStyleCast
     if (!SrcIsNullPointerConstant &&
         (SrcExpr.get()->getType().isOwnedPointerOrOwnedStruct() ||
