@@ -358,8 +358,14 @@ static const Expr *IgnoreNarrowingConversion(ASTContext &Ctx,
 NarrowingKind StandardConversionSequence::getNarrowingKind(
     ASTContext &Ctx, const Expr *Converted, APValue &ConstantValue,
     QualType &ConstantType, bool IgnoreFloatToIntegralConversion) const {
+#if ENABLE_BSC
+  assert((Ctx.getLangOpts().CPlusPlus || Ctx.getLangOpts().C23 ||
+          Ctx.getLangOpts().BSC) &&
+         "narrowing check outside C++ or BSC");
+#else
   assert((Ctx.getLangOpts().CPlusPlus || Ctx.getLangOpts().C23) &&
          "narrowing check outside C++");
+#endif
 
   // C++11 [dcl.init.list]p7:
   //   A narrowing conversion is an implicit conversion ...
@@ -6307,8 +6313,14 @@ static ExprResult BuildConvertedConstantExpression(Sema &S, Expr *From,
                                                    QualType T, CCEKind CCE,
                                                    NamedDecl *Dest,
                                                    APValue &PreNarrowingValue) {
+#if ENABLE_BSC
+  assert((S.getLangOpts().CPlusPlus11 || CCE == CCEKind::TempArgStrict ||
+          S.getLangOpts().BSC) &&
+         "converted constant expression outside C++11 or BSC");
+#else
   assert((S.getLangOpts().CPlusPlus11 || CCE == CCEKind::TempArgStrict) &&
          "converted constant expression outside C++11 or TTP matching");
+#endif
 
   if (checkPlaceholderForOverload(S, From))
     return ExprError();
