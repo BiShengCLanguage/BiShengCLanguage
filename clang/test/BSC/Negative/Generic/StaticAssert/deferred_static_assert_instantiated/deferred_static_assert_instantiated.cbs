@@ -1,0 +1,62 @@
+// RUN: %clang_cc1 -fbsc-experimental -verify %s
+
+// A `_Static_assert` in a generic is checked when the generic is instantiated,
+// not while it is being defined.  These assertions therefore still fail -- at
+// the instantiation site -- once the branch holding them is instantiated.
+// A condition that is not a constant expression is still diagnosed at
+// definition, and a plain C `_Static_assert` is still checked immediately.
+
+T pick<T>(T v) {
+  if constexpr (sizeof(T) == 4) {
+    return v;
+  } else {
+    _Static_assert(0, "invalid type"); // expected-error {{static assertion failed: invalid type}}
+    return v;
+  }
+}
+
+void plain<T>(T v) {
+  _Static_assert(0, "unsupported"); // expected-error {{static assertion failed: unsupported}}
+}
+
+// The definition bodies of generic structs and unions are re-checked when
+// the record itself is instantiated.
+struct SA<T> {
+  _Static_assert(0, "struct fail"); // expected-error {{static assertion failed: struct fail}}
+};
+
+union UA<T> {
+  _Static_assert(0, "union fail"); // expected-error {{static assertion failed: union fail}}
+};
+
+// An out-of-line member function is checked when that member function is
+// instantiated, independently of the enclosing struct's instantiation.
+struct SM<T> {
+  T a;
+};
+
+void struct SM<T>::foo(struct SM<T>* this) {
+  _Static_assert(0, "method fail"); // expected-error {{static assertion failed: method fail}}
+}
+
+// A non-dependent condition that is not a constant expression is still
+// diagnosed at definition, even in a generic.
+void nonconst<T>(T v) {
+  int x = 0;
+  _Static_assert(x == 0, "not constant"); // expected-error {{static assertion expression is not an integral constant expression}}
+}
+
+int main(void) {
+  double d = pick<double>(1.0); // expected-note {{in instantiation of function template specialization 'pick<double>' requested here}}
+  plain<int>(0); // expected-note {{in instantiation of function template specialization 'plain<int>' requested here}}
+  struct SA<int> sa; // expected-note {{in instantiation of template class 'SA<int>' requested here}}
+  union UA<int> ua; // expected-note {{in instantiation of template class 'UA<int>' requested here}}
+  struct SM<int> sm;
+  struct SM<int>* sp = &sm;
+  sp->foo(); // expected-note {{in instantiation of member function 'SM<int>::foo' requested here}}
+  _Static_assert(0, "plain C"); // expected-error {{static assertion failed: plain C}}
+  (void)sa;
+  (void)ua;
+  (void)sm;
+  return (int)d;
+}

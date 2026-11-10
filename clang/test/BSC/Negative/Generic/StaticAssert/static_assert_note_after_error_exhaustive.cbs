@@ -11,11 +11,20 @@ void foo<T>(T x) {
   _Static_assert(__is_same(T, int), "fail"); // expected-error {{static assertion failed due to requirement '__is_same(struct S, int)': fail}}
 }
 
+// A deferred non-dependent assertion behaves the same way.
+void bar<T>(T x) {
+  x.missing; // expected-error {{no member named 'missing' in 'struct S'}}
+  _Static_assert(0, "fail"); // expected-error {{static assertion failed: fail}}
+}
+
 int main() {
   struct S s = {1};
-  foo<struct S>(s); // #call-site
+  foo<struct S>(s); // #foo-call-site
+  bar<struct S>(s); // #bar-call-site
   return 0;
 }
 
-// expected-note@#call-site {{in instantiation of function template specialization 'foo<struct S>' requested here}}
-// expected-note@#call-site {{in instantiation of function template specialization 'foo<struct S>' requested here}}
+// expected-note@#foo-call-site {{in instantiation of function template specialization 'foo<struct S>' requested here}}
+// expected-note@#foo-call-site {{in instantiation of function template specialization 'foo<struct S>' requested here}}
+// expected-note@#bar-call-site {{in instantiation of function template specialization 'bar<struct S>' requested here}}
+// expected-note@#bar-call-site {{in instantiation of function template specialization 'bar<struct S>' requested here}}

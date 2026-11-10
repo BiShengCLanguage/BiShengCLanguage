@@ -1509,6 +1509,25 @@ int main() {
 }
 ```
 
+泛型中定义的 `_Static_assert` 不会在泛型定义时因为条件为假而报错，而是在泛型定义实例化时才检查。因此，如果 `_Static_assert` 所在的泛型定义没有被实例化，或是在实例化时属于 discarded statement，那么它不会被检查。
+
+```c
+#include <bsc_type_traits.hbs>
+
+T foo<T>(T v) {
+    if constexpr (is_integral<T>()) {
+        return v + 1;
+    } else {
+        // 条件不依赖T的_Static_assert在泛型函数定义时不检查；实例化为int时该分支被丢弃，因此不会报错
+        _Static_assert(0, "invalid type");
+    }
+}
+
+int main() {
+    return foo<int>(1);
+}
+```
+
 此外，`if constexpr` 下对于 `goto` 的使用还有以下限制：如果有 `goto` 跳转的目标是 `if constexpr` 的其中一个分支，那么这条 `goto` 语句必须在这个分支内，即不允许从 `if constexpr` 外部或另一分支跳转到当前分支。允许从 `if constexpr` 其中一个分支内使用 `goto` 跳转到 `if constexpr` 外。以上规则同时适用于泛型与非泛型上下文。
 ```c
 void f1(void) {

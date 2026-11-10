@@ -17902,8 +17902,14 @@ Decl *Sema::BuildStaticAssertDeclaration(SourceLocation StaticAssertLoc,
     // CWG2518
     // [dcl.pre]/p10  If [...] the expression is evaluated in the context of a
     // template definition, the declaration has no effect.
+#if ENABLE_BSC
+    bool InTemplateDefinition =
+        (getLangOpts().CPlusPlus || getLangOpts().BSC) &&
+        CurContext->isDependentContext();
+#else
     bool InTemplateDefinition =
         getLangOpts().CPlusPlus && CurContext->isDependentContext();
+#endif
 
     if (!Failed && !Cond && !InTemplateDefinition) {
 #if ENABLE_BSC

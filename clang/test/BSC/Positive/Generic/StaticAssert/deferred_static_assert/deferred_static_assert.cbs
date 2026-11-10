@@ -1,0 +1,88 @@
+// RUN: %clang -fbsc-experimental %s -o %t.output
+// RUN: %t.output
+// expected-no-diagnostics
+
+// A `_Static_assert` whose condition does not depend on the generic parameters
+// is not checked while the generic is only being defined; it is checked when
+// the generic is instantiated, exactly like C++ `static_assert` in a template
+// (CWG2518 / P2593R1).  In particular, an assertion sitting in the branch that
+// the instantiation discards is never checked.
+
+#include <bsc_type_traits.hbs>
+
+T f<T>(T v) {
+  if constexpr (is_integral<T>()) {
+    return v + 1;
+  } else {
+    _Static_assert(0, "invalid type");
+  }
+}
+
+// Never instantiated, so the assertion below is never checked.
+void g<T>(T v) {
+  _Static_assert(0, "never checked");
+}
+
+// Generic records are checked only when instantiated; these never are.
+struct NeverS<T> {
+  _Static_assert(0, "never checked");
+  T v;
+};
+
+union NeverU<T> {
+  _Static_assert(0, "never checked");
+  T v;
+};
+
+// A member function is checked when the member function itself is
+// instantiated; this one never is, even though its struct is.
+struct NeverM<T> {
+  T a;
+};
+
+void struct NeverM<T>::foo(struct NeverM<T>* this) {
+  _Static_assert(0, "never checked");
+}
+
+// A non-dependent condition that holds is still re-checked on instantiation.
+T h<T>(T v) {
+  _Static_assert(1, "never fires");
+  return v;
+}
+
+struct S<T> {
+  _Static_assert(1, "never fires");
+  T v;
+};
+
+union U<T> {
+  _Static_assert(1, "never fires");
+  T v;
+};
+
+struct M<T> {
+  T a;
+};
+
+void struct M<T>::foo(struct M<T>* this) {
+  _Static_assert(1, "never fires");
+}
+
+int main(void) {
+  if (f<int>(1) != 2)
+    return 1;
+  if (h<int>(7) != 7)
+    return 1;
+  struct S<int> s = {3};
+  if (s.v != 3)
+    return 1;
+  union U<int> u = {4};
+  if ((int)u.v != 4)
+    return 1;
+  struct M<int> m = {5};
+  struct M<int>* mp = &m;
+  mp->foo();
+  struct NeverM<int> nm = {6};
+  (void)nm;
+  return 0;
+}

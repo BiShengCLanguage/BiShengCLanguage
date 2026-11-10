@@ -22,7 +22,10 @@ void foo4<T>(T a) {
         q = &b; //expected-error{{incompatible pointer to integer conversion assigning to 'int' from 'int *'; remove &}}  expected-error{{incompatible pointer to integer conversion assigning to 'int' from 'int *'; remove &}}
         p = &a; //expected-error{{incompatible pointer to integer conversion assigning to 'int' from 'int *'; remove &}}
     } else {
-        _Static_assert(1 == 0, "fail"); //expected-error{{static assertion failed due to requirement '1 == 0': fail}}
+        // The else branch is discarded when foo4 is instantiated, and a
+        // _Static_assert is only checked at instantiation, so this one is
+        // never checked.
+        _Static_assert(1 == 0, "fail");
         _Static_assert(a == 0, "fail"); 
         q = &b; //expected-error{{incompatible pointer to integer conversion assigning to 'int' from 'int *'; remove &}}
         p = &a;          
