@@ -2461,7 +2461,9 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkSFieldAssign(
   }
 
   // check condition 2
-  if (allFields(VD).count(fullFieldName) && ownedFields(VD).count(fullFieldName) && diags.empty() && !IsAggregateAccess) {
+  if (allFields(VD).count(fullFieldName) &&
+      ownedFields(VD).count(fullFieldName) && diags.empty() &&
+      !IsAggregateAccess) {
     diags.push_back(OwnershipDiagInfo(
         Loc, OwnershipDiagKind::InvalidAssignFieldOfOwned,
         moveAsterisksToFront(VD->getNameAsString() + "." +

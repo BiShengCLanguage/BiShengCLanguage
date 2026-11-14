@@ -462,7 +462,6 @@ private:
     // Note: To keep SharedRegion non-free when the return type is untracked,
     // enable this unconditional insertion and remove the conditional one at
     // the end of the function.
-    // FreeRegions.push_back(SharedRegion);
     bool HasMultiLevelParam = false;
     unsigned NumReturnRegions =
         ComputeNumRegions(Ctx, FD.getReturnType(), RecordRegionLayouts);

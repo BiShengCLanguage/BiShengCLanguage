@@ -185,7 +185,7 @@ TemplateNameKind Sema::isTemplateName(Scope *S,
          "No template names in C!");
 #else
   assert(getLangOpts().CPlusPlus && "No template names in C!");
-  #endif
+#endif
 
   DeclarationName TName;
   MemberOfUnknownSpecialization = false;
@@ -316,7 +316,7 @@ TemplateNameKind Sema::isTemplateName(Scope *S,
       assert(isa<ClassTemplateDecl>(TD) || isa<TemplateTemplateParmDecl>(TD) ||
              isa<TypeAliasTemplateDecl>(TD) || isa<VarTemplateDecl>(TD) ||
              isa<BuiltinTemplateDecl>(TD) || isa<ConceptDecl>(TD));
-      #endif
+#endif
       TemplateKind =
           isa<VarTemplateDecl>(TD) ? TNK_Var_template :
           isa<ConceptDecl>(TD) ? TNK_Concept_template :
@@ -3013,7 +3013,7 @@ TemplateParameterList *Sema::MatchTemplateParametersToScopeSpecifier(
     if (RecordDecl *Record = T->getAsRecordDecl()) {
 #else
     if (CXXRecordDecl *Record = T->getAsCXXRecordDecl()) {
-    #endif
+#endif
       if (ClassTemplatePartialSpecializationDecl *Partial
             = dyn_cast<ClassTemplatePartialSpecializationDecl>(Record)) {
         ExpectedTemplateParams = Partial->getTemplateParameters();

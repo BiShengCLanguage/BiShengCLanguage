@@ -490,7 +490,7 @@ public:
   Value *VisitUnaryCoawait(const UnaryOperator *E) {
     return Visit(E->getSubExpr());
   }
-  #if ENABLE_BSC
+#if ENABLE_BSC
   Value *VisitAwaitExpr(AwaitExpr *E) { return Visit(E->getSubExpr()); }
 #endif
 

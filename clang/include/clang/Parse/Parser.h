@@ -356,10 +356,10 @@ public:
   bool
   TryAnnotateTypeOrScopeToken(ImplicitTypenameContext AllowImplicitTypename =
                                   ImplicitTypenameContext::No
-  #if ENABLE_BSC
+#if ENABLE_BSC
                                   ,
                                   QualType ExtendedTy = QualType()
-  #endif
+#endif
   );
 
   /// Try to annotate a type or scope token, having already parsed an
@@ -368,10 +368,10 @@ public:
   bool TryAnnotateTypeOrScopeTokenAfterScopeSpec(
       CXXScopeSpec &SS, bool IsNewScope,
       ImplicitTypenameContext AllowImplicitTypename
-  #if ENABLE_BSC
+#if ENABLE_BSC
       ,
       QualType ExtendedTy = QualType()
-  #endif
+#endif
   );
 
   /// TryAnnotateScopeToken - Like TryAnnotateTypeOrScopeToken but only
@@ -1566,9 +1566,9 @@ private:
                             // 'instancetype'
     DSC_condition,          // condition declaration context
     DSC_association, // A _Generic selection expression's type association
-  #if ENABLE_BSC
+#if ENABLE_BSC
     DSC_BSC_scope_specifier, // BSC scope
-  #endif
+#endif
     DSC_new,         // C++ new expression
   };
 
@@ -2773,10 +2773,10 @@ private:
   void ParseFunctionDeclarator(Declarator &D, ParsedAttributes &FirstArgAttrs,
                                BalancedDelimiterTracker &Tracker,
                                bool IsAmbiguous, bool RequiresArg = false
-  #if ENABLE_BSC
+#if ENABLE_BSC
                                ,
                                bool isTraitMem = false
-  #endif
+#endif
   );
   void InitCXXThisScopeForDeclaratorIfRelevant(
       const Declarator &D, const DeclSpec &DS,
@@ -2857,11 +2857,11 @@ private:
       DeclaratorContext DeclaratorContext, ParsedAttributes &attrs,
       SmallVectorImpl<DeclaratorChunk::ParamInfo> &ParamInfo,
       SourceLocation &EllipsisLoc, bool IsACXXFunctionDeclaration = false
-  #if ENABLE_BSC
+#if ENABLE_BSC
       ,
       QualType ExtendedType = QualType(), bool isTraitMem = false,
       bool isDestructor = false
-  #endif
+#endif
   );
 
   /// \verbatim
@@ -4574,10 +4574,10 @@ private:
   // C++ Expressions
   ExprResult tryParseCXXIdExpression(CXXScopeSpec &SS, bool isAddressOfOperand,
                                      Token &Replacement
-  #if ENABLE_BSC
+#if ENABLE_BSC
                                      ,
                                      QualType T = QualType()
-  #endif
+#endif
   );
 
   ExprResult tryParseCXXPackIndexingExpression(ExprResult PackIdExpression);
@@ -4630,10 +4630,10 @@ private:
   /// member may appear.
   ///
   ExprResult ParseCXXIdExpression(bool isAddressOfOperand = false
-  #if ENABLE_BSC
+#if ENABLE_BSC
                                   ,
                                   QualType T = QualType()
-  #endif
+#endif
   );
 
   // Are the two tokens adjacent in the same source file?

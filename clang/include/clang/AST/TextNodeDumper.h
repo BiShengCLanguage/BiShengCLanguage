@@ -349,9 +349,9 @@ public:
       const DeducedTemplateSpecializationType *T);
   void VisitTemplateSpecializationType(const TemplateSpecializationType *T);
   void VisitInjectedClassNameType(const InjectedClassNameType *T);
-  #if ENABLE_BSC
+#if ENABLE_BSC
   void VisitInjectedTraitNameType(const InjectedTraitNameType *T);
-  #endif
+#endif
   void VisitObjCInterfaceType(const ObjCInterfaceType *T);
   void VisitPackExpansionType(const PackExpansionType *T);
 
@@ -386,9 +386,9 @@ public:
   void VisitTypeAliasTemplateDecl(const TypeAliasTemplateDecl *D);
   void VisitCXXRecordDecl(const CXXRecordDecl *D);
   void VisitFunctionTemplateDecl(const FunctionTemplateDecl *D);
-  #if ENABLE_BSC
+#if ENABLE_BSC
   void VisitTraitTemplateDecl(const TraitTemplateDecl *D);
-  #endif
+#endif
   void VisitClassTemplateDecl(const ClassTemplateDecl *D);
   void VisitBuiltinTemplateDecl(const BuiltinTemplateDecl *D);
   void VisitVarTemplateDecl(const VarTemplateDecl *D);

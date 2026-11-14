@@ -894,7 +894,7 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
         D->getNameInfo().printName(OS, Policy);
       }
     }
-    #endif
+#endif
   }
 
   if (GuideDecl)

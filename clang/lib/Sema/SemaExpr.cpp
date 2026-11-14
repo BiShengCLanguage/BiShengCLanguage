@@ -830,7 +830,7 @@ ExprResult Sema::DefaultLvalueConversion(Expr *E) {
     CK = CK_NoOp;
   if (getLangOpts().BSC)
     T = Context.getTypeWithNullabilityOf(T, E->getType());
-  #endif
+#endif
   Res = ImplicitCastExpr::Create(Context, T, CK, E, nullptr, VK_PRValue,
                                  CurFPFeatureOverrides());
 
@@ -3657,9 +3657,9 @@ ExprResult Sema::BuildDeclarationNameExpr(
   }
 
   case Decl::Var:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Decl::ImplTrait:
-  #endif
+#endif
   case Decl::VarTemplateSpecialization:
   case Decl::VarTemplatePartialSpecialization:
   case Decl::Decomposition:
@@ -6231,9 +6231,9 @@ Sema::ConvertArgumentsForCall(CallExpr *Call, Expr *Fn,
   bool Invalid = false;
   unsigned MinArgs =
       FDecl ? FDecl->getMinRequiredArguments(
- #if ENABLE_BSC
+#if ENABLE_BSC
                             Fn->hasBSCScopeSpec()
- #endif
+#endif
                      ) : NumParams;
   unsigned FnKind = Fn->getType()->isBlockPointerType()
                        ? 1 /* block */
@@ -16097,7 +16097,7 @@ static QualType CheckIndirectionOperand(Sema &S, Expr *Op, ExprValueKind &VK,
 #else
     S.Diag(OpLoc, diag::err_typecheck_indirection_requires_pointer)
       << OpTy << Op->getSourceRange();
-    #endif
+#endif
     return QualType();
   }
 
@@ -16891,7 +16891,7 @@ ExprResult Sema::ActOnBinOp(Scope *S, SourceLocation TokLoc,
   CheckInvalidBuiltinCountedByRef(LHSExpr, K);
   CheckInvalidBuiltinCountedByRef(RHSExpr, K);
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   // Handling reassignments of variable types with trait pointers:
   if (getLangOpts().BSC) {
     if (LHSExpr->getType()->hasTraitType())
@@ -16933,7 +16933,7 @@ ExprResult Sema::ActOnBinOp(Scope *S, SourceLocation TokLoc,
       CheckTemporaryVarMemoryLeak(RHSExpr);
     }
   }
-  #endif
+#endif
 
   return BuildBinOp(S, TokLoc, Opc, LHSExpr, RHSExpr);
 }

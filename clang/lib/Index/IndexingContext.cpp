@@ -240,11 +240,11 @@ static const Decl *adjustTemplateImplicitInstantiation(const Decl *D) {
     return ED->getInstantiatedFromMemberEnum();
   } else if (isa<FieldDecl>(D) || isa<TypedefNameDecl>(D)) {
     const auto *ND = cast<NamedDecl>(D);
-    #if ENABLE_BSC
+#if ENABLE_BSC
     if (const RecordDecl *Pattern =
-    #else
+#else
     if (const CXXRecordDecl *Pattern =
-    #endif
+#endif
             getDeclContextForTemplateInstationPattern(ND)) {
       for (const NamedDecl *BaseND : Pattern->lookup(ND->getDeclName())) {
         if (BaseND->isImplicit())

@@ -4371,7 +4371,7 @@ static ActionResult<CXXRecordDecl *> getPatternForClassTemplateSpecialization(
       Pattern = Template->getTemplatedDecl();
 #if ENABLE_BSC
     }
-    #endif
+#endif
   }
 
   return Pattern;

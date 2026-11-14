@@ -132,10 +132,10 @@ enum ActionKind {
   /// ObjC->C Rewriter.
   RewriteObjC,
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   /// BSC->C Rewriter.
   RewriteBSC,
-  #endif
+#endif
 
   /// Rewriter playground
   RewriteTest,

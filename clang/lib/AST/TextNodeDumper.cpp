@@ -2274,10 +2274,10 @@ void TextNodeDumper::VisitFunctionDecl(const FunctionDecl *D) {
     OS << ' ' << VarDecl::getStorageClassSpecifierString(SC);
   if (D->isInlineSpecified())
     OS << " inline";
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (D->isAsyncSpecified())
     OS << " async";
-  #endif
+#endif
   if (D->isVirtualAsWritten())
     OS << " virtual";
   if (D->isModulePrivate())

@@ -1804,9 +1804,9 @@ static TemplateDeductionResult DeduceTemplateArgumentsByTypeMatch(
     case Type::FunctionNoProto:
     case Type::Record:
     case Type::Enum:
-    #if ENABLE_BSC
+#if ENABLE_BSC
     case Type::Trait:
-    #endif
+#endif
     case Type::ObjCObject:
     case Type::ObjCInterface:
     case Type::ObjCObjectPointer:
@@ -2043,9 +2043,9 @@ static TemplateDeductionResult DeduceTemplateArgumentsByTypeMatch(
     //     TT<T>
     //     TT<i>
     //     TT<>
-    #if ENABLE_BSC
+#if ENABLE_BSC
     case Type::InjectedTraitName:
-    #endif
+#endif
     case Type::TemplateSpecialization: {
       // When Arg cannot be a derived class, we can just try to deduce template
       // arguments from the template-id.
@@ -2511,9 +2511,9 @@ static TemplateDeductionResult DeduceTemplateArgumentsByTypeMatch(
 
     case Type::TypeOfExpr:
     case Type::TypeOf:
-    #if ENABLE_BSC
+#if ENABLE_BSC
     case Type::Conditional:
-    #endif
+#endif
     case Type::DependentName:
     case Type::UnresolvedUsing:
     case Type::Decltype:
@@ -7107,9 +7107,9 @@ MarkUsedTemplateParameters(ASTContext &Ctx, QualType T,
   case Type::FunctionNoProto:
   case Type::Record:
   case Type::Enum:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Type::Trait:
-  #endif
+#endif
   case Type::ObjCInterface:
   case Type::ObjCObject:
   case Type::ObjCObjectPointer:

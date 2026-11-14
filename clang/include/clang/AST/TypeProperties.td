@@ -628,11 +628,11 @@ let Class = InjectedClassNameType in {
     // FIXME: ASTContext::getInjectedClassNameType is not currently suitable
     // for AST reading, too much interdependencies.
     const Type *T = nullptr;
-    #if ENABLE_BSC
+#if ENABLE_BSC
     auto typeDecl = cast<RecordDecl>(declaration);
-    #else
+#else
     auto typeDecl = cast<CXXRecordDecl>(declaration);
-    #endif
+#endif
     for (auto *DI = typeDecl; DI; DI = DI->getPreviousDecl()) {
       if (const Type *existing = DI->getTypeForDecl()) {
         T = existing;

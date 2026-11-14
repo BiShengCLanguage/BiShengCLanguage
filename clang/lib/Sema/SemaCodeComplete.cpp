@@ -3531,7 +3531,7 @@ static void AddTypedNameChunk(ASTContext &Context, const PrintingPolicy &Policy,
       Record = cast<CXXRecordDecl>(InjectedTy->getDecl());
 #else
       Record = InjectedTy->getDecl();
-      #endif
+#endif
     else {
       Result.AddTypedTextChunk(
           Result.getAllocator().CopyString(ND->getNameAsString()));

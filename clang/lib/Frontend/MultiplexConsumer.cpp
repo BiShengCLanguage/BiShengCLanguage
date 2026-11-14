@@ -98,11 +98,11 @@ public:
   void AddedCXXImplicitMember(const CXXRecordDecl *RD, const Decl *D) override;
   void AddedCXXTemplateSpecialization(const ClassTemplateDecl *TD,
                             const ClassTemplateSpecializationDecl *D) override;
-  #if ENABLE_BSC
+#if ENABLE_BSC
   void AddedCXXTemplateSpecialization(
       const TraitTemplateDecl *TD,
       const TraitTemplateSpecializationDecl *D) override;
-  #endif
+#endif
   void AddedCXXTemplateSpecialization(const VarTemplateDecl *TD,
                                const VarTemplateSpecializationDecl *D) override;
   void AddedCXXTemplateSpecialization(const FunctionTemplateDecl *TD,

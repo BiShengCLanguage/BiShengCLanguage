@@ -1242,10 +1242,10 @@ enum DeclCode {
   /// An EnumDecl record.
   DECL_ENUM,
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   /// An TraitDecl record.
   DECL_TRAIT,
-  #endif
+#endif
 
   /// A RecordDecl record.
   DECL_RECORD,
@@ -1304,10 +1304,10 @@ enum DeclCode {
   /// A VarDecl record.
   DECL_VAR,
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   /// An ImplTraitDecl record.
   DECL_IMPL_TRAIT,
-  #endif
+#endif
 
   /// An ImplicitParamDecl record.
   DECL_IMPLICIT_PARAM,
@@ -1408,10 +1408,10 @@ enum DeclCode {
   /// A CXXDeductionGuideDecl record.
   DECL_CXX_DEDUCTION_GUIDE,
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   /// A BSCMethodDecl record.
   DECL_BSC_METHOD,
-  #endif
+#endif
 
   /// A CXXMethodDecl record.
   DECL_CXX_METHOD,
@@ -1443,13 +1443,13 @@ enum DeclCode {
   /// A ClassTemplatePartialSpecializationDecl record.
   DECL_CLASS_TEMPLATE_PARTIAL_SPECIALIZATION,
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   /// A TraitTemplateDecl record.
   DECL_TRAIT_TEMPLATE,
 
   /// A TraitTemplateSpecializationDecl record.
   DECL_TRAIT_TEMPLATE_SPECIALIZATION,
-  #endif
+#endif
 
   /// A VarTemplateDecl record.
   DECL_VAR_TEMPLATE,

@@ -428,7 +428,7 @@ ParsedType Sema::getTypeName(const IdentifierInfo &II, SourceLocation NameLoc,
     if (!LookupCtx->isDependentContext() &&
         RequireCompleteDeclContext(*SS, LookupCtx))
       return nullptr;
-  #if ENABLE_BSC
+#if ENABLE_BSC
   } else if (getLangOpts().BSC && !ExtendedTy.isNull()) {
     const Type *BasedType = ExtendedTy.getCanonicalType().getTypePtr();
     if (dyn_cast_or_null<ClassTemplateSpecializationDecl>(
@@ -437,7 +437,7 @@ ParsedType Sema::getTypeName(const IdentifierInfo &II, SourceLocation NameLoc,
       if (LookupCtx && RequireCompleteDeclContext(*SS, LookupCtx))
         return nullptr;
     }
-  #endif
+#endif
   }
 
 #if ENABLE_BSC
@@ -4565,7 +4565,7 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
 #else
     if (Context.hasSameFunctionTypeIgnoringExceptionSpec(OldQTypeForComparison,
                                                          NewQType))
-    #endif
+#endif
       return MergeCompatibleFunctionDecls(New, Old, S, MergeTypeWithOld);
 
     // If the types are imprecise (due to dependent constructs in friends or
@@ -4581,7 +4581,7 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
   // duplicate function decls like "void f(int); void f(enum X);" properly.
   if (!getLangOpts().CPlusPlus
       ) {
-  #if ENABLE_BSC
+#if ENABLE_BSC
     // If any declaration of a BSC function or function
     // template has a constexpr specifier then all its declarations shall
     // contain the constexpr specifier.
@@ -4633,7 +4633,7 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
         return true;
       }
     }
-  #endif
+#endif
     // C99 6.7.5.3p15: ...If one type has a parameter type list and the other
     // type is specified by a function definition that contains a (possibly
     // empty) identifier list, both shall agree in the number of parameters
@@ -5621,9 +5621,9 @@ Decl *Sema::ParsedFreeStandingDeclSpec(Scope *S, AccessSpecifier AS,
       DS.getTypeSpecType() == DeclSpec::TST_interface ||
       DS.getTypeSpecType() == DeclSpec::TST_union ||
       DS.getTypeSpecType() == DeclSpec::TST_enum
-      #if ENABLE_BSC
+#if ENABLE_BSC
       || DS.getTypeSpecType() == DeclSpec::TST_trait
-      #endif
+#endif
       ) {
     TagD = DS.getRepAsDecl();
 
@@ -5659,12 +5659,12 @@ Decl *Sema::ParsedFreeStandingDeclSpec(Scope *S, AccessSpecifier AS,
     Diag(DS.getInlineSpecLoc(), diag::err_inline_non_function)
         << getLangOpts().CPlusPlus17;
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
     if (getLangOpts().BSC && DS.getSafeZoneSpecifier() != SZ_None) {
       Diag(DS.getSafeZoneSpecifierLoc(), diag::err_safe_zone_decl)
           << DS.getSafeZoneSpecifier();
     }
-  #endif
+#endif
 
   if (DS.hasConstexprSpecifier()) {
     // C++0x [dcl.constexpr]p1: constexpr can only be applied to declarations
@@ -6988,12 +6988,12 @@ NamedDecl *Sema::HandleDeclarator(Scope *S, Declarator &D,
     }
 
     LookupName(Previous, S, CreateBuiltins);
-    #if ENABLE_BSC
+#if ENABLE_BSC
     if (D.getBSCScopeSpec().isNotEmpty() &&
         !D.getBSCScopeSpec().getExtendedType().isNull()) { // BSCMethod only
       LookupQualifiedName(Previous, DC); // Lookup for struct / union members.
     }
-    #endif
+#endif
   } else { // Something like "int foo::x;"
     LookupQualifiedName(Previous, DC);
 
@@ -7079,12 +7079,12 @@ NamedDecl *Sema::HandleDeclarator(Scope *S, Declarator &D,
                                   TemplateParamLists,
                                   AddToScope);
   } else {
-    #if ENABLE_BSC
+#if ENABLE_BSC
     if (D.getIsTraitMember()) {
       Diag(D.getIdentifierLoc(), diag::err_trait_member_not_func);
       D.setInvalidType(true);
     }
-    #endif
+#endif
     New = ActOnVariableDeclarator(S, D, DC, TInfo, Previous, TemplateParamLists,
                                   AddToScope);
   }
@@ -7107,7 +7107,7 @@ NamedDecl *Sema::HandleDeclarator(Scope *S, Declarator &D,
             << D.getDeclSpec().getSafeZoneSpecifier();
     }
   }
-  #endif
+#endif
   warnOnCTypeHiddenInCPlusPlus(New);
 
   // If this has an identifier and is not a function template specialization,
@@ -7310,10 +7310,10 @@ void Sema::DiagnoseFunctionSpecifiers(const DeclSpec &DS) {
     Diag(DS.getNoreturnSpecLoc(),
          diag::err_noreturn_non_function);
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (DS.isAsyncSpecified())
     Diag(DS.getAsyncSpecLoc(), diag::err_async_non_function);
-  #endif
+#endif
 }
 
 NamedDecl*
@@ -7907,11 +7907,11 @@ static bool shouldConsiderLinkage(const VarDecl *VD) {
     return VD->hasExternalStorage();
   if (DC->isFileContext())
     return true;
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (DC->isRecord() || DC->isTrait())
-  #else
+#else
   if (DC->isRecord())
-  #endif
+#endif
     return false;
   if (DC->getDeclKind() == Decl::HLSLBuffer)
     return false;
@@ -7926,11 +7926,11 @@ static bool shouldConsiderLinkage(const FunctionDecl *FD) {
   if (DC->isFileContext() || DC->isFunctionOrMethod() ||
       isa<OMPDeclareReductionDecl>(DC) || isa<OMPDeclareMapperDecl>(DC))
     return true;
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (DC->isRecord() || DC->isTrait())
-  #else
+#else
   if (DC->isRecord())
-  #endif
+#endif
     return false;
   llvm_unreachable("Unexpected context");
 }
@@ -8236,7 +8236,7 @@ NamedDecl *Sema::ActOnVariableDeclarator(
   VarTemplateDecl *NewTemplate = nullptr;
   TemplateParameterList *TemplateParams = nullptr;
   if (!getLangOpts().CPlusPlus) {
-    #if ENABLE_BSC
+#if ENABLE_BSC
     const TraitType *TT =
         dyn_cast<TraitType>(R.getCanonicalType().getTypePtr());
     if (TT != nullptr) {
@@ -8254,7 +8254,7 @@ NamedDecl *Sema::ActOnVariableDeclarator(
           << Name;
       return nullptr;
     }
-    #endif
+#endif
     NewVD = VarDecl::Create(Context, DC, D.getBeginLoc(), D.getIdentifierLoc(),
                             II, R, TInfo, SC);
     if (R->getContainedDeducedType())
@@ -9621,10 +9621,10 @@ void Sema::CheckVariableDeclarationType(VarDecl *NewVD) {
     return;
   }
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (getLangOpts().BSC)
     CheckBSCConstexprVarType(NewVD);
-  #endif
+#endif
 
   if (getLangOpts().CPlusPlus && NewVD->isConstexpr() &&
       !T->isDependentType() &&
@@ -10057,7 +10057,7 @@ static FunctionDecl *CreateNewFunctionDecl(Sema &SemaRef, Declarator &D,
     //       typedef void func(int a);
     //       __attribute__((noreturn)) func other_func; // This has a prototype
 
-    #if ENABLE_BSC
+#if ENABLE_BSC
     if (SemaRef.getLangOpts().BSC &&
         (D.getBSCScopeSpec().isNotEmpty() ||
          Name.getNameKind() == DeclarationName::CXXDestructorName ||
@@ -10093,7 +10093,7 @@ static FunctionDecl *CreateNewFunctionDecl(Sema &SemaRef, Declarator &D,
       }
       return Ret;
     }
-    #endif
+#endif
 
     bool HasPrototype =
         (D.isFunctionDeclarator() && D.getFunctionTypeInfo().hasPrototype) ||
@@ -11831,7 +11831,7 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
       CompleteMemberSpecialization(NewFD, Previous);
   }
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   // This can return a 'FunctionTemplateDecl' for the AST Context.
   if (getLangOpts().BSC) {
     if (FunctionTemplate) {
@@ -11840,7 +11840,7 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
       return FunctionTemplate;
     }
   }
-  #endif
+#endif
 
   for (const ParmVarDecl *Param : NewFD->parameters()) {
     QualType PT = Param->getType();
@@ -13103,11 +13103,12 @@ bool Sema::CheckFunctionDeclaration(Scope *S, FunctionDecl *NewFD,
     } else {
 #if ENABLE_BSC
       // Detect and report mismatches between template and non-template function
-      // declarations. If the previous declaration  (OldFD) is a non-template function and the
-      // current (NewFD) is template, they are considered semantically incompatible and cannot
-      // represent the same function. This situation typically arises when a
-      // developer mistakenly re-declares a function as a template. Emit diagnostics to indicate the mismatch, mark the newer
-      // declaration as invalid, and exit early to avoid inconsistent
+      // declarations. If the previous declaration (OldFD) is a non-template
+      // function and the current (NewFD) is template, they are considered
+      // semantically incompatible and cannot represent the same function. This
+      // situation typically arises when a developer mistakenly re-declares a
+      // function as a template. Emit diagnostics to indicate the mismatch, mark
+      // the newer declaration as invalid, and exit early to avoid inconsistent
       // redeclaration handling or potential crashes in later stages.
       if (getLangOpts().BSC &&
           ((NewFD->getDescribedFunctionTemplate() != nullptr) !=
@@ -13178,7 +13179,7 @@ bool Sema::CheckFunctionDeclaration(Scope *S, FunctionDecl *NewFD,
 
   // Semantic checking for this function declaration (in isolation).
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (getLangOpts().BSC) {
     if (!DeclIsDefn && NewFD->isAsyncSpecified() && NewFD->isStatic()) {
       Diag(NewFD->getBeginLoc(), diag::err_async_func_unsupported)
@@ -13207,7 +13208,7 @@ bool Sema::CheckFunctionDeclaration(Scope *S, FunctionDecl *NewFD,
       }
     }
   }
-  #endif
+#endif
 
   if (getLangOpts().CPlusPlus) {
     // C++-specific checks.
@@ -13374,11 +13375,11 @@ void Sema::CheckMain(FunctionDecl *FD, const DeclSpec &DS) {
   if (FD->isInlineSpecified())
     Diag(DS.getInlineSpecLoc(), diag::err_inline_main)
       << FixItHint::CreateRemoval(DS.getInlineSpecLoc());
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (FD->isAsyncSpecified())
     Diag(DS.getAsyncSpecLoc(), diag::err_async_main)
         << FixItHint::CreateRemoval(DS.getAsyncSpecLoc());
-  #endif
+#endif
   if (DS.isNoreturnSpecified()) {
     SourceLocation NoreturnLoc = DS.getNoreturnSpecLoc();
     SourceRange NoreturnRange(NoreturnLoc, getLocForEndOfToken(NoreturnLoc));
@@ -15110,12 +15111,12 @@ void Sema::ActOnUninitializedDecl(Decl *RealDecl) {
         DeduceVariableDeclarationType(Var, false, nullptr))
       return;
 
-    #if ENABLE_BSC
+#if ENABLE_BSC
     if (getLangOpts().BSC && Var->isConstexpr()) {
       Diag(Var->getLocation(), diag::err_constexpr_var_requires_const_init) << Var;
       return;
     }
-    #endif
+#endif
 
     // C++11 [class.static.data]p3: A static data member can be declared with
     // the constexpr specifier; if so, its declaration shall specify
@@ -16381,7 +16382,7 @@ Decl *Sema::ActOnParamDeclarator(Scope *S, Declarator &D,
   TypeSourceInfo *TInfo = GetTypeForDeclarator(D);
   QualType parmDeclType = TInfo->getType();
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (getLangOpts().BSC && DS.getSafeZoneSpecifier() != SZ_None) {
     Diag(DS.getSafeZoneSpecifierLoc(), diag::err_safe_zone_decl)
         << DS.getSafeZoneSpecifier();
@@ -16420,7 +16421,7 @@ Decl *Sema::ActOnParamDeclarator(Scope *S, Declarator &D,
           << GetNameForDeclarator(D).getName();
     }
   }
-  #endif
+#endif
 
   // Check for redeclaration of parameters, e.g. int foo(int x, int x);
   const IdentifierInfo *II = D.getIdentifier();
@@ -16646,7 +16647,7 @@ ParmVarDecl *Sema::CheckParameter(DeclContext *DC, SourceLocation StartLoc,
     T = Context.getLifetimeQualifiedType(T, lifetime);
   }
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (getLangOpts().BSC) {
     QualType QT = TSInfo->getType();
     if (TraitDecl *TD = TryDesugarTrait(QT)) {
@@ -16670,7 +16671,7 @@ ParmVarDecl *Sema::CheckParameter(DeclContext *DC, SourceLocation StartLoc,
           T, TSInfo->getTypeLoc().getBeginLoc());
     }
   }
-  #endif
+#endif
 
   ParmVarDecl *New = ParmVarDecl::Create(Context, DC, StartLoc, NameLoc, Name,
                                          Context.getAdjustedParameterType(T),
@@ -17831,7 +17832,7 @@ Decl *Sema::ActOnFinishFunctionBody(Decl *dcl, Stmt *Body,
   if (FD)
     CheckImmediateEscalatingFunctionDefinition(FD, getCurFunction());
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (LangOpts.BSC) {
     if (auto FD = dyn_cast_or_null<FunctionDecl>(dcl)) {
       BSCDataflowAnalysisFlag = true;
@@ -17905,7 +17906,7 @@ Decl *Sema::ActOnFinishFunctionBody(Decl *dcl, Stmt *Body,
       BSCDataflowAnalysisFlag = false;
     }
   }
-  #endif
+#endif
 
   if (!IsInstantiation)
     PopDeclContext();
@@ -18489,18 +18490,18 @@ NonTagKind Sema::getNonTagTypeDeclKind(const Decl *PrevDecl, TagTypeKind TTK) {
     return NonTagKind::TypeAlias;
   else if (isa<ClassTemplateDecl>(PrevDecl))
     return NonTagKind::Template;
-  #if ENABLE_BSC
+#if ENABLE_BSC
   else if (isa<TraitTemplateDecl>(PrevDecl))
     return NonTagKind::Template;
-  #endif
+#endif
   else if (isa<TypeAliasTemplateDecl>(PrevDecl))
     return NonTagKind::TypeAliasTemplate;
   else if (isa<TemplateTemplateParmDecl>(PrevDecl))
     return NonTagKind::TemplateTemplateArgument;
   switch (TTK) {
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case TagTypeKind::Trait:
-  #endif
+#endif
   case TagTypeKind::Struct:
   case TagTypeKind::Interface:
   case TagTypeKind::Class:
@@ -19183,9 +19184,9 @@ Sema::ActOnTag(Scope *S, unsigned TagSpec, TagUseKind TUK, SourceLocation KWLoc,
     // okay according to the likely resolution of an open issue;
     // see http://www.open-std.org/jtc1/sc22/wg21/docs/cwg_active.html#407
     if (getLangOpts().CPlusPlus
-        #if ENABLE_BSC
+#if ENABLE_BSC
         || getLangOpts().BSC
-        #endif
+#endif
         ) {
       if (TypedefNameDecl *TD = dyn_cast<TypedefNameDecl>(PrevDecl)) {
         if (const TagType *TT = TD->getUnderlyingType()->getAs<TagType>()) {
@@ -19547,28 +19548,28 @@ CreateNewDecl:
     // struct X { int A; } D;    D should chain to X.
     if (getLangOpts().CPlusPlus) {
       // FIXME: Look for a way to use RecordDecl for simple structs.
-      #if ENABLE_BSC
+#if ENABLE_BSC
       if (Kind == TagTypeKind::Trait) {
         New = TraitDecl::Create(Context, SearchDC, KWLoc, Loc, Name,
                                 cast_or_null<TraitDecl>(PrevDecl));
       } else
-      #endif
+#endif
       New = CXXRecordDecl::Create(Context, Kind, SearchDC, KWLoc, Loc, Name,
                                   cast_or_null<CXXRecordDecl>(PrevDecl));
 
       if (isStdBadAlloc && (!StdBadAlloc || getStdBadAlloc()->isImplicit()))
         StdBadAlloc = cast<CXXRecordDecl>(New);
     } else
-    #if ENABLE_BSC
+#if ENABLE_BSC
     if (Kind != TagTypeKind::Trait)
-    #endif
+#endif
       New = RecordDecl::Create(Context, Kind, SearchDC, KWLoc, Loc, Name,
                                cast_or_null<RecordDecl>(PrevDecl));
-  #if ENABLE_BSC
+#if ENABLE_BSC
     else
       New = TraitDecl::Create(Context, SearchDC, KWLoc, Loc, Name,
                               cast_or_null<TraitDecl>(PrevDecl));
-  #endif
+#endif
   }
 
   // Only C23 and later allow defining new types in 'offsetof()'.
@@ -19843,10 +19844,10 @@ void Sema::ActOnTagFinishDefinition(Scope *S, Decl *TagD,
     assert(Tag->isInvalidDecl() && "We should already have completed it");
     if (RecordDecl *RD = dyn_cast<RecordDecl>(Tag))
       RD->completeDefinition();
-    #if ENABLE_BSC
+#if ENABLE_BSC
     if (TraitDecl *TD = dyn_cast<TraitDecl>(Tag))
       TD->completeDefinition();
-    #endif
+#endif
   }
 
   if (auto *RD = dyn_cast<CXXRecordDecl>(Tag)) {
@@ -20018,15 +20019,15 @@ ExprResult Sema::VerifyBitField(SourceLocation FieldLoc,
 
 Decl *Sema::ActOnField(Scope *S, Decl *TagD, SourceLocation DeclStart,
                        Declarator &D, Expr *BitfieldWidth) {
-  #if ENABLE_BSC
+#if ENABLE_BSC
   FieldDecl *Res = HandleField(S, cast_or_null<TagDecl>(TagD), DeclStart, D,
                                static_cast<Expr *>(BitfieldWidth),
                                /*InitStyle=*/ICIS_NoInit, AS_public);
-  #else
+#else
   FieldDecl *Res = HandleField(S, cast_if_present<RecordDecl>(TagD),
                                DeclStart, D, static_cast<Expr*>(BitfieldWidth),
                                /*InitStyle=*/ICIS_NoInit, AS_public);
-  #endif
+#endif
   return Res;
 }
 
@@ -20072,13 +20073,13 @@ FieldDecl *Sema::HandleField(Scope *S, RecordDecl *Record, SourceLocation DeclSt
          diag::err_invalid_thread)
       << DeclSpec::getSpecifierName(TSCS);
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   // BSC union fileds owned and borrow type check
   if (getLangOpts().BSC && Tag->isUnion()) {
     CheckOwnedOrIndirectOwnedType(D.getIdentifierLoc(), T, "union field");
     CheckBorrowOrIndirectBorrowType(D.getIdentifierLoc(), T, "union field");
   }
-  #endif
+#endif
 
   // Check to see if this name was declared as a member previously
   NamedDecl *PrevDecl = nullptr;
@@ -20109,30 +20110,30 @@ FieldDecl *Sema::HandleField(Scope *S, RecordDecl *Record, SourceLocation DeclSt
     PrevDecl = nullptr;
   }
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (PrevDecl && !isDeclInScope(PrevDecl, Tag, S))
-  #else
+#else
   if (PrevDecl && !isDeclInScope(PrevDecl, Record, S))
-  #endif
+#endif
     PrevDecl = nullptr;
 
   bool Mutable
     = (D.getDeclSpec().getStorageClassSpec() == DeclSpec::SCS_mutable);
   SourceLocation TSSL = D.getBeginLoc();
-  #if ENABLE_BSC
+#if ENABLE_BSC
   FieldDecl *NewFD = CheckFieldDecl(II, T, TInfo, Tag, Loc, Mutable, BitWidth,
                                     InitStyle, TSSL, AS, PrevDecl, &D);
-  #else
+#else
   FieldDecl *NewFD = CheckFieldDecl(II, T, TInfo, Record, Loc, Mutable, BitWidth,
                                     InitStyle, TSSL, AS, PrevDecl, &D);
-  #endif
+#endif
 
   if (NewFD->isInvalidDecl())
-    #if ENABLE_BSC
+#if ENABLE_BSC
     Tag->setInvalidDecl();
-    #else
+#else
     Record->setInvalidDecl();
-    #endif
+#endif
 
   if (D.getDeclSpec().isModulePrivateSpecified())
     NewFD->setModulePrivate();
@@ -20143,22 +20144,22 @@ FieldDecl *Sema::HandleField(Scope *S, RecordDecl *Record, SourceLocation DeclSt
   } else if (II) {
     PushOnScopeChains(NewFD, S);
   } else
-    #if ENABLE_BSC
+#if ENABLE_BSC
     Tag->addDecl(NewFD);
-    #else
+#else
     Record->addDecl(NewFD);
-    #endif
+#endif
 
   return NewFD;
 }
 
 FieldDecl *Sema::CheckFieldDecl(DeclarationName Name, QualType T,
                                 TypeSourceInfo *TInfo,
-                                #if ENABLE_BSC
+#if ENABLE_BSC
                                 TagDecl *Tag,
-                                #else
+#else
                                 RecordDecl *Record,
-                                #endif
+#endif
                                 SourceLocation Loc,
                                 bool Mutable, Expr *BitWidth,
                                 InClassInitStyle InitStyle,
@@ -20185,21 +20186,21 @@ FieldDecl *Sema::CheckFieldDecl(DeclarationName Name, QualType T,
                                        diag::err_field_incomplete_or_sizeless);
     if (isIncomplete) {
       // Fields of incomplete type force their record to be invalid.
-      #if ENABLE_BSC
+#if ENABLE_BSC
       Tag->setInvalidDecl();
-      #else
+#else
       Record->setInvalidDecl();
-      #endif
+#endif
       InvalidDecl = true;
     } else {
       NamedDecl *Def;
       EltTy->isIncompleteType(&Def);
       if (Def && Def->isInvalidDecl()) {
-        #if ENABLE_BSC
+#if ENABLE_BSC
         Tag->setInvalidDecl();
-        #else
+#else
         Record->setInvalidDecl();
-        #endif
+#endif
         InvalidDecl = true;
       }
     }
@@ -20209,11 +20210,11 @@ FieldDecl *Sema::CheckFieldDecl(DeclarationName Name, QualType T,
   if (T.hasAddressSpace() || T->isDependentAddressSpaceType() ||
       T->getBaseElementTypeUnsafe()->isDependentAddressSpaceType()) {
     Diag(Loc, diag::err_field_with_address_space);
-    #if ENABLE_BSC
+#if ENABLE_BSC
     Tag->setInvalidDecl();
-    #else
+#else
     Record->setInvalidDecl();
-    #endif
+#endif
     InvalidDecl = true;
   }
 
@@ -20223,11 +20224,11 @@ FieldDecl *Sema::CheckFieldDecl(DeclarationName Name, QualType T,
     if (T->isEventT() || T->isImageType() || T->isSamplerT() ||
         T->isBlockPointerType()) {
       Diag(Loc, diag::err_opencl_type_struct_or_union_field) << T;
-      #if ENABLE_BSC
+#if ENABLE_BSC
       Tag->setInvalidDecl();
-      #else
+#else
       Record->setInvalidDecl();
-      #endif
+#endif
       InvalidDecl = true;
     }
     // OpenCL v1.2 s6.9.c: bitfields are not supported, unless Clang extension
@@ -20264,7 +20265,7 @@ FieldDecl *Sema::CheckFieldDecl(DeclarationName Name, QualType T,
     BitWidth = nullptr;
   // If this is declared as a bit-field, check the bit-field.
   if (BitWidth) {
-    #if ENABLE_BSC
+#if ENABLE_BSC
     if (Tag->isTrait()) {
       BitWidth = VerifyBitField(Loc, II, T, false, BitWidth).get();
     } else {
@@ -20273,10 +20274,10 @@ FieldDecl *Sema::CheckFieldDecl(DeclarationName Name, QualType T,
                          BitWidth)
               .get();
     }
-    #else
+#else
     BitWidth =
         VerifyBitField(Loc, II, T, Record->isMsStruct(Context), BitWidth).get();
-    #endif
+#endif
     if (!BitWidth) {
       InvalidDecl = true;
       BitWidth = nullptr;
@@ -20308,13 +20309,13 @@ FieldDecl *Sema::CheckFieldDecl(DeclarationName Name, QualType T,
   //   At most one variant member of a union may have a
   //   brace-or-equal-initializer.
   if (InitStyle != ICIS_NoInit)
-    #if ENABLE_BSC
+#if ENABLE_BSC
     checkDuplicateDefaultInit(*this, cast<CXXRecordDecl>(Tag), Loc);
-    #else
+#else
     checkDuplicateDefaultInit(*this, cast<CXXRecordDecl>(Record), Loc);
-    #endif
+#endif
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (getLangOpts().BSC) {
     if (T->isTraitType()) {
       Diag(Loc, diag::err_variables_not_trait_pointer);
@@ -20329,10 +20330,10 @@ FieldDecl *Sema::CheckFieldDecl(DeclarationName Name, QualType T,
   }
   FieldDecl *NewFD = FieldDecl::Create(Context, Tag, TSSL, Loc, II, T, TInfo,
                                        BitWidth, Mutable, InitStyle);
-  #else
+#else
   FieldDecl *NewFD = FieldDecl::Create(Context, Record, TSSL, Loc, II, T, TInfo,
                                        BitWidth, Mutable, InitStyle);
-  #endif
+#endif
   if (InvalidDecl)
     NewFD->setInvalidDecl();
 
@@ -20347,11 +20348,11 @@ FieldDecl *Sema::CheckFieldDecl(DeclarationName Name, QualType T,
   }
 
   if (!InvalidDecl && getLangOpts().CPlusPlus) {
-    #if ENABLE_BSC
+#if ENABLE_BSC
     if (Tag->isUnion()) {
-    #else
+#else
     if (Record->isUnion()) {
-    #endif
+#endif
       if (const RecordType *RT = EltTy->getAs<RecordType>()) {
         CXXRecordDecl* RDecl = cast<CXXRecordDecl>(RT->getDecl());
         if (RDecl->getDefinition()) {
@@ -21173,17 +21174,17 @@ void Sema::ActOnFields(Scope *S, SourceLocation RecLoc, Decl *EnclosingDecl,
         } else {
           ++NonBitFields;
           QualType FieldType = I->getType();
-          #if ENABLE_BSC
+#if ENABLE_BSC
           if (getLangOpts().BSC) {
             ZeroSize = false;
           } else {
-          #endif
+#endif
             if (FieldType->isIncompleteType() ||
                 !Context.getTypeSizeInChars(FieldType).isZero())
               ZeroSize = false;
-          #if ENABLE_BSC
+#if ENABLE_BSC
           }
-          #endif
+#endif
         }
       }
 

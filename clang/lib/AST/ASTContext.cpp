@@ -5636,12 +5636,12 @@ QualType ASTContext::getTypeDeclTypeSlow(const TypeDecl *Decl) const {
   } else if (const auto *Enum = dyn_cast<EnumDecl>(Decl)) {
     assert(Enum->isFirstDecl() && "enum has previous declaration");
     return getEnumType(Enum);
-  #if ENABLE_BSC
+#if ENABLE_BSC
   } else if (const auto *Trait = dyn_cast<TraitDecl>(Decl)) {
     assert(Trait->isFirstDecl() && "Trait has previous declaration");
     assert(!NeedsInjectedTraitNameType(Trait));
     return getTraitType(Trait);
-  #endif
+#endif
   } else if (const auto *Using = dyn_cast<UnresolvedUsingTypenameDecl>(Decl)) {
     return getUnresolvedUsingType(Using);
   } else

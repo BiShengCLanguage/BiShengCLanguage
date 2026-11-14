@@ -9171,10 +9171,10 @@ BuiltinCandidateTypeSet::AddTypesConvertedFrom(QualType Ty,
     if (!SemaRef.isCompleteType(Loc, Ty))
       return;
 
-    #if ENABLE_BSC
+#if ENABLE_BSC
     // Don`t do anything here to avoid cast if is BSC.
     if (!SemaRef.getLangOpts().BSC) {
-    #endif
+#endif
       CXXRecordDecl *ClassDecl = cast<CXXRecordDecl>(TyRec->getDecl());
       for (NamedDecl *D : ClassDecl->getVisibleConversionFunctions()) {
         if (isa<UsingShadowDecl>(D))
@@ -9191,9 +9191,9 @@ BuiltinCandidateTypeSet::AddTypesConvertedFrom(QualType Ty,
                                 VisibleQuals);
         }
       }
-    #if ENABLE_BSC
+#if ENABLE_BSC
     }
-    #endif
+#endif
   }
 }
 /// Helper function for adjusting address spaces for the pointer or reference
@@ -14685,12 +14685,12 @@ bool Sema::buildOverloadedCallSet(Scope *S, Expr *Fn,
       llvm_unreachable("performing ADL for builtin");
 
     // We don't perform ADL in C.
-    #if ENABLE_BSC
+#if ENABLE_BSC
     assert((getLangOpts().CPlusPlus || getLangOpts().BSC) &&
            "ADL enabled in C");
-    #else
+#else
     assert(getLangOpts().CPlusPlus && "ADL enabled in C");
-    #endif
+#endif
   }
 #endif
 
@@ -15771,10 +15771,10 @@ ExprResult Sema::CreateOverloadedBinOp(SourceLocation OpLoc,
         if (E.isInvalid() || E.isUsable())
           return E;
       }
-      #if ENABLE_BSC
+#if ENABLE_BSC
       if (getLangOpts().BSC && Opc >= BO_Assign && Opc <= BO_OrAssign)
           break;
-      #endif
+#endif
       // For class as left operand for assignment or compound assignment
       // operator do not fall through to handling in built-in, but report that
       // no overloaded assignment operator found

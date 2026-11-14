@@ -279,7 +279,7 @@ void DeclInfo::fill() {
     assert(involvesFunctionType());
     break;
   }
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Decl::TraitTemplate: {
     const TraitTemplateDecl *TTD = cast<TraitTemplateDecl>(CommentDecl);
     Kind = ClassKind;
@@ -287,7 +287,7 @@ void DeclInfo::fill() {
     TemplateParameters = TTD->getTemplateParameters();
     break;
   }
-  #endif
+#endif
   case Decl::ClassTemplate: {
     const ClassTemplateDecl *CTD = cast<ClassTemplateDecl>(CommentDecl);
     Kind = ClassKind;

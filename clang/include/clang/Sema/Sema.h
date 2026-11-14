@@ -773,7 +773,7 @@ enum class AssignConvertType {
   /// object with __weak qualifier.
   IncompatibleObjCWeakRef,
 
-    #if ENABLE_BSC
+#if ENABLE_BSC
     /// IncompatibleOwnedPointer - The assignment is between a owned qualified pointer
     /// type with a unOwned qualified pointer type or two owned qualified pointer type
     /// with different base types
@@ -786,7 +786,7 @@ enum class AssignConvertType {
 
     /// IncompatibleBSCSafeZone - unsafe convert in the bsc safe zone.
     IncompatibleBSCSafeZone,
-    #endif
+#endif
 
   /// Incompatible - We reject this conversion outright, it is invalid to
   /// represent it in the AST.
@@ -3860,11 +3860,11 @@ public:
   void warnOnCTypeHiddenInCPlusPlus(const NamedDecl *D);
 
   Decl *ActOnDeclarator(Scope *S, Declarator &D);
-  #if ENABLE_BSC
+#if ENABLE_BSC
   ImplTraitDecl *BuildImplTraitDecl(Scope *S, Declarator &TypeDeclarator,
                                     Declarator &TraitDeclarator, TraitDecl *TD);
   TraitDecl *ActOnTraitId(IdentifierInfo *II);
-  #endif
+#endif
 
   NamedDecl *HandleDeclarator(Scope *S, Declarator &D,
                               MultiTemplateParamsArg TemplateParameterLists);
@@ -4336,11 +4336,11 @@ public:
                    Declarator &D, Expr *BitfieldWidth);
 
   /// HandleField - Analyze a field of a C struct or a C++ data member.
-  #if ENABLE_BSC
+#if ENABLE_BSC
   FieldDecl *HandleField(Scope *S, TagDecl *Tag, SourceLocation DeclStart,
-  #else
+#else
   FieldDecl *HandleField(Scope *S, RecordDecl *Record, SourceLocation DeclStart,
-  #endif
+#endif
                          Declarator &D, Expr *BitfieldWidth,
                          InClassInitStyle InitStyle, AccessSpecifier AS);
 
@@ -4356,11 +4356,11 @@ public:
   /// \todo The Declarator argument is a hack. It will be removed once
   FieldDecl *CheckFieldDecl(DeclarationName Name, QualType T,
                             TypeSourceInfo *TInfo
-                            #if ENABLE_BSC
+#if ENABLE_BSC
                             , TagDecl *Record,
-                            #else
+#else
                             , RecordDecl *Record,
-                            #endif
+#endif
                             SourceLocation Loc, bool Mutable,
                             Expr *BitfieldWidth, InClassInitStyle InitStyle,
                             SourceLocation TSSL, AccessSpecifier AS,
@@ -7218,9 +7218,9 @@ public:
                                CorrectionCandidateCallback *CCC = nullptr,
                                bool IsInlineAsmIdentifier = false,
                                Token *KeywordReplacement = nullptr
-                               #if ENABLE_BSC
+#if ENABLE_BSC
                                , QualType T = QualType()
-                               #endif
+#endif
                                );
 
   /// Decomposes the given name into a DeclarationNameInfo, its location, and
@@ -7256,9 +7256,9 @@ public:
                       TemplateArgumentListInfo *ExplicitTemplateArgs = nullptr,
                       ArrayRef<Expr *> Args = {},
                       DeclContext *LookupCtx = nullptr
-                      #if ENABLE_BSC
+#if ENABLE_BSC
                       , QualType ET = QualType()
-                      #endif
+#endif
                       );
 
   /// If \p D cannot be odr-used in the current expression evaluation context,
@@ -9693,9 +9693,9 @@ public:
   bool LookupParsedName(LookupResult &R, Scope *S, CXXScopeSpec *SS,
                         QualType ObjectType, bool AllowBuiltinCreation = false,
                         bool EnteringContext = false
-                        #if ENABLE_BSC
+#if ENABLE_BSC
                         , QualType T = QualType()
-                        #endif
+#endif
                         );
 
   /// Perform qualified name lookup into all base classes of the given
@@ -9990,9 +9990,9 @@ private:
       Scope *S, CXXScopeSpec *SS, CorrectionCandidateCallback &CCC,
       DeclContext *MemberContext, bool EnteringContext,
       const ObjCObjectPointerType *OPT, bool ErrorRecovery
-      #if ENABLE_BSC
+#if ENABLE_BSC
       , QualType ET = QualType()
-      #endif
+#endif
       );
 
   /// Cache for module units which is usable for current module.
@@ -10144,7 +10144,7 @@ public:
   Decl *ActOnFinishExportDecl(Scope *S, Decl *ExportDecl,
                               SourceLocation RBraceLoc);
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   /// The parser has processed a await declaration.
   /// \param AwaitLoc The location of the await token in the declaration.
   /// \param E await expression
@@ -10187,7 +10187,7 @@ public:
   bool IsDesugarNeededOperatorKind(OverloadedOperatorKind Op);
   Expr *DesugarOperatorFirstArg(FunctionDecl *FD, ArrayRef<Expr *> Args);
   Expr *DesugarOperatorCallExpr(FunctionDecl *FD, Expr *TheCall);
-  #endif
+#endif
 
 private:
   /// The parser has begun a translation unit to be compiled as a C++20
@@ -12568,7 +12568,7 @@ public:
                             SourceLocation TemplateKWLoc,
                             const DeclarationNameInfo &NameInfo,
                             const TemplateArgumentListInfo *TemplateArgs);
-  #if ENABLE_BSC
+#if ENABLE_BSC
   QualType CompleteTraitType(QualType QT);
   QualType CompleteRecordType(RecordDecl *RD, TypeSourceInfo *TInfo);
   QualType CompleteRecordType(RecordDecl *RD, SourceLocation BL,
@@ -12594,7 +12594,7 @@ public:
   void ActOnDesugarTraitExprInStruct(InitListExpr *IList, Expr *UO,
                                      QualType ElemType, unsigned &Index,
                                      DesignatedInitExpr **DIE);
-  #endif
+#endif
 
   // Calculates whether the expression Constraint depends on an enclosing
   // template, for the purposes of [temp.friend] p9.
@@ -14027,11 +14027,11 @@ public:
   ///
   /// \returns true if an error occurred, false otherwise.
   bool InstantiateClass(SourceLocation PointOfInstantiation,
-                        #if ENABLE_BSC
+#if ENABLE_BSC
                         RecordDecl *Instantiation, RecordDecl *Pattern,
-                        #else
+#else
                         CXXRecordDecl *Instantiation, CXXRecordDecl *Pattern,
-                        #endif
+#endif
                         const MultiLevelTemplateArgumentList &TemplateArgs,
                         TemplateSpecializationKind TSK, bool Complain = true);
 
@@ -14087,11 +14087,11 @@ public:
   /// or a member class of a template.
   void
   InstantiateClassMembers(SourceLocation PointOfInstantiation,
-                          #if ENABLE_BSC
+#if ENABLE_BSC
                           RecordDecl *Instantiation,
-                          #else
+#else
                           CXXRecordDecl *Instantiation,
-                          #endif
+#endif
                           const MultiLevelTemplateArgumentList &TemplateArgs,
                           TemplateSpecializationKind TSK);
 

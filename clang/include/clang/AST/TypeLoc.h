@@ -706,13 +706,13 @@ class InjectedClassNameTypeLoc :
                                      InjectedClassNameTypeLoc,
                                      InjectedClassNameType> {
 public:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   RecordDecl *getDecl() const { return getTypePtr()->getDecl(); }
-  #else
+#else
   CXXRecordDecl *getDecl() const {
     return getTypePtr()->getDecl();
   }
-  #endif
+#endif
 };
 
 #if ENABLE_BSC

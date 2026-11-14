@@ -138,9 +138,9 @@ public:
   /// SourceLocation.
   SourceLocation getLocWithOffset(IntTy Offset) const {
     // TODO: For BSC, some scenes about trait will hang on asserts during deserialization.
-    #if !ENABLE_BSC
+#if !ENABLE_BSC
     assert(((getOffset()+Offset) & MacroIDBit) == 0 && "offset overflow");
-    #endif
+#endif
     SourceLocation L;
     L.ID = ID+Offset;
     return L;

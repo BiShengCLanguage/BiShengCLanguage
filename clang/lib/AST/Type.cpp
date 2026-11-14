@@ -1947,10 +1947,10 @@ TagDecl *Type::getAsTagDecl() const {
     return TT->getDecl();
   if (const auto *Injected = getAs<InjectedClassNameType>())
     return Injected->getDecl();
-  #if ENABLE_BSC
+#if ENABLE_BSC
   if (const auto *Injected = getAs<InjectedTraitNameType>())
     return Injected->getDecl();
-  #endif
+#endif
 
   return nullptr;
 }
@@ -2495,14 +2495,14 @@ bool Type::isIncompleteType(NamedDecl **Def) const {
       *Def = Rec;
     return true;
   }
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Trait: {
     TraitDecl *Rec = cast<TraitType>(CanonicalType)->getDecl();
     if (Def)
       *Def = Rec;
     return !Rec->isCompleteDefinition();
   }
-  #endif
+#endif
   case ConstantArray:
   case VariableArray:
     // An array is incomplete if its element type is incomplete
@@ -3275,10 +3275,10 @@ TypeWithKeyword::getKeywordForTypeSpec(unsigned TypeSpec) {
     return ElaboratedTypeKeyword::Union;
   case TST_enum:
     return ElaboratedTypeKeyword::Enum;
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case TST_trait:
     return ElaboratedTypeKeyword::Trait;
-  #endif
+#endif
   }
 }
 
@@ -3294,10 +3294,10 @@ TagTypeKind TypeWithKeyword::getTagTypeKindForTypeSpec(unsigned TypeSpec) {
     return TagTypeKind::Union;
   case TST_enum:
     return TagTypeKind::Enum;
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case TST_trait:
     return TagTypeKind::Trait;
-  #endif
+#endif
   }
 
   llvm_unreachable("Type specifier is not a tag type kind.");
@@ -3316,10 +3316,10 @@ TypeWithKeyword::getKeywordForTagTypeKind(TagTypeKind Kind) {
     return ElaboratedTypeKeyword::Union;
   case TagTypeKind::Enum:
     return ElaboratedTypeKeyword::Enum;
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case TagTypeKind::Trait:
     return ElaboratedTypeKeyword::Trait;
-  #endif
+#endif
   }
   llvm_unreachable("Unknown tag type kind.");
 }
@@ -3337,10 +3337,10 @@ TypeWithKeyword::getTagTypeKindForKeyword(ElaboratedTypeKeyword Keyword) {
     return TagTypeKind::Union;
   case ElaboratedTypeKeyword::Enum:
     return TagTypeKind::Enum;
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case ElaboratedTypeKeyword::Trait:
     return TagTypeKind::Trait;
-  #endif
+#endif
   case ElaboratedTypeKeyword::None: // Fall through.
   case ElaboratedTypeKeyword::Typename:
     llvm_unreachable("Elaborated type keyword is not a tag type kind.");
@@ -3358,9 +3358,9 @@ bool TypeWithKeyword::KeywordIsTagTypeKind(ElaboratedTypeKeyword Keyword) {
   case ElaboratedTypeKeyword::Interface:
   case ElaboratedTypeKeyword::Union:
   case ElaboratedTypeKeyword::Enum:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case ElaboratedTypeKeyword::Trait:
-  #endif
+#endif
     return true;
   }
   llvm_unreachable("Unknown elaborated type keyword.");
@@ -3382,10 +3382,10 @@ StringRef TypeWithKeyword::getKeywordName(ElaboratedTypeKeyword Keyword) {
     return "union";
   case ElaboratedTypeKeyword::Enum:
     return "enum";
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case ElaboratedTypeKeyword::Trait:
     return "_Trait";
-  #endif
+#endif
   }
 
   llvm_unreachable("Unknown elaborated type keyword.");
@@ -3449,10 +3449,10 @@ StringRef BuiltinType::getName(const PrintingPolicy &Policy) const {
   switch (getKind()) {
   case Void:
     return "void";
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case This:
     return "This";
-  #endif
+#endif
   case Bool:
     return Policy.Bool ? "bool" : "_Bool";
   case Char_S:
@@ -3557,10 +3557,10 @@ StringRef BuiltinType::getName(const PrintingPolicy &Policy) const {
   case Char32:
     return "char32_t";
   case NullPtr:
-  #if ENABLE_BSC
+#if ENABLE_BSC
     if (Policy.NullptrTypeInBSC)
       return "nullptr_t";
-  #endif
+#endif
     return Policy.NullptrTypeInNamespace ? "std::nullptr_t" : "nullptr_t";
   case Overload:
     return "<overloaded function type>";
@@ -4839,9 +4839,9 @@ static CachedProperties computeCachedProperties(const Type *T) {
 
   case Type::Record:
   case Type::Enum:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Type::Trait:
-  #endif
+#endif
   {
     const TagDecl *Tag = cast<TagType>(T)->getDecl();
 
@@ -4955,9 +4955,9 @@ LinkageInfo LinkageComputer::computeTypeLinkageInfo(const Type *T) {
 
   case Type::Record:
   case Type::Enum:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Type::Trait:
-  #endif
+#endif
     return getDeclLinkageAndVisibility(cast<TagType>(T)->getDecl());
 
   case Type::Complex:
@@ -5080,11 +5080,11 @@ bool Type::canHaveNullability(bool ResultIfUnknown) const {
   case Type::UnresolvedUsing:
   case Type::TypeOfExpr:
   case Type::TypeOf:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Type::Conditional:
   // `_Owned T`: canonical only while T has no pointer level yet.
   case Type::BSCQualified:
-  #endif
+#endif
   case Type::Decltype:
   case Type::PackIndexing:
   case Type::UnaryTransform:
@@ -5130,9 +5130,9 @@ bool Type::canHaveNullability(bool ResultIfUnknown) const {
       return ResultIfUnknown;
 
     case BuiltinType::Void:
-    #if ENABLE_BSC
+#if ENABLE_BSC
     case BuiltinType::This:
-    #endif
+#endif
     case BuiltinType::ObjCId:
     case BuiltinType::ObjCClass:
     case BuiltinType::ObjCSel:
@@ -5202,13 +5202,13 @@ bool Type::canHaveNullability(bool ResultIfUnknown) const {
   case Type::FunctionNoProto:
   case Type::DeducedTemplateSpecialization:
   case Type::Enum:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Type::Trait:
-  #endif
+#endif
   case Type::InjectedClassName:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Type::InjectedTraitName:
-  #endif
+#endif
   case Type::PackExpansion:
   case Type::ObjCObject:
   case Type::ObjCInterface:

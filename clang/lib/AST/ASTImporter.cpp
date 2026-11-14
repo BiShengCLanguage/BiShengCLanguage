@@ -412,13 +412,6 @@ namespace clang {
 #define TYPE(Class, Base)                                                    \
     ExpectedType Visit##Class##Type(const Class##Type *T);
 #include "clang/AST/TypeNodes.inc"
-#if ENABLE_BSC
-    // upgrade bsc fix
-    // ExpectedType VisitTraitType(const TraitType *T);
-    // ExpectedType VisitConditionalType(const ConditionalType *T);
-    // VisitBSCQualifiedType is likewise declared by the TypeNodes.inc macro
-    // block above (BSCQualifiedType is in BSCTypeNodes.td).
-#endif
 
     // Importing declarations
     Error ImportDeclParts(NamedDecl *D, DeclarationName &Name, NamedDecl *&ToD,

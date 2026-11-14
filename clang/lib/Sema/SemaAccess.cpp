@@ -322,11 +322,11 @@ static AccessResult IsDerivedFromInclusive(const CXXRecordDecl *Derived,
         RD = cast<CXXRecordDecl>(RT->getDecl());
       } else if (const InjectedClassNameType *IT
                    = T->getAs<InjectedClassNameType>()) {
-        #if ENABLE_BSC
+#if ENABLE_BSC
         RD = cast<CXXRecordDecl>(IT->getDecl());
-        #else
+#else
         RD = IT->getDecl();
-        #endif
+#endif
       } else {
         assert(T->isDependentType() && "non-dependent base wasn't a record?");
         OnFailure = AR_dependent;
@@ -679,11 +679,11 @@ struct ProtectedFriendContext {
         RD = cast<CXXRecordDecl>(RT->getDecl());
       } else if (const InjectedClassNameType *IT
                    = T->getAs<InjectedClassNameType>()) {
-        #if ENABLE_BSC
+#if ENABLE_BSC
         RD = cast<CXXRecordDecl>(IT->getDecl());
-        #else
+#else
         RD = IT->getDecl();
-        #endif
+#endif
       } else {
         assert(T->isDependentType() && "non-dependent base wasn't a record?");
         EverDependent = true;

@@ -2335,7 +2335,8 @@ static ExprResult checkArraySize(Sema &S, Expr *&ArraySize,
   ExprResult R =
       S.VerifyIntegerConstantExpression(ArraySize, &SizeVal, Diagnoser);
 #if ENABLE_BSC
-  // For BSC, if strict ICE check fails due to overflow, fallback to loose C-style evaluation to salvage it as a constant.
+  // For BSC, if strict ICE check fails due to overflow, fallback to loose
+  // C-style evaluation to salvage it as a constant.
   if (S.getLangOpts().BSC && Diagnoser.IsVLA){
     Expr::EvalResult LooseResult;
     // Try loose C-style evaluation even if ICE check failed.

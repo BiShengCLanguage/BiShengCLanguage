@@ -7326,9 +7326,9 @@ CXCursor clang_getCursorDefinition(CXCursor C) {
 
   case Decl::Enum:
   case Decl::Record:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Decl::Trait:
-  #endif
+#endif
   case Decl::CXXRecord:
   case Decl::ClassTemplateSpecialization:
   case Decl::ClassTemplatePartialSpecialization:
@@ -7337,9 +7337,9 @@ CXCursor clang_getCursorDefinition(CXCursor C) {
     return clang_getNullCursor();
 
   case Decl::Function:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Decl::BSCMethod:
-  #endif
+#endif
   case Decl::CXXMethod:
   case Decl::CXXConstructor:
   case Decl::CXXDestructor:
@@ -7351,10 +7351,10 @@ CXCursor clang_getCursorDefinition(CXCursor C) {
   }
 
   case Decl::Var:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Decl::ImplTrait:
   case Decl::TraitTemplateSpecialization:
-  #endif
+#endif
   case Decl::VarTemplateSpecialization:
   case Decl::VarTemplatePartialSpecialization:
   case Decl::Decomposition: {
@@ -7379,7 +7379,7 @@ CXCursor clang_getCursorDefinition(CXCursor C) {
     return clang_getNullCursor();
   }
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Decl::TraitTemplate: {
     if (TraitDecl *Def =
             cast<TraitTemplateDecl>(D)->getTemplatedDecl()->getDefinition())
@@ -7387,7 +7387,7 @@ CXCursor clang_getCursorDefinition(CXCursor C) {
                           TU);
     return clang_getNullCursor();
   }
-  #endif
+#endif
 
   case Decl::VarTemplate: {
     if (VarDecl *Def =

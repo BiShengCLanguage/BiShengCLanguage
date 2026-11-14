@@ -1109,7 +1109,7 @@ public:
   /// Determine whether this type is const-qualified.
   bool isConstQualified() const;
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   /// The BSC properties at this level: those of a pointer type, or of a
   /// BSCQualifiedType still waiting for one.  Nothing else carries any; in
   /// particular an array does not, see the *Qualified predicates.
@@ -1158,7 +1158,7 @@ public:
   /// to _Nonnull; raw pointers default to _Nullable. Non-pointer types return
   /// NullabilityKind::Unspecified.
   NullabilityKind getDefNullability() const;
-  #endif
+#endif
 
   enum class NonConstantStorageReason {
     MutableField,
@@ -2762,7 +2762,7 @@ public:
   bool isArrayParameterType() const;
   bool isDependentSizedArrayType() const;
   bool isRecordType() const;
-  #if ENABLE_BSC
+#if ENABLE_BSC
   bool isTraitType() const;
   bool isTraitPointerType() const;
   bool hasTraitType() const;
@@ -2781,7 +2781,7 @@ public:
     return containsBSC(BPK_Borrow, LookThrough);
   }
   bool isTrivialDataType() const;
-  #endif
+#endif
   bool isClassType() const;
   bool isStructureType() const;
   bool isStructureTypeWithFlexibleArrayMember() const;
@@ -2904,11 +2904,11 @@ public:
   /// Check if the type is the CUDA device builtin texture type.
   bool isCUDADeviceBuiltinTextureType() const;
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   /// Check if the type is the BSC future type.
   bool isBSCFutureType() const;
   bool isBSCTemplateRecordType() const;
-  #endif
+#endif
 
   /// Return the implicit lifetime for this type, which must not be dependent.
   Qualifiers::ObjCLifetime getObjCARCImplicitLifetime() const;
@@ -6482,9 +6482,9 @@ public:
 
   static bool classof(const Type *T) {
     return T->getTypeClass() == Enum || T->getTypeClass() == Record
-    #if ENABLE_BSC
+#if ENABLE_BSC
     || T->getTypeClass() == Trait
-    #endif
+#endif
     ;
   }
 };
@@ -7402,11 +7402,11 @@ class InjectedClassNameType : public Type {
                           // interdependencies.
   template <class T> friend class serialization::AbstractTypeReader;
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   RecordDecl *Decl;
-  #else
+#else
   CXXRecordDecl *Decl;
-  #endif
+#endif
 
   /// The template specialization which this type represents.
   /// For example, in
@@ -7420,11 +7420,11 @@ class InjectedClassNameType : public Type {
   QualType InjectedType;
 
   InjectedClassNameType(
-      #if ENABLE_BSC
+#if ENABLE_BSC
       RecordDecl *D
-      #else
+#else
       CXXRecordDecl *D
-      #endif
+#endif
       , QualType TST)
       : Type(InjectedClassName, QualType(),
              TypeDependence::DependentInstantiation),
@@ -7445,11 +7445,11 @@ public:
     return getInjectedTST()->getTemplateName();
   }
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   RecordDecl *getDecl() const;
-  #else
+#else
   CXXRecordDecl *getDecl() const;
-  #endif
+#endif
 
   bool isSugared() const { return false; }
   QualType desugar() const { return QualType(this, 0); }
@@ -7521,10 +7521,10 @@ enum class ElaboratedTypeKeyword {
   /// The "enum" keyword introduces the elaborated-type-specifier.
   Enum,
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   /// The "trait" keyword introduces the elaborated-type-specifier.
   Trait,
-  #endif
+#endif
 
   /// The "typename" keyword precedes the qualified type name, e.g.,
   /// \c typename T::type.
@@ -7551,10 +7551,10 @@ enum class TagTypeKind {
   /// The "enum" keyword.
   Enum
 
-  #if ENABLE_BSC
+#if ENABLE_BSC
   /// The "trait" keyword.
   , Trait
-  #endif
+#endif
 };
 
 /// A helper class for Type nodes having an ElaboratedTypeKeyword.

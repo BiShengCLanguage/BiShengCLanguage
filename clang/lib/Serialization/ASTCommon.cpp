@@ -29,11 +29,11 @@ serialization::TypeIdxFromBuiltin(const BuiltinType *BT) {
   case BuiltinType::Void:
     ID = PREDEF_TYPE_VOID_ID;
     break;
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case BuiltinType::This:
     ID = PREDEF_TYPE_THIS_ID;
     break;
-  #endif
+#endif
   case BuiltinType::Bool:
     ID = PREDEF_TYPE_BOOL_ID;
     break;
@@ -342,9 +342,9 @@ serialization::getDefinitiveDeclContext(const DeclContext *DC) {
 
   // Each function, method, and block declaration is its own DeclContext.
   case Decl::Function:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Decl::BSCMethod:
-  #endif
+#endif
   case Decl::CXXMethod:
   case Decl::CXXConstructor:
   case Decl::CXXDestructor:
@@ -406,7 +406,7 @@ bool serialization::isRedeclarableDeclKind(unsigned Kind) {
   case Decl::UsingShadow:
   case Decl::ConstructorUsingShadow:
   case Decl::Var:
-  #if ENABLE_BSC
+#if ENABLE_BSC
   case Decl::Trait:
   case Decl::ImplTrait:
   case Decl::TraitTemplate:
