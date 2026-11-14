@@ -26,7 +26,6 @@ class LitConfig(object):
         path,
         quiet,
         useValgrind,
-        useBSC,
         valgrindLeakCheck,
         valgrindArgs,
         noExecute,
@@ -40,6 +39,7 @@ class LitConfig(object):
         parallelism_groups={},
         per_test_coverage=False,
         gtest_sharding=True,
+        useBSC=False,
     ):
         # The name of the test runner.
         self.progname = progname
