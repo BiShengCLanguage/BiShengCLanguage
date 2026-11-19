@@ -575,8 +575,8 @@ public:
   std::unique_ptr<CFG> buildCFG(const Decl *D, Stmt *Statement);
 
   bool alwaysAdd(const Stmt *stmt);
-
 #if ENABLE_BSC
+
   // Only used by BSC, report error when the CFG is not structured.
   DiagnosticsEngine& getDiagnostic() {
     return Context->getDiagnostics();
@@ -1682,8 +1682,8 @@ std::unique_ptr<CFG> CFGBuilder::buildCFG(const Decl *D, Stmt *Statement) {
   if (BuildOpts.AddImplicitDtors)
     if (const CXXDestructorDecl *DD = dyn_cast_or_null<CXXDestructorDecl>(D))
       addImplicitDtorsForDestructor(DD);
-
 #if ENABLE_BSC
+
   if (BuildOpts.BSCBorrowCk) {
     if (const FunctionDecl *FD = dyn_cast<FunctionDecl>(D)) {
       for (ParmVarDecl *PVD : FD->parameters()) {
@@ -2925,8 +2925,8 @@ CFGBlock *CFGBuilder::VisitCallExpr(CallExpr *C, AddStmtChoice asc) {
 #if ENABLE_BSC
   if (BuildOpts.BSCBorrowCk)
     return Block;
-#endif
 
+#endif
   return VisitChildren(C);
 }
 
@@ -3405,8 +3405,8 @@ CFGBlock *CFGBuilder::VisitReturnStmt(Stmt *S) {
 
   // Add the return statement to the block.
   appendStmt(Block, S);
-
 #if ENABLE_BSC
+
   // BSC borrow checking does not recursively visit the return value.
   if (BuildOpts.BSCBorrowCk)
     return Block;
@@ -3639,26 +3639,28 @@ CFGBlock *CFGBuilder::VisitGotoStmt(GotoStmt *G) {
   // If we already know the mapping to the label block add the successor now.
   LabelMapTy::iterator I = LabelMap.find(G->getLabel());
 
-  if (I == LabelMap.end()) {
 #if ENABLE_BSC
+  if (I == LabelMap.end()) {
     // Label appears first, then goto stmt
     // This is not structured cfg, bishengc should report error
     if (BuildOpts.BSCMode) {
       badCFG = true;
       DiagnosticsEngine &Diag = getDiagnostic();
-      unsigned ID = Diag.getCustomDiagID(
-        DiagnosticsEngine::Error,
-        "invalid code structure, jumping back to previous labels is not allowed"
-      );
+      unsigned ID = Diag.getCustomDiagID(DiagnosticsEngine::Error,
+                                         "invalid code structure, jumping back "
+                                         "to previous labels is not allowed");
       Diag.Report(G->getBeginLoc(), ID);
     } else {
-#endif
       // We will need to backpatch this block later.
       BackpatchBlocks.push_back(JumpSource(Block, ScopePos));
-#if ENABLE_BSC
     }
-#endif
   } else {
+#else
+  if (I == LabelMap.end())
+    // We will need to backpatch this block later.
+    BackpatchBlocks.push_back(JumpSource(Block, ScopePos));
+  else {
+#endif
     JumpTarget JT = I->second;
     addSuccessor(Block, JT.block);
     addScopeChangesHandling(ScopePos, JT.scopePosition, G);
@@ -4520,8 +4522,8 @@ CFGBlock *CFGBuilder::VisitStmtExpr(StmtExpr *SE, AddStmtChoice asc) {
   if (BuildOpts.BSCBorrowCk)
     return VisitCompoundStmt(SE->getSubStmt(),
                              /*ExternallyDestructed=*/true, asc);
-#endif
 
+#endif
   if (asc.alwaysAdd(*this, SE)) {
     autoCreateBlock();
     appendStmt(Block, SE);

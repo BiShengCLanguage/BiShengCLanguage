@@ -559,8 +559,8 @@ private:
   /// Number of errors that prevent compilation reported (warnings upgraded to
   /// errors by -Werror are not counted).
   unsigned NumUncompilableErrors;
-#endif
 
+#endif
   /// A function pointer that converts an opaque diagnostic
   /// argument to a strings.
   ///
@@ -896,8 +896,8 @@ public:
   unsigned getNumWarnings() const { return NumWarnings; }
 
   void setNumWarnings(unsigned NumWarnings) { this->NumWarnings = NumWarnings; }
-
 #if ENABLE_BSC
+
   unsigned getNumOwnershipErrors() const { return NumOwnershipErrors; }
   void increaseOwnershipErrors() {
     NumOwnershipErrors++;

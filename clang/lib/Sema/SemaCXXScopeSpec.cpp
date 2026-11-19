@@ -917,8 +917,8 @@ bool Sema::ActOnCXXNestedNameSpecifier(Scope *S,
   // prevent duplicate errors from being reported.
   if (getLangOpts().BSC)
     OpaqueTemplate = TemplateTy::make(Template);
-#endif
 
+#endif
   TemplateDecl *TD = Template.getAsTemplateDecl();
   if (Template.getAsOverloadedTemplate() || DTN ||
       isa<FunctionTemplateDecl>(TD) || isa<VarTemplateDecl>(TD)) {

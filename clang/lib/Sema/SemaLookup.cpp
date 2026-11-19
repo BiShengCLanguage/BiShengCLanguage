@@ -210,18 +210,19 @@ namespace {
 
 // Retrieve the set of identifier namespaces that correspond to a
 // specific kind of name lookup.
-static inline unsigned getIDNS(Sema::LookupNameKind NameKind, bool CPlusPlus,
+static inline unsigned getIDNS(Sema::LookupNameKind NameKind,
+                               bool CPlusPlus,
 #if ENABLE_BSC
                                bool BSC,
 #endif
                                bool Redeclaration) {
-    unsigned IDNS = 0;
-    switch (NameKind) {
-    case Sema::LookupObjCImplicitSelfParam:
-    case Sema::LookupOrdinaryName:
-    case Sema::LookupRedeclarationWithLinkage:
-    case Sema::LookupLocalFriendName:
-    case Sema::LookupDestructorName:
+  unsigned IDNS = 0;
+  switch (NameKind) {
+  case Sema::LookupObjCImplicitSelfParam:
+  case Sema::LookupOrdinaryName:
+  case Sema::LookupRedeclarationWithLinkage:
+  case Sema::LookupLocalFriendName:
+  case Sema::LookupDestructorName:
 #if ENABLE_BSC
   case Sema::LookupBSCOwnedStructName:
 #endif
@@ -271,11 +272,11 @@ static inline unsigned getIDNS(Sema::LookupNameKind NameKind, bool CPlusPlus,
 
   case Sema::LookupMemberName:
     IDNS = Decl::IDNS_Member;
-    if (CPlusPlus
 #if ENABLE_BSC
-        || BSC
+    if (CPlusPlus || BSC)
+#else
+    if (CPlusPlus)
 #endif
-    )
       IDNS |= Decl::IDNS_Tag | Decl::IDNS_Ordinary;
     break;
 
@@ -2452,26 +2453,32 @@ static bool LookupQualifiedNameInUsingDirectives(Sema &S, LookupResult &R,
 }
 
 bool Sema::LookupQualifiedName(LookupResult &R, DeclContext *LookupCtx,
-                               bool InUnqualifiedLookup
 #if ENABLE_BSC
-                               ,
-                               bool allowIncompleteCtx
+                               bool InUnqualifiedLookup,
+                               bool allowIncompleteCtx) {
+#else
+                               bool InUnqualifiedLookup) {
 #endif
-) {
   assert(LookupCtx && "Sema::LookupQualifiedName requires a lookup context");
 
   if (!R.getLookupName())
     return false;
 
   // Make sure that the declaration context is complete.
+#if ENABLE_BSC
   assert((!isa<TagDecl>(LookupCtx) ||
           LookupCtx->isDependentContext() ||
           cast<TagDecl>(LookupCtx)->isCompleteDefinition() ||
-#ifdef ENABLE_BSC
           allowIncompleteCtx ||
-#endif
           cast<TagDecl>(LookupCtx)->isBeingDefined()) &&
          "Declaration context must already be complete!");
+#else
+  assert((!isa<TagDecl>(LookupCtx) ||
+          LookupCtx->isDependentContext() ||
+          cast<TagDecl>(LookupCtx)->isCompleteDefinition() ||
+          cast<TagDecl>(LookupCtx)->isBeingDefined()) &&
+         "Declaration context must already be complete!");
+#endif
 
   struct QualifiedLookupInScope {
     bool oldVal;
@@ -2745,17 +2752,16 @@ bool Sema::LookupQualifiedName(LookupResult &R, DeclContext *LookupCtx,
 
 bool Sema::LookupParsedName(LookupResult &R, Scope *S, CXXScopeSpec *SS,
                             QualType ObjectType, bool AllowBuiltinCreation,
-                            bool EnteringContext
 #if ENABLE_BSC
-                            ,
-                            QualType BSCType
+                            bool EnteringContext, QualType BSCType) {
+#else
+                            bool EnteringContext) {
 #endif
-) {
   // When the scope specifier is invalid, don't even look for anything.
   if (SS && SS->isInvalid())
     return false;
-
 #if ENABLE_BSC
+
   if (!BSCType.isNull() && getLangOpts().BSC) {
     DeclContext *DC = nullptr;
     if(getASTContext().BSCDeclContextMap.find(BSCType.getCanonicalType().getTypePtr()) !=
@@ -3248,8 +3254,8 @@ addAssociatedClassesAndNamespaces(AssociatedLookup &Result, QualType Ty) {
     //        Its associated namespaces are the innermost enclosing
     //        namespaces of its associated classes.
     case Type::Record: {
-      // Try to avoid cast to avoid segfault.
 #if ENABLE_BSC
+      // Try to avoid cast to avoid segfault.
       if (Result.S.getLangOpts().BSC) {
         break;
       }
@@ -4273,8 +4279,8 @@ private:
 #if ENABLE_BSC
     if (!Result.getSema().getLangOpts().BSC)
 #endif
-      if (CXXRecordDecl *Class = dyn_cast<CXXRecordDecl>(Ctx))
-        Result.getSema().ForceDeclarationOfImplicitMembers(Class);
+    if (CXXRecordDecl *Class = dyn_cast<CXXRecordDecl>(Ctx))
+      Result.getSema().ForceDeclarationOfImplicitMembers(Class);
 
     llvm::SmallVector<NamedDecl *, 4> DeclsToVisit;
     // We sometimes skip loading namespace-level results (they tend to be huge).
@@ -4574,17 +4580,19 @@ static bool isCandidateViable(CorrectionCandidateCallback &CCC,
   return Candidate.getEditDistance(false) != TypoCorrection::InvalidDistance;
 }
 
-static void LookupPotentialTypoResult(Sema &SemaRef, LookupResult &Res,
-                                      IdentifierInfo *Name, Scope *S,
-                                      CXXScopeSpec *SS,
+static void LookupPotentialTypoResult(Sema &SemaRef,
+                                      LookupResult &Res,
+                                      IdentifierInfo *Name,
+                                      Scope *S, CXXScopeSpec *SS,
                                       DeclContext *MemberContext,
                                       bool EnteringContext,
-                                      bool isObjCIvarLookup, bool FindHidden
 #if ENABLE_BSC
-                                      ,
-                                      QualType ET = QualType()
+                                      bool isObjCIvarLookup, bool FindHidden,
+                                      QualType ET = QualType());
+#else
+                                      bool isObjCIvarLookup,
+                                      bool FindHidden);
 #endif
-);
 
 /// Check whether the declarations found for a typo correction are
 /// visible. Set the correction's RequiresImport flag to true if none of the
@@ -4852,12 +4860,12 @@ retry_lookup:
   LookupPotentialTypoResult(SemaRef, Result, Name, S, TempSS, TempMemberContext,
                             EnteringContext,
                             CorrectionValidator->IsObjCIvarLookup,
-                            Name == Typo && !Candidate.WillReplaceSpecifier()
 #if ENABLE_BSC
-                            ,
-                            ET
+                            Name == Typo && !Candidate.WillReplaceSpecifier(),
+                            ET);
+#else
+                            Name == Typo && !Candidate.WillReplaceSpecifier());
 #endif
-);
   switch (Result.getResultKind()) {
   case LookupResultKind::NotFound:
   case LookupResultKind::NotFoundInCurrentInstantiation:
@@ -5094,15 +5102,22 @@ void TypoCorrectionConsumer::NamespaceSpecifierSet::addNameSpecifier(
 }
 
 /// Perform name lookup for a possible result for typo correction.
-static void LookupPotentialTypoResult(
-    Sema &SemaRef, LookupResult &Res, IdentifierInfo *Name, Scope *S,
-    CXXScopeSpec *SS, DeclContext *MemberContext, bool EnteringContext,
-    bool isObjCIvarLookup, bool FindHidden
 #if ENABLE_BSC
-    ,
-    QualType ET
+static void
+LookupPotentialTypoResult(Sema &SemaRef, LookupResult &Res,
+                          IdentifierInfo *Name, Scope *S, CXXScopeSpec *SS,
+                          DeclContext *MemberContext, bool EnteringContext,
+                          bool isObjCIvarLookup, bool FindHidden, QualType ET) {
+#else
+static void LookupPotentialTypoResult(Sema &SemaRef,
+                                      LookupResult &Res,
+                                      IdentifierInfo *Name,
+                                      Scope *S, CXXScopeSpec *SS,
+                                      DeclContext *MemberContext,
+                                      bool EnteringContext,
+                                      bool isObjCIvarLookup,
+                                      bool FindHidden) {
 #endif
-) {
   Res.suppressDiagnostics();
   Res.clear();
   Res.setLookupName(Name);
@@ -5131,12 +5146,11 @@ static void LookupPotentialTypoResult(
 
   SemaRef.LookupParsedName(Res, S, SS,
                            /*ObjectType=*/QualType(),
-                           /*AllowBuiltinCreation=*/false, EnteringContext
 #if ENABLE_BSC
-                           ,
-                           ET
+                           /*AllowBuiltinCreation=*/false, EnteringContext, ET);
+#else
+                           /*AllowBuiltinCreation=*/false, EnteringContext);
 #endif
-);
 
   // Fake ivar lookup; this should really be part of
   // LookupParsedName.
@@ -5310,12 +5324,11 @@ std::unique_ptr<TypoCorrectionConsumer> Sema::makeTypoCorrectionConsumer(
     const DeclarationNameInfo &TypoName, Sema::LookupNameKind LookupKind,
     Scope *S, CXXScopeSpec *SS, CorrectionCandidateCallback &CCC,
     DeclContext *MemberContext, bool EnteringContext,
-    const ObjCObjectPointerType *OPT, bool ErrorRecovery
 #if ENABLE_BSC
-    ,
-    QualType ET
+    const ObjCObjectPointerType *OPT, bool ErrorRecovery, QualType ET) {
+#else
+    const ObjCObjectPointerType *OPT, bool ErrorRecovery) {
 #endif
-) {
 
   if (Diags.hasFatalErrorOccurred() || !getLangOpts().SpellChecking ||
       DisableTypoCorrection)
@@ -5386,12 +5399,11 @@ std::unique_ptr<TypoCorrectionConsumer> Sema::makeTypoCorrectionConsumer(
 #endif
   auto Consumer = std::make_unique<TypoCorrectionConsumer>(
       *this, TypoName, LookupKind, S, SS, std::move(ClonedCCC), MemberContext,
-      EnteringContext
 #if ENABLE_BSC
-      ,
-      ET
+      EnteringContext, ET);
+#else
+      EnteringContext);
 #endif
-  );
 
   // Perform name lookup to find visible, similarly-named entities.
   bool IsUnqualifiedLookup = false;
@@ -5444,11 +5456,11 @@ std::unique_ptr<TypoCorrectionConsumer> Sema::makeTypoCorrectionConsumer(
 
   AddKeywordsToConsumer(*this, *Consumer, S,
                         *Consumer->getCorrectionValidator(),
-                        ((SS && SS->isNotEmpty())
 #if ENABLE_BSC
-                         || !ET.isNull()
+                        ((SS && SS->isNotEmpty()) || !ET.isNull()));
+#else
+                        SS && SS->isNotEmpty());
 #endif
-                             ));
 
   // Build the NestedNameSpecifiers for the KnownNamespaces, if we're going
   // to search those namespaces.
@@ -5476,12 +5488,11 @@ TypoCorrection Sema::CorrectTypo(const DeclarationNameInfo &TypoName,
                                  DeclContext *MemberContext,
                                  bool EnteringContext,
                                  const ObjCObjectPointerType *OPT,
-                                 bool RecordFailure
 #if ENABLE_BSC
-                                 ,
-                                 QualType ET
+                                 bool RecordFailure, QualType ET) {
+#else
+                                 bool RecordFailure) {
 #endif
-                                 ) {
   // Always let the ExternalSource have the first chance at correction, even
   // if we would otherwise have given up.
   if (ExternalSource) {
@@ -5500,12 +5511,11 @@ TypoCorrection Sema::CorrectTypo(const DeclarationNameInfo &TypoName,
   IdentifierInfo *Typo = TypoName.getName().getAsIdentifierInfo();
   auto Consumer = makeTypoCorrectionConsumer(
       TypoName, LookupKind, S, SS, CCC, MemberContext, EnteringContext, OPT,
-      Mode == CorrectTypoKind::ErrorRecovery
 #if ENABLE_BSC
-      ,
-      ET
+      Mode == CorrectTypoKind::ErrorRecovery, ET);
+#else
+      Mode == CorrectTypoKind::ErrorRecovery);
 #endif
-  );
 
   if (!Consumer)
     return TypoCorrection();

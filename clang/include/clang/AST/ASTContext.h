@@ -510,8 +510,8 @@ public:
   /// A type synonym for the TemplateOrInstantiation mapping.
   using TemplateOrSpecializationInfo =
       llvm::PointerUnion<VarTemplateDecl *, MemberSpecializationInfo *>;
-
 #if ENABLE_BSC
+
   mutable llvm::DenseMap<const Type *, DeclContext *> BSCDeclContextMap;
 
   /// A mapping from TraitDecl to type implementation maps.
@@ -1919,8 +1919,8 @@ public:
 
   QualType getBTFTagAttributedType(const BTFTypeTagAttr *BTFAttr,
                                    QualType Wrapped) const;
-
 #if ENABLE_BSC
+
   QualType getTraitType(const TraitDecl *Decl) const;
   QualType getConditionalType(std::optional<bool> CondResult, Expr *CondExpr,
                               QualType CondType1, QualType CondType2) const;

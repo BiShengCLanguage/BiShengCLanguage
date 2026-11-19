@@ -275,8 +275,8 @@ TEST_F(LexerTest, BSCTest) {
   EXPECT_EQ(ExpectedTokens.size(), toks.size());
   // If new keyword in BSC is introduced like async/await, we can add test here.
 }
-#endif
 
+#endif
 TEST_F(LexerTest, LexAPI) {
   std::vector<tok::TokenKind> ExpectedTokens;
   // Line 1 (after the #defines)

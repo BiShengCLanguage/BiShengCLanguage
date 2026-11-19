@@ -1754,8 +1754,8 @@ bool CursorVisitor::VisitBSCQualifiedTypeLoc(
     BSCQualifiedTypeLoc TL) {
   return Visit(TL.getInnerLoc());
 }
-#endif
 
+#endif
 bool CursorVisitor::VisitPointerTypeLoc(PointerTypeLoc TL) {
   return Visit(TL.getPointeeLoc());
 }
@@ -1879,8 +1879,8 @@ bool CursorVisitor::VisitConditionalTypeLoc(ConditionalTypeLoc TL) {
 
   return false;
 }
-#endif
 
+#endif
 bool CursorVisitor::VisitUnaryTransformTypeLoc(UnaryTransformTypeLoc TL) {
   if (TypeSourceInfo *TSInfo = TL.getUnderlyingTInfo())
     return Visit(TSInfo->getTypeLoc());
@@ -1933,8 +1933,8 @@ bool CursorVisitor::VisitPackIndexingTypeLoc(PackIndexingTypeLoc TL) {
 bool CursorVisitor::VisitInjectedClassNameTypeLoc(InjectedClassNameTypeLoc TL) {
   return Visit(MakeCursorTypeRef(TL.getDecl(), TL.getNameLoc(), TU));
 }
-
 #if ENABLE_BSC
+
 bool CursorVisitor::VisitInjectedTraitNameTypeLoc(InjectedTraitNameTypeLoc TL) {
   return Visit(MakeCursorTypeRef(TL.getDecl(), TL.getNameLoc(), TU));
 }
@@ -7387,8 +7387,8 @@ CXCursor clang_getCursorDefinition(CXCursor C) {
                           TU);
     return clang_getNullCursor();
   }
-#endif
 
+#endif
   case Decl::VarTemplate: {
     if (VarDecl *Def =
             cast<VarTemplateDecl>(D)->getTemplatedDecl()->getDefinition())

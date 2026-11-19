@@ -485,6 +485,7 @@ void DeclPrinter::VisitDeclContext(DeclContext *DC, bool Indent) {
       }
     }
 #endif
+
     // Don't print ObjCIvarDecls, as they are printed when visiting the
     // containing ObjCInterfaceDecl.
     if (isa<ObjCIvarDecl>(*D))
@@ -496,22 +497,28 @@ void DeclPrinter::VisitDeclContext(DeclContext *DC, bool Indent) {
 
     // Don't print implicit specializations, as they are printed when visiting
     // corresponding templates.
+#if ENABLE_BSC
     if (auto FD = dyn_cast<FunctionDecl>(*D)) {
       if (FD->getTemplateSpecializationKind() == TSK_ImplicitInstantiation &&
           !isa<ClassTemplateSpecializationDecl>(DC))
         continue;
-#if ENABLE_BSC
       // Skip member functions for BSC.
       if (Context.getLangOpts().BSC && isa<RecordDecl>(FD->getParent()))
         continue;
-#endif
     }
+#else
+    if (auto FD = dyn_cast<FunctionDecl>(*D))
+      if (FD->getTemplateSpecializationKind() == TSK_ImplicitInstantiation &&
+          !isa<ClassTemplateSpecializationDecl>(DC))
+        continue;
+#endif
 #if ENABLE_BSC
     if (auto FD = dyn_cast<FunctionTemplateDecl>(*D))
       // Skip generic member functions for BSC.
       if (Context.getLangOpts().BSC && isa<RecordDecl>(FD->getDeclContext()))
         continue;
 #endif
+
     // The next bits of code handle stuff like "struct {int x;} a,b"; we're
     // forced to merge the declarations because there's no other way to
     // refer to the struct in question.  When that struct is named instead, we
@@ -549,11 +556,11 @@ void DeclPrinter::VisitDeclContext(DeclContext *DC, bool Indent) {
 #if ENABLE_BSC
       if (!Policy.RewriteBSC) {
 #endif
-        Indentation -= Policy.Indentation;
-        this->Indent();
-        Print(D->getAccess());
-        Out << ":\n";
-        Indentation += Policy.Indentation;
+      Indentation -= Policy.Indentation;
+      this->Indent();
+      Print(D->getAccess());
+      Out << ":\n";
+      Indentation += Policy.Indentation;
 #if ENABLE_BSC
       }
 #endif
@@ -661,7 +668,7 @@ void DeclPrinter::VisitTypedefDecl(TypedefDecl *D) {
 #if ENABLE_BSC
   if (!Policy.RewriteBSC)
 #endif
-    prettyPrintAttributes(D);
+  prettyPrintAttributes(D);
 }
 
 void DeclPrinter::VisitTypeAliasDecl(TypeAliasDecl *D) {
@@ -721,7 +728,7 @@ void DeclPrinter::VisitRecordDecl(RecordDecl *D) {
     Out << "struct";
   } else {
 #endif
-    Out << D->getKindName();
+  Out << D->getKindName();
 #if ENABLE_BSC
   }
 #endif
@@ -789,12 +796,16 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
     prettyPrintAttributes(D, AttrPosAsWritten::Left);
   }
 
-  if (D->isFunctionTemplateSpecialization()) {
 #if ENABLE_BSC
+  if (D->isFunctionTemplateSpecialization()) {
     if (!Context.getLangOpts().BSC)
-#endif
       Out << "template<> ";
   } else if (!D->getDescribedFunctionTemplate()) {
+#else
+  if (D->isFunctionTemplateSpecialization())
+    Out << "template<> ";
+  else if (!D->getDescribedFunctionTemplate()) {
+#endif
     for (unsigned I = 0, NumTemplateParams = D->getNumTemplateParameterLists();
          I < NumTemplateParams; ++I)
       printTemplateParameters(D->getTemplateParameterList(I));
@@ -803,8 +814,8 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
 #if ENABLE_BSC
   if (Policy.RewriteBSC)
     prettyPrintAttributes(D, AttrPosAsWritten::Left);
-#endif
 
+#endif
   CXXConstructorDecl *CDecl = dyn_cast<CXXConstructorDecl>(D);
   CXXConversionDecl *ConversionDecl = dyn_cast<CXXConversionDecl>(D);
   CXXDeductionGuideDecl *GuideDecl = dyn_cast<CXXDeductionGuideDecl>(D);
@@ -836,12 +847,15 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
 #endif
     if (D->isVirtualAsWritten()) Out << "virtual ";
     if (D->isModulePrivate())    Out << "__module_private__ ";
-    if (D->isConstexprSpecified() && !D->isExplicitlyDefaulted()) {
 #if ENABLE_BSC
+    if (D->isConstexprSpecified() && !D->isExplicitlyDefaulted()) {
       if (!Policy.RewriteBSC)
-#endif
         Out << "constexpr ";
     }
+#else
+    if (D->isConstexprSpecified() && !D->isExplicitlyDefaulted())
+      Out << "constexpr ";
+#endif
     if (D->isConsteval())        Out << "consteval ";
     else if (D->isImmediateFunction())
       Out << "immediate ";
@@ -849,8 +863,8 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
     if (ExplicitSpec.isSpecified())
       printExplicitSpecifier(ExplicitSpec, Out, Policy, Indentation, Context);
   }
-
 #if ENABLE_BSC
+
   // Since template instantiation happend per file, we have to add static
   // keyword to tempalte instantiated functions while rewriting. Otherwise, it
   // may have multi-definition problems.
@@ -883,7 +897,7 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
 #if ENABLE_BSC
     if (!Policy.RewriteBSC) {
 #endif
-      D->getNameInfo().printName(OS, Policy);
+    D->getNameInfo().printName(OS, Policy);
 #if ENABLE_BSC
     } else {
       // For instantiated functions which have same template arg type
@@ -905,13 +919,17 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
     const auto *TArgAsWritten = D->getTemplateSpecializationArgsAsWritten();
     if (TArgAsWritten && !Policy.PrintAsCanonical)
       TArgPrinter.printTemplateArguments(TArgAsWritten->arguments(), nullptr);
+#if ENABLE_BSC
     else if (const TemplateArgumentList *TArgs =
                  D->getTemplateSpecializationArgs()) {
-#if ENABLE_BSC
       if (!(Context.getLangOpts().BSC && D->isTemplateInstantiation()))
-#endif
         TArgPrinter.printTemplateArguments(TArgs->asArray(), nullptr);
     }
+#else
+    else if (const TemplateArgumentList *TArgs =
+                 D->getTemplateSpecializationArgs())
+      TArgPrinter.printTemplateArguments(TArgs->asArray(), nullptr);
+#endif
   }
 
   QualType Ty = D->getType();
@@ -1034,7 +1052,7 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
 #if ENABLE_BSC
   if (!Policy.RewriteBSC)
 #endif
-    prettyPrintAttributes(D, AttrPosAsWritten::Right);
+  prettyPrintAttributes(D, AttrPosAsWritten::Right);
 
   if (D->isPureVirtual())
     Out << " = 0";
@@ -1066,9 +1084,9 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
 #if ENABLE_BSC
       if (!Policy.FunctionDeclarationOnly) {
 #endif
-        if (D->getBody())
-          D->getBody()->printPrettyControlled(Out, nullptr, SubPolicy,
-                                              Indentation, "\n", &Context);
+      if (D->getBody())
+        D->getBody()->printPrettyControlled(Out, nullptr, SubPolicy, Indentation, "\n",
+                                  &Context);
 #if ENABLE_BSC
       }
 #endif
@@ -1139,7 +1157,7 @@ void DeclPrinter::VisitFieldDecl(FieldDecl *D) {
 #if ENABLE_BSC
   if (!Policy.RewriteBSC)
 #endif
-    prettyPrintAttributes(D);
+  prettyPrintAttributes(D);
 }
 
 void DeclPrinter::VisitLabelDecl(LabelDecl *D) {
@@ -1185,7 +1203,7 @@ void DeclPrinter::VisitVarDecl(VarDecl *D) {
 #if ENABLE_BSC
       if (!Policy.RewriteBSC)
 #endif
-        Out << "constexpr ";
+      Out << "constexpr ";
       T.removeLocalConst();
     }
   }
@@ -1206,10 +1224,10 @@ void DeclPrinter::VisitVarDecl(VarDecl *D) {
                          : StringRef(VarName.c_str()));
   } else {
 #endif
-    printDeclType(T, (isa<ParmVarDecl>(D) && Policy.CleanUglifiedParameters &&
-                      D->getIdentifier())
-                         ? D->getIdentifier()->deuglifiedName()
-                         : D->getName());
+  printDeclType(T, (isa<ParmVarDecl>(D) && Policy.CleanUglifiedParameters &&
+                    D->getIdentifier())
+                       ? D->getIdentifier()->deuglifiedName()
+                       : D->getName());
 #if ENABLE_BSC
   }
 #endif
@@ -1217,7 +1235,7 @@ void DeclPrinter::VisitVarDecl(VarDecl *D) {
 #if ENABLE_BSC
   if (!Policy.RewriteBSC)
 #endif
-    prettyPrintAttributes(D, AttrPosAsWritten::Right);
+  prettyPrintAttributes(D, AttrPosAsWritten::Right);
 
   Expr *Init = D->getInit();
   if (!Policy.SuppressInitializers && Init) {
@@ -1302,7 +1320,7 @@ void DeclPrinter::VisitStaticAssertDecl(StaticAssertDecl *D) {
     Out << "_Static_assert(";
   else
 #endif
-    Out << "static_assert(";
+  Out << "static_assert(";
   D->getAssertExpr()->printPretty(Out, nullptr, Policy, Indentation, "\n",
                                   &Context);
   if (Expr *E = D->getMessage()) {
@@ -1364,7 +1382,7 @@ void DeclPrinter::VisitCXXRecordDecl(CXXRecordDecl *D) {
 #if ENABLE_BSC
     if (!Context.getLangOpts().BSC)
 #endif
-      Out << *D;
+    Out << *D;
 
     if (auto *S = dyn_cast<ClassTemplateSpecializationDecl>(D)) {
       const TemplateParameterList *TParams =
@@ -1379,10 +1397,10 @@ void DeclPrinter::VisitCXXRecordDecl(CXXRecordDecl *D) {
         Out << ' ' << BSCRecordNameStr;
       } else {
 #endif
-        if (TArgAsWritten && !Policy.PrintAsCanonical)
-          printTemplateArguments(TArgAsWritten->arguments(), TParams);
-        else
-          printTemplateArguments(S->getTemplateArgs().asArray(), TParams);
+      if (TArgAsWritten && !Policy.PrintAsCanonical)
+        printTemplateArguments(TArgAsWritten->arguments(), TParams);
+      else
+        printTemplateArguments(S->getTemplateArgs().asArray(), TParams);
 #if ENABLE_BSC
       }
 #endif
@@ -1587,8 +1605,8 @@ void DeclPrinter::VisitFunctionTemplateDecl(FunctionTemplateDecl *D) {
       }
   }
 }
-
 #if ENABLE_BSC
+
 void DeclPrinter::VisitTraitTemplateDecl(TraitTemplateDecl *D) {
   VisitRedeclarableTemplateDecl(D);
 
@@ -1630,7 +1648,7 @@ void DeclPrinter::VisitClassTemplateSpecializationDecl(
 #if ENABLE_BSC
   if (!Context.getLangOpts().BSC)
 #endif
-    Out << "template<> ";
+  Out << "template<> ";
   VisitCXXRecordDecl(D);
 }
 

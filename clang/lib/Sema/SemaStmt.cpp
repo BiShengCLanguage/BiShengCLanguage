@@ -52,8 +52,8 @@ StmtResult Sema::ActOnExprStmt(ExprResult FE, bool DiscardedValue) {
   FE = ActOnFinishFullExpr(FE.get(), FE.get()->getExprLoc(), DiscardedValue);
   if (FE.isInvalid())
     return StmtError();
-
 #if ENABLE_BSC
+
   // !DiscardedValue marks a StmtExpr's trailing statement: the enclosing
   // expression consumes its value, so it is not a discard. A discarded
   // StmtExpr is checked as a whole via its StmtExpr arm.
@@ -1826,8 +1826,8 @@ void Sema::DiagnoseAssignmentOwnedStruct(QualType DstType, Expr *SrcExpr) {
     }
   }
 }
-#endif
 
+#endif
 StmtResult Sema::ActOnWhileStmt(SourceLocation WhileLoc,
                                 SourceLocation LParenLoc, ConditionResult Cond,
                                 SourceLocation RParenLoc, Stmt *Body) {
@@ -1862,8 +1862,8 @@ Sema::ActOnDoStmt(SourceLocation DoLoc, Stmt *Body,
                   SourceLocation WhileLoc, SourceLocation CondLParen,
                   Expr *Cond, SourceLocation CondRParen) {
   assert(Cond && "ActOnDoStmt(): missing expression");
-
 #if ENABLE_BSC
+
   // An _Owned-returning temporary discarded in a do-while condition leaks.
   if (getLangOpts().BSC && CheckTemporaryVarMemoryLeak(Cond))
     return StmtError();
@@ -2342,8 +2342,8 @@ StmtResult Sema::ActOnForStmt(SourceLocation ForLoc, SourceLocation LParenLoc,
 
   CheckBreakContinueBinding(Second.get().second);
   CheckBreakContinueBinding(third.get());
-
 #if ENABLE_BSC
+
   // An _Owned-returning temporary discarded in the for-increment leaks.
   if (getLangOpts().BSC && third.get() && CheckTemporaryVarMemoryLeak(third.get()))
     return StmtError();
@@ -4152,6 +4152,7 @@ StmtResult Sema::BuildReturnStmt(SourceLocation ReturnLoc, Expr *RetValExp,
           if (IsBSCDestructor)
             FunctionKind = 3;
 #endif
+
           Diag(ReturnLoc, D)
               << CurDecl << FunctionKind << RetValExp->getSourceRange();
         }
@@ -4256,8 +4257,8 @@ StmtResult Sema::BuildReturnStmt(SourceLocation ReturnLoc, Expr *RetValExp,
 
   if (FunctionScopes.back()->FirstReturnLoc.isInvalid())
     FunctionScopes.back()->FirstReturnLoc = ReturnLoc;
-
 #if ENABLE_BSC
+
   if (getLangOpts().BSC) {
     if (Expr *Ret = Result->getRetValue())
       CheckMoveFromBorrow(Ret, Ret->getExprLoc());

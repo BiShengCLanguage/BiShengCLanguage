@@ -431,24 +431,24 @@ enum class TemplateSubstitutionKind : char {
 
 #if ENABLE_BSC
     bool IsSafe;
-#endif
 
+#endif
   public:
     LocalInstantiationScope(Sema &SemaRef, bool CombineWithOuterScope = false,
-                            bool InstantiatingLambdaOrBlock = false
 #if ENABLE_BSC
-                            ,
-                            bool IsSafe = false
+                            bool InstantiatingLambdaOrBlock = false,
+                            bool IsSafe = false)
+#else
+                            bool InstantiatingLambdaOrBlock = false)
 #endif
-                            )
         : SemaRef(SemaRef), Outer(SemaRef.CurrentInstantiationScope),
           CombineWithOuterScope(CombineWithOuterScope),
-          InstantiatingLambdaOrBlock(InstantiatingLambdaOrBlock)
 #if ENABLE_BSC
-          ,
-          IsSafe(IsSafe)
+          InstantiatingLambdaOrBlock(InstantiatingLambdaOrBlock),
+          IsSafe(IsSafe) {
+#else
+          InstantiatingLambdaOrBlock(InstantiatingLambdaOrBlock) {
 #endif
-    {
       SemaRef.CurrentInstantiationScope = this;
     }
 
@@ -484,12 +484,11 @@ enum class TemplateSubstitutionKind : char {
       LocalInstantiationScope *oldScope = SemaRef.CurrentInstantiationScope;
 
       LocalInstantiationScope *newScope =
-          new LocalInstantiationScope(SemaRef, CombineWithOuterScope
 #if ENABLE_BSC
-                                      ,
-                                      IsSafe
+        new LocalInstantiationScope(SemaRef, CombineWithOuterScope, IsSafe);
+#else
+        new LocalInstantiationScope(SemaRef, CombineWithOuterScope);
 #endif
-          );
 
       newScope->Outer = nullptr;
       if (Outer)
@@ -533,6 +532,7 @@ enum class TemplateSubstitutionKind : char {
     bool isSafe() const { return IsSafe; }
     void setIsSafe(bool Safe) { IsSafe = Safe; }
 #endif
+
     /// Find the instantiation of the declaration D within the current
     /// instantiation scope.
     ///

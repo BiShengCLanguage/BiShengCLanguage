@@ -58,55 +58,51 @@ public:
 
   TypoCorrection(const DeclarationName &Name, NamedDecl *NameDecl,
                  NestedNameSpecifier *NNS = nullptr, unsigned CharDistance = 0,
-                 unsigned QualifierDistance = 0
 #if ENABLE_BSC
-                 ,
-                 Type *ET = nullptr
+                 unsigned QualifierDistance = 0, Type *ET = nullptr)
+#else
+                 unsigned QualifierDistance = 0)
 #endif
-                 )
       : CorrectionName(Name), CorrectionNameSpec(NNS),
-        CharDistance(CharDistance), QualifierDistance(QualifierDistance)
 #if ENABLE_BSC
-        ,
-        ExtendedType(ET)
+        CharDistance(CharDistance), QualifierDistance(QualifierDistance),
+        ExtendedType(ET) {
+#else
+        CharDistance(CharDistance), QualifierDistance(QualifierDistance) {
 #endif
-  {
     if (NameDecl)
       CorrectionDecls.push_back(NameDecl);
   }
 
   TypoCorrection(NamedDecl *Name, NestedNameSpecifier *NNS = nullptr,
-                 unsigned CharDistance = 0
 #if ENABLE_BSC
-                 ,
-                 Type *ET = nullptr
+                 unsigned CharDistance = 0, Type *ET = nullptr)
+#else
+                 unsigned CharDistance = 0)
 #endif
-                 )
       : CorrectionName(Name->getDeclName()), CorrectionNameSpec(NNS),
-        CharDistance(CharDistance)
 #if ENABLE_BSC
-        ,
-        ExtendedType(ET)
+        CharDistance(CharDistance), ExtendedType(ET) {
+#else
+        CharDistance(CharDistance) {
 #endif
-  {
     if (Name)
       CorrectionDecls.push_back(Name);
   }
 
   TypoCorrection(DeclarationName Name, NestedNameSpecifier *NNS = nullptr,
-                 unsigned CharDistance = 0
 #if ENABLE_BSC
-                 ,
-                 Type *ET = nullptr
+                 unsigned CharDistance = 0, Type *ET = nullptr)
+#else
+                 unsigned CharDistance = 0)
 #endif
-                 )
       : CorrectionName(Name), CorrectionNameSpec(NNS),
-        CharDistance(CharDistance)
 #if ENABLE_BSC
-        ,
-        ExtendedType(ET)
+        CharDistance(CharDistance), ExtendedType(ET) {
+  }
+#else
+        CharDistance(CharDistance) {}
 #endif
-  {}
 
   TypoCorrection() = default;
 
@@ -126,8 +122,8 @@ public:
     CorrectionNameSpec = NNS;
     ForceSpecifierReplacement = (NNS != nullptr);
   }
-
 #if ENABLE_BSC
+
   /// Gets the QualType needed to use the typo correction for BSC
   Type *getExtendedType() const { return ExtendedType; }
 
@@ -323,16 +319,15 @@ public:
   static const unsigned InvalidDistance = TypoCorrection::InvalidDistance;
 
   explicit CorrectionCandidateCallback(const IdentifierInfo *Typo = nullptr,
-                                       NestedNameSpecifier *TypoNNS = nullptr
 #if ENABLE_BSC
-                                       , const Type *ExtendedType = nullptr
+                                       NestedNameSpecifier *TypoNNS = nullptr,
+                                       const Type *ExtendedType = nullptr)
+      : Typo(Typo), TypoNNS(TypoNNS), ExtendedType(ExtendedType) {
+  }
+#else
+                                       NestedNameSpecifier *TypoNNS = nullptr)
+      : Typo(Typo), TypoNNS(TypoNNS) {}
 #endif
-                                       )
-      : Typo(Typo), TypoNNS(TypoNNS)
-#if ENABLE_BSC
-      , ExtendedType(ExtendedType)
-#endif
-      {}
 
   virtual ~CorrectionCandidateCallback() = default;
 
@@ -393,11 +388,13 @@ protected:
            candidate.getCorrectionAsIdentifierInfo() == Typo &&
            // FIXME: This probably does not return true when both
            // NestedNameSpecifiers have the same textual representation.
-           candidate.getCorrectionSpecifier() == TypoNNS
 #if ENABLE_BSC
+           candidate.getCorrectionSpecifier() == TypoNNS
            && candidate.getExtendedType() == ExtendedType
-#endif
         ;
+#else
+           candidate.getCorrectionSpecifier() == TypoNNS;
+#endif
   }
 
   const IdentifierInfo *Typo;

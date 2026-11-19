@@ -747,8 +747,8 @@ def err_roptr_cannot_build_shared: Error<"-mxcoff-roptr is not supported with -s
 def warn_target_unsupported_non_bsc_file : Warning<
   "ignoring '-rewrite-bsc' option because rewriting input type '%0' is not supported">,
   InGroup<OptionIgnored>;
-#endif
 
+#endif
 def err_invalid_cxx_abi : Error<"invalid C++ ABI name '%0'">;
 def err_unsupported_cxx_abi : Error<"C++ ABI '%0' is not supported on target triple '%1'">;
 

@@ -8133,8 +8133,8 @@ AST_MATCHER_P(FunctionDecl, hasExplicitSpecifier, internal::Matcher<Expr>,
 AST_MATCHER(FunctionDecl, isAsyncSpecified) {
   return (dyn_cast<FunctionDecl>(&Node))->isAsyncSpecified();
 }
-#endif
 
+#endif
 /// Matches functions, variables and namespace declarations that are marked with
 /// the inline keyword.
 ///

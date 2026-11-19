@@ -114,8 +114,8 @@ def HLSLBuffer : DeclNode<Named, "HLSLBuffer">, DeclContext;
 def HLSLRootSignature : DeclNode<Named, "HLSLRootSignature">;
 def OpenACCDeclare : DeclNode<Decl, "#pragma acc declare">;
 def OpenACCRoutine : DeclNode<Decl, "#pragma acc routine">;
+#ifdef BSC
 
 // BSC Extensions.
-#ifdef BSC
 include "clang/Basic/BSC/BSCDeclNodes.td"
 #endif

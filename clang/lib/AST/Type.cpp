@@ -1686,7 +1686,6 @@ QualType QualType::getAtomicUnqualifiedType() const {
   return T.getUnqualifiedType();
 }
 
-
 std::optional<ArrayRef<QualType>>
 Type::getObjCSubstitutions(const DeclContext *dc) const {
   // Look through method scopes.
@@ -2130,8 +2129,8 @@ bool Type::isIntegralType(const ASTContext &Ctx) const {
 
   return isBitIntType();
 }
-
 #if ENABLE_BSC
+
 // Consistent with C++ rules in operator overload.
 bool Type::isIntegralTypeInBSC(const ASTContext &Ctx) const {
   if (const auto *BT = dyn_cast<BuiltinType>(CanonicalType))
@@ -3655,17 +3654,21 @@ QualType QualType::getNonLValueExprType(const ASTContext &Context) const {
   //   have cv-unqualified types.
   //
   // See also C99 6.3.2.1p2.
+#if ENABLE_BSC
   if (!Context.getLangOpts().CPlusPlus ||
       (!getTypePtr()->isDependentType() && !getTypePtr()->isRecordType())) {
-#if ENABLE_BSC
     if (Context.getLangOpts().BSC)
       if (const AttributedType *AT =
               dyn_cast<AttributedType>(this->getTypePtr()))
         return Context.getAttributedType(
             AT->getAttrKind(), getUnqualifiedType(), getUnqualifiedType());
-#endif
     return getUnqualifiedType();
   }
+#else
+  if (!Context.getLangOpts().CPlusPlus ||
+      (!getTypePtr()->isDependentType() && !getTypePtr()->isRecordType()))
+    return getUnqualifiedType();
+#endif
 
   return *this;
 }
@@ -3698,8 +3701,8 @@ NullabilityKind QualType::getDefNullability() const {
              : NullabilityKind::Nullable;
 }
 
-#endif
 
+#endif
 StringRef FunctionType::getNameForCallConv(CallingConv CC) {
   switch (CC) {
   case CC_C:
@@ -4482,8 +4485,8 @@ CXXRecordDecl *InjectedClassNameType::getDecl() const {
 TraitDecl *InjectedTraitNameType::getDecl() const {
   return cast<TraitDecl>(getInterestingTagDecl(Decl));
 }
-#endif
 
+#endif
 IdentifierInfo *TemplateTypeParmType::getIdentifier() const {
   return isCanonicalUnqualified() ? nullptr : getDecl()->getIdentifier();
 }
@@ -4838,11 +4841,13 @@ static CachedProperties computeCachedProperties(const Type *T) {
     return CachedProperties(Linkage::External, false);
 
   case Type::Record:
-  case Type::Enum:
 #if ENABLE_BSC
+  case Type::Enum:
   case Type::Trait:
-#endif
   {
+#else
+  case Type::Enum: {
+#endif
     const TagDecl *Tag = cast<TagType>(T)->getDecl();
 
     // C++ [basic.link]p8:

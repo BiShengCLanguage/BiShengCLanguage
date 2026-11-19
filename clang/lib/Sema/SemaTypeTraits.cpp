@@ -1584,11 +1584,13 @@ ExprResult Sema::BuildTypeTrait(TypeTrait Kind, SourceLocation KWLoc,
   case TypeTraitReturnType::Bool: {
     bool Result = EvaluateBooleanTypeTrait(*this, Kind, KWLoc, Args, RParenLoc,
                                            Dependent);
-    return TypeTraitExpr::Create(Context,
 #if ENABLE_BSC
+    return TypeTraitExpr::Create(Context,
                                  Context.getLangOpts().BSC ? Context.BoolTy :
-#endif
                                  Context.getLogicalOperationType(),
+#else
+    return TypeTraitExpr::Create(Context, Context.getLogicalOperationType(),
+#endif
                                  KWLoc, Kind, Args, RParenLoc, Result);
   }
   case TypeTraitReturnType::SizeT: {

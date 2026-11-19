@@ -190,8 +190,8 @@ RewriteBSCAction::CreateASTConsumer(CompilerInstance &CI, StringRef InFile) {
   }
   return nullptr;
 }
-#endif
 
+#endif
 //===----------------------------------------------------------------------===//
 // Preprocessor Actions
 //===----------------------------------------------------------------------===//

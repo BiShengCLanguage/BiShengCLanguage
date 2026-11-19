@@ -45,7 +45,7 @@ enum LanguageID : uint16_t {
   ALL_OCL_LANGUAGES = 0x800, // builtin for OCL languages.
   HLSL_LANG = 0x1000,        // builtin requires HLSL.
   C23_LANG = 0x2000,         // builtin requires C23 or later.
-#ifdef ENABLE_BSC
+#if ENABLE_BSC
   BSC_LANG = 0x4000,         // builtin requires BSC (BiShengC).
 #endif
   ALL_LANGUAGES = C_LANG | CXX_LANG | OBJC_LANG, // builtin for all languages.

@@ -1834,11 +1834,10 @@ def err_placeholder_expected_auto_or_decltype_auto : Error<
   "expected 'auto' or 'decltype(auto)' after concept name">;
 }
 
-// BSC Parser Diagnostics
 #ifdef BSC
+// BSC Parser Diagnostics
 include "clang/Basic/BSC/DiagnosticBSCParseKinds.td"
 #endif
-
 def warn_max_tokens : Warning<
   "the number of preprocessor source tokens (%0) exceeds this token limit (%1)">,
   InGroup<MaxTokens>, DefaultIgnore;

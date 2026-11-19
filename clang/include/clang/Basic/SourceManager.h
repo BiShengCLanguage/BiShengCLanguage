@@ -1540,8 +1540,8 @@ public:
     StringRef Filename(Presumed.getFilename());
     return Filename.ends_with(".hbs");
   }
-#endif
 
+#endif
   /// Returns whether \p Loc is located in a built-in or command line source.
   bool isInPredefinedFile(SourceLocation Loc) const {
     PresumedLoc Presumed = getPresumedLoc(Loc);

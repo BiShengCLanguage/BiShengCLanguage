@@ -328,8 +328,8 @@ Sema::Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
       ArgPackSubstIndex(std::nullopt), SatisfactionCache(Context) {
   assert(pp.TUKind == TUKind);
   TUScope = nullptr;
-
 #if ENABLE_BSC
+
   BSCDataflowAnalysisFlag = false;
 #endif
 
@@ -1244,11 +1244,11 @@ void Sema::ActOnEndOfTranslationUnit() {
 
   // Complete translation units and modules define vtables and perform implicit
   // instantiations. PCH files do not.
-  if (TUKind != TU_Prefix
 #if ENABLE_BSC
-      || getLangOpts().BSC
+  if (TUKind != TU_Prefix || getLangOpts().BSC) {
+#else
+  if (TUKind != TU_Prefix) {
 #endif
-      ) {
     ObjC().DiagnoseUseOfUnimplementedSelectors();
 
     ActOnEndOfTranslationUnitFragment(

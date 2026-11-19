@@ -131,8 +131,8 @@ enum ActionKind {
 
   /// ObjC->C Rewriter.
   RewriteObjC,
-
 #if ENABLE_BSC
+
   /// BSC->C Rewriter.
   RewriteBSC,
 #endif
@@ -535,8 +535,8 @@ public:
 #if ENABLE_BSC
   /// Determine whether to insert the line marker directives.
   bool InsertLineDirectives = false;
-#endif
 
+#endif
   /// Output Path for module output file.
   std::string ModuleOutputPath;
 

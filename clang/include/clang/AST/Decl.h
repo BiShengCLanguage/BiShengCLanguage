@@ -1599,8 +1599,8 @@ public:
   void setDefInTopLevelSwitchBlock(bool V) {
     IsDefInTopLevelSwitchBlock = V;
   }
-#endif
 
+#endif
   bool isCXXCondDecl() const {
     return isa<ParmVarDecl>(this) ? false : NonParmVarDeclBits.IsCXXCondDecl;
   }
@@ -1807,8 +1807,8 @@ public:
   static ParmVarDecl *CreateDeserialized(ASTContext &C, GlobalDeclID ID);
 
   SourceRange getSourceRange() const override LLVM_READONLY;
-
 #if ENABLE_BSC
+
   bool IsThisParam = false;
 #endif
 
@@ -2152,12 +2152,12 @@ protected:
                const DeclarationNameInfo &NameInfo, QualType T,
                TypeSourceInfo *TInfo, StorageClass S, bool UsesFPIntrin,
                bool isInlineSpecified, ConstexprSpecKind ConstexprKind,
-               const AssociatedConstraint &TrailingRequiresClause
 #if ENABLE_BSC
-               ,
-               bool isAsyncSpecified = false
+               const AssociatedConstraint &TrailingRequiresClause,
+               bool isAsyncSpecified = false);
+#else
+               const AssociatedConstraint &TrailingRequiresClause);
 #endif
-               );
 
   using redeclarable_base = Redeclarable<FunctionDecl>;
 
@@ -2193,22 +2193,21 @@ public:
          TypeSourceInfo *TInfo, StorageClass SC, bool UsesFPIntrin = false,
          bool isInlineSpecified = false, bool hasWrittenPrototype = true,
          ConstexprSpecKind ConstexprKind = ConstexprSpecKind::Unspecified,
-         const AssociatedConstraint &TrailingRequiresClause = {}
 #if ENABLE_BSC
-         ,
-         bool isAsyncSpecified = false
+         const AssociatedConstraint &TrailingRequiresClause = {},
+         bool isAsyncSpecified = false) {
+#else
+         const AssociatedConstraint &TrailingRequiresClause = {}) {
 #endif
-         ) {
     DeclarationNameInfo NameInfo(N, NLoc);
     return FunctionDecl::Create(C, DC, StartLoc, NameInfo, T, TInfo, SC,
                                 UsesFPIntrin, isInlineSpecified,
                                 hasWrittenPrototype, ConstexprKind,
-                                TrailingRequiresClause
 #if ENABLE_BSC
-                                ,
-                                isAsyncSpecified
+                                TrailingRequiresClause, isAsyncSpecified);
+#else
+                                TrailingRequiresClause);
 #endif
-    );
   }
 
   static FunctionDecl *
@@ -2216,12 +2215,12 @@ public:
          const DeclarationNameInfo &NameInfo, QualType T, TypeSourceInfo *TInfo,
          StorageClass SC, bool UsesFPIntrin, bool isInlineSpecified,
          bool hasWrittenPrototype, ConstexprSpecKind ConstexprKind,
-         const AssociatedConstraint &TrailingRequiresClause
 #if ENABLE_BSC
-         ,
-         bool isAsyncSpecified = false
+         const AssociatedConstraint &TrailingRequiresClause,
+         bool isAsyncSpecified = false);
+#else
+         const AssociatedConstraint &TrailingRequiresClause);
 #endif
-         );
 
   static FunctionDecl *CreateDeserialized(ASTContext &C, GlobalDeclID ID);
 
@@ -2819,13 +2818,14 @@ public:
 
   /// Returns the minimum number of arguments needed to call this function. This
   /// may be fewer than the number of function parameters, if some of the
+#if ENABLE_BSC
   /// parameters have default arguments (in C++) or contain "this" parameter (in
   /// BSC).
-  unsigned getMinRequiredArguments(
-#if ENABLE_BSC
-      bool HasBSCScopeSpec = false
+  unsigned getMinRequiredArguments(bool HasBSCScopeSpec = false) const;
+#else
+  /// parameters have default arguments (in C++).
+  unsigned getMinRequiredArguments() const;
 #endif
-  ) const;
 
   /// Returns the minimum number of non-object arguments needed to call this
   /// function. This produces the same value as getMinRequiredArguments except
@@ -2909,8 +2909,8 @@ public:
   void setStorageClass(StorageClass SClass) {
     FunctionDeclBits.SClass = SClass;
   }
-
 #if ENABLE_BSC
+
   /// Determine whether the "async" keyword was specified for this
   /// function.
   bool isAsyncSpecified() const { return FunctionDeclBits.IsAsyncSpecified; }
@@ -4328,12 +4328,12 @@ protected:
 public:
   static RecordDecl *Create(const ASTContext &C, TagKind TK, DeclContext *DC,
                             SourceLocation StartLoc, SourceLocation IdLoc,
-                            IdentifierInfo *Id, RecordDecl *PrevDecl = nullptr
 #if ENABLE_BSC
-                            ,
-                            bool DelayTypeCreation = false
+                            IdentifierInfo *Id, RecordDecl *PrevDecl = nullptr,
+                            bool DelayTypeCreation = false);
+#else
+                            IdentifierInfo *Id, RecordDecl* PrevDecl = nullptr);
 #endif
-  );
   static RecordDecl *CreateDeserialized(const ASTContext &C, GlobalDeclID ID);
 
   RecordDecl *getPreviousDecl() {
@@ -4358,8 +4358,8 @@ public:
   void setHasFlexibleArrayMember(bool V) {
     RecordDeclBits.HasFlexibleArrayMember = V;
   }
-
 #if ENABLE_BSC
+
   void setDesugaredTraitDecl(TraitDecl *TD) { DesugaredTD = TD; }
 
   TraitDecl *getDesugaredTraitDecl() { return DesugaredTD; }
@@ -4463,8 +4463,8 @@ public:
   void setHasNonTrivialToPrimitiveCopyCUnion(bool V) {
     RecordDeclBits.HasNonTrivialToPrimitiveCopyCUnion = V;
   }
-
 #if ENABLE_BSC
+
   /// The declaration for X<int>::A is a (non-templated) CXXRecordDecl
   /// whose parent is the class template specialization X<int>. For
   /// this declaration, getInstantiatedFromMemberClass() will return
@@ -4646,8 +4646,8 @@ public:
 private:
   /// Deserialize just the fields.
   void LoadFieldsFromExternalStorage() const;
-
 #if ENABLE_BSC
+
   TraitDecl *DesugaredTD = nullptr;
 #endif
 

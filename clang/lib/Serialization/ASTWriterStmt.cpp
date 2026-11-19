@@ -150,6 +150,7 @@ void ASTStmtWriter::VisitCompoundStmt(CompoundStmt *S) {
 #endif
   Record.push_back(S->size());
   Record.push_back(S->hasStoredFPFeatures());
+
   for (auto *CS : S->body())
 #if ENABLE_BSC
   {
@@ -1677,10 +1678,10 @@ void ASTStmtWriter::VisitObjCAvailabilityCheckExpr(ObjCAvailabilityCheckExpr *E)
   Code = serialization::EXPR_OBJC_AVAILABILITY_CHECK;
 }
 
+#if ENABLE_BSC
 //===----------------------------------------------------------------------===//
 // BSC Expressions.
 //===----------------------------------------------------------------------===//
-#if ENABLE_BSC
 void ASTStmtWriter::VisitAwaitExpr(AwaitExpr *E) {
   VisitExpr(E);
   Record.AddSourceLocation(E->getBeginLoc());
@@ -1689,7 +1690,6 @@ void ASTStmtWriter::VisitAwaitExpr(AwaitExpr *E) {
   Code = serialization::EXPR_BSC_AWAIT;
 }
 #endif
-
 //===----------------------------------------------------------------------===//
 // C++ Expressions and Statements.
 //===----------------------------------------------------------------------===//

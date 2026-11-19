@@ -193,8 +193,8 @@ bool isConstantZeroPointerSubscript(ArraySubscriptExpr *ASE,
          ER.Val.getInt().isZero();
 }
 } // namespace
-#endif
 
+#endif
 //===----------------------------------------------------------------------===//
 //  Stmt printing methods.
 //===----------------------------------------------------------------------===//
@@ -376,8 +376,8 @@ static bool getConstexprIfValue(const IfStmt *If, const ASTContext *Context,
   return Context && !Cond->isValueDependent() &&
          Cond->EvaluateAsBooleanCondition(Value, *Context);
 }
-#endif
 
+#endif
 void StmtPrinter::PrintRawIfStmt(IfStmt *If) {
   if (If->isConsteval()) {
     OS << "if ";
@@ -394,8 +394,8 @@ void StmtPrinter::PrintRawIfStmt(IfStmt *If) {
     }
     return;
   }
-
 #if ENABLE_BSC
+
   // When rewriting BSC source to C, an `if constexpr` becomes an ordinary `if`.
   // Its untaken branch is a discarded statement: it never executes, it is not
   // covered by all BSC analyses and it need not be expressible in C. Do not
@@ -1660,9 +1660,9 @@ static bool printExprAsWritten(raw_ostream &OS, Expr *E,
   return false;
 }
 
+#if ENABLE_BSC
 // if the type of a generic constant is `short`
 // when it is written to C, there should not be suffix for the integer
-#if ENABLE_BSC
 static void rewriteBSCIntegerLiteralSuffix(IntegerLiteral *Node,
                                            raw_ostream &OS) {
   switch (Node->getType()->castAs<BuiltinType>()->getKind()) {
@@ -1684,8 +1684,8 @@ static void rewriteBSCIntegerLiteralSuffix(IntegerLiteral *Node,
     break; // no suffix.
   }
 }
-#endif
 
+#endif
 void StmtPrinter::VisitIntegerLiteral(IntegerLiteral *Node) {
   if (Policy.ConstantsAsWritten && printExprAsWritten(OS, Node, Context))
     return;
@@ -1825,7 +1825,7 @@ void StmtPrinter::VisitUnaryOperator(UnaryOperator *Node) {
       }
     } else
 #endif
-      OS << UnaryOperator::getOpcodeStr(Node->getOpcode());
+    OS << UnaryOperator::getOpcodeStr(Node->getOpcode());
 
     // Print a space if this is an "identifier operator" like __real, or if
     // it might be concatenated incorrectly like '+'.
@@ -2043,10 +2043,10 @@ void StmtPrinter::VisitCallExpr(CallExpr *Call) {
       OS << FunctionNameStr;
     } else
 #endif
-      PrintExpr(Call->getCallee());
-    OS << "(";
-    PrintCallArgs(Call);
-    OS << ")";
+  PrintExpr(Call->getCallee());
+  OS << "(";
+  PrintCallArgs(Call);
+  OS << ")";
 #if ENABLE_BSC
   }
 #endif
@@ -2068,7 +2068,7 @@ void StmtPrinter::VisitMemberExpr(MemberExpr *Node) {
     OS << ExtendedTypeStr<< "_";
   } else
 #endif
-      if (!Policy.SuppressImplicitBase || !isImplicitThis(Node->getBase())) {
+  if (!Policy.SuppressImplicitBase || !isImplicitThis(Node->getBase())) {
     PrintExpr(Node->getBase());
 
     auto *ParentMember = dyn_cast<MemberExpr>(Node->getBase());
@@ -2314,8 +2314,8 @@ void StmtPrinter::VisitVAArgExpr(VAArgExpr *Node) {
 void StmtPrinter::VisitPseudoObjectExpr(PseudoObjectExpr *Node) {
   PrintExpr(Node->getSyntacticForm());
 }
-
 #if ENABLE_BSC
+
 static const DeclRefExpr *getAtomicFlagExpr(const Expr *PtrExpr) {
   // Iteratively search for the last layer of DeclRefExpr
   while (PtrExpr) {
@@ -2676,7 +2676,7 @@ void StmtPrinter::VisitCXXBoolLiteralExpr(CXXBoolLiteralExpr *Node) {
                : "0"); // FIXME: a little bit weird. why enter here.
   } else {
 #endif
-    OS << (Node->getValue() ? "true" : "false");
+  OS << (Node->getValue() ? "true" : "false");
 #if ENABLE_BSC
   }
 #endif
@@ -2688,7 +2688,7 @@ void StmtPrinter::VisitCXXNullPtrLiteralExpr(CXXNullPtrLiteralExpr *Node) {
     OS << "0";
   else
 #endif
-    OS << "nullptr";
+  OS << "nullptr";
 }
 
 void StmtPrinter::VisitCXXThisExpr(CXXThisExpr *Node) {
@@ -3045,13 +3045,13 @@ void StmtPrinter::VisitTypeTraitExpr(TypeTraitExpr *E) {
     OS << E->getBoolValue();
   else {
 #endif
-    OS << getTraitSpelling(E->getTrait()) << "(";
-    for (unsigned I = 0, N = E->getNumArgs(); I != N; ++I) {
-      if (I > 0)
-        OS << ", ";
-      E->getArg(I)->getType().print(OS, Policy);
-    }
-    OS << ")";
+  OS << getTraitSpelling(E->getTrait()) << "(";
+  for (unsigned I = 0, N = E->getNumArgs(); I != N; ++I) {
+    if (I > 0)
+      OS << ", ";
+    E->getArg(I)->getType().print(OS, Policy);
+  }
+  OS << ")";
 #if ENABLE_BSC
   }
 #endif
@@ -3063,9 +3063,9 @@ void StmtPrinter::VisitArrayTypeTraitExpr(ArrayTypeTraitExpr *E) {
     OS << E->getValue();
   else {
 #endif
-    OS << getTraitSpelling(E->getTrait()) << '(';
-    E->getQueriedType().print(OS, Policy);
-    OS << ')';
+  OS << getTraitSpelling(E->getTrait()) << '(';
+  E->getQueriedType().print(OS, Policy);
+  OS << ')';
 #if ENABLE_BSC
   }
 #endif
@@ -3238,8 +3238,8 @@ void StmtPrinter::VisitAwaitExpr(AwaitExpr *S) {
   OS << "await ";
   PrintExpr(S->getSubExpr());
 }
-#endif
 
+#endif
 // Obj-C
 
 void StmtPrinter::VisitObjCStringLiteral(ObjCStringLiteral *Node) {

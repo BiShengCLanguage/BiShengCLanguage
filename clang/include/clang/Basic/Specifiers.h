@@ -436,8 +436,8 @@ namespace clang {
     }
     llvm_unreachable("Unknown AccessSpecifier");
   }
-
 #if ENABLE_BSC
+
   enum SafeZoneSpecifier {
     SZ_None = 0,
     SZ_Safe = 1,

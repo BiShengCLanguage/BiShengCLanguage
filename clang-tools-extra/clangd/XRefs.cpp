@@ -2215,7 +2215,10 @@ getTypeHierarchy(ParsedAST &AST, Position Pos, int ResolveLevels,
       if (auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(CXXRD)) {
         // FIXME: Temporary handling for clang-tidy. Fix this if the
         // problem of BSC has been solved.
-#if !ENABLE_BSC
+#if ENABLE_BSC
+        // BSC: keep the specialization decl; the pattern walk breaks
+        // BSC record hierarchies in clang-tidy.
+#else
         CXXRD = CTSD->getTemplateInstantiationPattern();
 #endif
       }

@@ -472,7 +472,10 @@ private:
     return static_cast<LambdaDefinitionData&>(*DD);
   }
 
-#if !ENABLE_BSC
+#if ENABLE_BSC
+  // BSC: the template/instantiation state lives on the generalized
+  // RecordDecl, so CXXRecordDecl carries no such union here.
+#else
   /// The template or declaration that this declaration
   /// describes or was instantiated from, respectively.
   ///
@@ -1502,7 +1505,10 @@ public:
   /// the CXXRecordDecl X<T>::A. When a complete definition of
   /// X<int>::A is required, it will be instantiated from the
   /// declaration returned by getInstantiatedFromMemberClass().
-#if !ENABLE_BSC
+#if ENABLE_BSC
+  // BSC: these C++-only accessors are covered by the generalized
+  // RecordDecl template accessors (see RecordDecl::getDescribedClassTemplate).
+#else
   CXXRecordDecl *getInstantiatedFromMemberClass() const;
 
   /// If this class is an instantiation of a member class of a
@@ -1562,7 +1568,9 @@ public:
   /// a field or in base class.
   bool isHLSLIntangible() const { return data().IsHLSLIntangible; }
 
-#if !ENABLE_BSC
+#if ENABLE_BSC
+  // BSC: local classes are answered by RecordDecl::isLocalClass.
+#else
   /// If the class is a local class [class.local], returns
   /// the enclosing function declaration.
   const FunctionDecl *isLocalClass() const {
@@ -2136,17 +2144,18 @@ protected:
                 QualType T, TypeSourceInfo *TInfo, StorageClass SC,
                 bool UsesFPIntrin, bool isInline,
                 ConstexprSpecKind ConstexprKind, SourceLocation EndLocation,
-                const AssociatedConstraint &TrailingRequiresClause = {}
 #if ENABLE_BSC
-                , bool isAsync = false
+                const AssociatedConstraint &TrailingRequiresClause = {},
+                bool isAsync = false)
+#else
+                const AssociatedConstraint &TrailingRequiresClause = {})
 #endif
-                )
       : FunctionDecl(DK, C, RD, StartLoc, NameInfo, T, TInfo, SC, UsesFPIntrin,
-                     isInline, ConstexprKind, TrailingRequiresClause
 #if ENABLE_BSC
-                     , isAsync
+                     isInline, ConstexprKind, TrailingRequiresClause, isAsync) {
+#else
+                     isInline, ConstexprKind, TrailingRequiresClause) {
 #endif
-                     ) {
     if (EndLocation.isValid())
       setRangeEnd(EndLocation);
   }

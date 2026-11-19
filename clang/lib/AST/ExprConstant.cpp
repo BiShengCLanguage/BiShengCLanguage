@@ -9695,8 +9695,8 @@ bool PointerExprEvaluator::VisitUnaryAddrMutDeref(const UnaryOperator *E) {
 bool PointerExprEvaluator::VisitUnaryAddrConstDeref(const UnaryOperator *E) {
   return evaluatePointer(E->getSubExpr(), Result);
 }
-#endif
 
+#endif
 // Is the provided decl 'std::source_location::current'?
 static bool IsDeclSourceLocationCurrent(const FunctionDecl *FD) {
   if (!FD)
@@ -12509,8 +12509,8 @@ GCCTypeClass EvaluateBuiltinClassifyType(QualType T,
   case Type::Record:
     return CanTy->isUnionType() ? GCCTypeClass::Union
                                 : GCCTypeClass::ClassOrStruct;
-
 #if ENABLE_BSC
+
   case Type::Trait:
     return GCCTypeClass::ClassOrStruct;
 #endif
@@ -17804,11 +17804,11 @@ bool Expr::isIntegerConstantExpr(const ASTContext &Ctx,
 
   ExprTimeTraceScope TimeScope(this, Ctx, "isIntegerConstantExpr");
 
-  if (Ctx.getLangOpts().CPlusPlus11
 #if ENABLE_BSC
-      || Ctx.getLangOpts().BSC
+  if (Ctx.getLangOpts().CPlusPlus11 || Ctx.getLangOpts().BSC)
+#else
+  if (Ctx.getLangOpts().CPlusPlus11)
 #endif
-      )
     return EvaluateCPlusPlus11IntegralConstantExpr(Ctx, this, nullptr, Loc);
 
   ICEDiag D = CheckICE(this, Ctx);
@@ -17866,8 +17866,8 @@ bool Expr::isCXX11ConstantExpr(const ASTContext &Ctx, APValue *Result,
 
   // We support this checking in C++98 mode in order to diagnose compatibility
   // issues.
-
 #if ENABLE_BSC
+
   assert(Ctx.getLangOpts().CPlusPlus || Ctx.getLangOpts().BSC);
 #else
   assert(Ctx.getLangOpts().CPlusPlus);

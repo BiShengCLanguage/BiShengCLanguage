@@ -362,8 +362,8 @@ protected:
     unsigned ObjectKind : 3;
     LLVM_PREFERRED_TYPE(ExprDependence)
     unsigned Dependent : llvm::BitWidth<ExprDependence>;
-
 #if ENABLE_BSC
+
     LLVM_PREFERRED_TYPE(bool)
     unsigned HasBSCScopeSpec : 1;
     LLVM_PREFERRED_TYPE(bool)

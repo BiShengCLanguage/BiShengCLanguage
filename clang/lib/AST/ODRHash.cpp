@@ -393,8 +393,8 @@ public:
 
     Inherited::VisitFunctionDecl(D);
   }
-
 #if ENABLE_BSC
+
   void VisitBSCMethodDecl(const BSCMethodDecl *D) {
     // Handled by the ODRHash for FunctionDecl
 
@@ -1262,8 +1262,8 @@ public:
     ID.AddInteger(T->getBSCProperties().toOpaque());
     VisitType(T);
   }
-#endif
 
+#endif
   void VisitDependentNameType(const DependentNameType *T) {
     AddNestedNameSpecifier(T->getQualifier());
     AddIdentifierInfo(T->getIdentifier());

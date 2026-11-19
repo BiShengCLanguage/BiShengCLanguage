@@ -1682,8 +1682,8 @@ Decl *TemplateDeclInstantiator::VisitVarDecl(VarDecl *D,
   if (SemaRef.getLangOpts().BSC) {
     Var->setDefInTopLevelSwitchBlock(D->isDefInTopLevelSwitchBlock());
   }
-#endif
 
+#endif
   // In ARC, infer 'retaining' for variables of retainable type.
   if (SemaRef.getLangOpts().ObjCAutoRefCount &&
       SemaRef.ObjC().inferObjCARCLifetime(Var))
@@ -1770,8 +1770,8 @@ Decl *TemplateDeclInstantiator::VisitFieldDecl(FieldDecl *D) {
   } else {
     SemaRef.MarkDeclarationsReferencedInType(D->getLocation(), DI->getType());
   }
-
 #if ENABLE_BSC
+
   if (SemaRef.getLangOpts().BSC && !Invalid) {
     if (cast<RecordDecl>(Owner)->isUnion()) {
       SemaRef.CheckOwnedOrIndirectOwnedType(D->getLocation(), DI->getType(),
@@ -2703,8 +2703,8 @@ Decl *TemplateDeclInstantiator::VisitFunctionDecl(
   if (!TInfo)
     return nullptr;
   QualType T = adjustFunctionTypeForInstantiation(SemaRef.Context, D, TInfo);
-
 #if ENABLE_BSC
+
   // FIXME: It's more proper to move those type checking to BuildFunctionType.
   if (SemaRef.getLangOpts().BSC) {
     if (const FunctionProtoType *FPT = T->getAs<FunctionProtoType>()) {
@@ -5210,6 +5210,7 @@ bool Sema::addInstantiatedParametersToScope(
             << "unsafe parameter type";
       }
 #endif
+
       Scope.InstantiatedLocal(PatternParam, FunctionParam);
       ++FParamIdx;
       continue;
@@ -5240,6 +5241,7 @@ bool Sema::addInstantiatedParametersToScope(
               << "unsafe parameter type";
         }
 #endif
+
         Scope.InstantiatedLocalPackArg(PatternParam, FunctionParam);
         ++FParamIdx;
       }
@@ -5775,14 +5777,14 @@ void Sema::InstantiateFunctionDefinition(SourceLocation PointOfInstantiation,
         << "unsafe return type";
   }
 #endif
-
-  LocalInstantiationScope Scope(*this, MergeWithParentScope
 #if ENABLE_BSC
-                                ,
+
+  LocalInstantiationScope Scope(*this, MergeWithParentScope,
                                 /*InstantiatingLambdaOrBlock=*/false,
-                                Function->isSafe()
+                                Function->isSafe());
+#else
+  LocalInstantiationScope Scope(*this, MergeWithParentScope);
 #endif
-  );
   auto RebuildTypeSourceInfoForDefaultSpecialMembers = [&]() {
     // Special members might get their TypeSourceInfo set up w.r.t the
     // PatternDecl context, in which case parameters could still be pointing

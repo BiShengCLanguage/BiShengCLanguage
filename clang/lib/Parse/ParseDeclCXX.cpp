@@ -726,9 +726,8 @@ Parser::DeclGroupPtrTy Parser::ParseUsingDeclaration(
 
   if (InInitStatement && Tok.isNot(tok::identifier))
     return nullptr;
-  
-  // BSC generic typealias can not be declared within a function.
 #if ENABLE_BSC
+  // BSC generic typealias can not be declared within a function.
   if (getLangOpts().BSC && TemplateInfo.Kind == ParsedTemplateKind::Template &&
       Context == DeclaratorContext::Block) {
     Diag(UsingLoc, diag::err_generic_typealias_not_within_function);
@@ -1771,8 +1770,8 @@ void Parser::ParseClassSpecifier(tok::TokenKind TagTokKind,
     if (HasValidSpec)
       SS = Spec;
   }
-#endif
 
+#endif
   TemplateParameterLists *TemplateParams = TemplateInfo.TemplateParams;
 
   auto RecoverFromUndeclaredTemplateName = [&](IdentifierInfo *Name,
@@ -1813,8 +1812,8 @@ void Parser::ParseClassSpecifier(tok::TokenKind TagTokKind,
     Name = Tok.getIdentifierInfo();
     NameLoc = ConsumeToken();
     DS.SetRangeEnd(NameLoc);
-
 #if ENABLE_BSC
+
     // BSC Struct Template Declaration may have "<T>" syntax.
     //      This param list must been parsed, skip it.
     if (isParsingBSCTemplateStruct) {
@@ -2062,7 +2061,9 @@ void Parser::ParseClassSpecifier(tok::TokenKind TagTokKind,
   bool Owned = false;
   SkipBodyInfo SkipBody;
   if (TemplateId) {
+#if ENABLE_BSC
     // specialization for BSC generic: `struct S<int>`
+#endif
     // Explicit specialization, class template partial specialization,
     // or explicit instantiation.
     ASTTemplateArgsPtr TemplateArgsPtr(TemplateId->getTemplateArgs(),
@@ -2219,8 +2220,8 @@ void Parser::ParseClassSpecifier(tok::TokenKind TagTokKind,
     if (getLangOpts().BSC && (DS.getBSCQualifiers() & DeclSpec::BSCQ_owned)) {
       StartLoc = DS.getOwnedSpecLoc();
     }
-#endif
 
+#endif
     TagOrTempResult = Actions.ActOnTag(
         getCurScope(), TagType, TUK, StartLoc, SS, Name, NameLoc, attrs, AS,
         DS.getModulePrivateSpecLoc(), TParams, Owned, IsDependent,
@@ -2366,6 +2367,7 @@ void Parser::ParseClassSpecifier(tok::TokenKind TagTokKind,
       }
   }
 #endif
+
   if (!TagOrTempResult.isInvalid())
     // Delayed processing of attributes.
     Actions.ProcessDeclAttributeDelayed(TagOrTempResult.get(), attrs);

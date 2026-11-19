@@ -417,8 +417,8 @@ enum class BSCLookThrough : unsigned {
   AnyPointer = RawPointers | OwnedPointers | BorrowPointers,
   LLVM_MARK_AS_BITMASK_ENUM(/*LargestValue=*/BorrowPointers)
 };
-#endif
 
+#endif
 class Qualifiers {
 public:
   Qualifiers() = default;
@@ -1158,8 +1158,8 @@ public:
   /// to _Nonnull; raw pointers default to _Nullable. Non-pointer types return
   /// NullabilityKind::Unspecified.
   NullabilityKind getDefNullability() const;
-#endif
 
+#endif
   enum class NonConstantStorageReason {
     MutableField,
     NonConstNonReferenceType,
@@ -1389,7 +1389,6 @@ public:
   /// details), and it is not stripped by this function. Use
   /// getAtomicUnqualifiedType() to strip qualifiers including _Atomic.
   inline QualType getUnqualifiedType() const;
-
 
   /// Retrieve the unqualified variant of the given type, removing as little
   /// sugar as possible.
@@ -1770,7 +1769,6 @@ public:
   QualType getAtomicUnqualifiedType() const;
 
 private:
-
   // These methods are implemented in a separate translation unit;
   // "static"-ize them to avoid creating temporary QualTypes in the
   // caller.
@@ -2063,8 +2061,8 @@ protected:
     /// BSCPointerProperties::toOpaque().
     unsigned Properties : 5;
   };
-#endif
 
+#endif
   class ConstantArrayTypeBitfields {
     friend class ConstantArrayType;
 
@@ -2117,9 +2115,11 @@ protected:
     ///
     /// C++ 8.3.5p4: The return type, the parameter type list and the
     /// cv-qualifier-seq, [...], are part of the function type.
+#if ENABLE_BSC
     ///
     /// BSC adds extra fast qualifiers here beyond the default C/C++ layout,
     /// which can increase the bit count enough to grow sizeof(Type).
+#endif
     LLVM_PREFERRED_TYPE(Qualifiers)
     unsigned FastTypeQuals : Qualifiers::FastWidth;
     /// Whether this function has extended Qualifiers.
@@ -2160,8 +2160,8 @@ protected:
     /// somewhat easy to exceed with metaprogramming and so we would like to
     /// keep NumParams as wide as reasonably possible.
     unsigned NumParams : FunctionTypeNumParamsWidth;
-
 #if ENABLE_BSC
+
     // Whether the function is safe. 0 is unsafe, 1 is safe.
     unsigned IsSafe : 1;
 #endif
@@ -2903,8 +2903,8 @@ public:
   bool isCUDADeviceBuiltinSurfaceType() const;
   /// Check if the type is the CUDA device builtin texture type.
   bool isCUDADeviceBuiltinTextureType() const;
-
 #if ENABLE_BSC
+
   /// Check if the type is the BSC future type.
   bool isBSCFutureType() const;
   bool isBSCTemplateRecordType() const;
@@ -4261,8 +4261,8 @@ public:
     return T->getTypeClass() == BSCQualified;
   }
 };
-#endif
 
+#endif
 class DependentAddressSpaceType : public Type, public llvm::FoldingSetNode {
   friend class ASTContext;
 
@@ -6481,11 +6481,12 @@ public:
   bool isBeingDefined() const;
 
   static bool classof(const Type *T) {
-    return T->getTypeClass() == Enum || T->getTypeClass() == Record
 #if ENABLE_BSC
-    || T->getTypeClass() == Trait
+    return T->getTypeClass() == Enum || T->getTypeClass() == Record ||
+           T->getTypeClass() == Trait;
+#else
+    return T->getTypeClass() == Enum || T->getTypeClass() == Record;
 #endif
-    ;
   }
 };
 
@@ -6515,15 +6516,15 @@ public:
   /// allocations) for a pointer field with _Nonnull / _Nullable nullability.
   bool hasNonnullFields() const;
   bool hasNullableFields() const;
-#endif
 
+#endif
   bool isSugared() const { return false; }
   QualType desugar() const { return QualType(this, 0); }
 
   static bool classof(const Type *T) { return T->getTypeClass() == Record; }
 };
-
 #if ENABLE_BSC
+
 class TraitType : public TagType {
 protected:
   friend class ASTContext; // ASTContext creates these.
@@ -7419,13 +7420,11 @@ class InjectedClassNameType : public Type {
   /// and always dependent.
   QualType InjectedType;
 
-  InjectedClassNameType(
 #if ENABLE_BSC
-      RecordDecl *D
+  InjectedClassNameType(RecordDecl *D, QualType TST)
 #else
-      CXXRecordDecl *D
+  InjectedClassNameType(CXXRecordDecl *D, QualType TST)
 #endif
-      , QualType TST)
       : Type(InjectedClassName, QualType(),
              TypeDependence::DependentInstantiation),
         Decl(D), InjectedType(TST) {
@@ -7501,8 +7500,8 @@ public:
     return T->getTypeClass() == InjectedTraitName;
   }
 };
-#endif
 
+#endif
 /// The elaboration keyword that precedes a qualified type name or
 /// introduces an elaborated-type-specifier.
 enum class ElaboratedTypeKeyword {
@@ -7520,8 +7519,8 @@ enum class ElaboratedTypeKeyword {
 
   /// The "enum" keyword introduces the elaborated-type-specifier.
   Enum,
-
 #if ENABLE_BSC
+
   /// The "trait" keyword introduces the elaborated-type-specifier.
   Trait,
 #endif
@@ -7550,10 +7549,11 @@ enum class TagTypeKind {
 
   /// The "enum" keyword.
   Enum
-
 #if ENABLE_BSC
+
   /// The "trait" keyword.
-  , Trait
+  ,
+  Trait
 #endif
 };
 
@@ -8732,8 +8732,8 @@ inline bool QualType::isArrayElemQualified() const {
   return getBSCElementProperties().ArrayElem;
 }
 
-#endif
 
+#endif
 inline bool QualType::isRestrictQualified() const {
   return isLocalRestrictQualified() ||
          getCommonPtr()->CanonicalType.isLocalRestrictQualified();
@@ -9045,8 +9045,8 @@ inline bool Type::isRecordType() const {
 inline bool Type::isEnumeralType() const {
   return isa<EnumType>(CanonicalType);
 }
-
 #if ENABLE_BSC
+
 inline bool Type::isTraitType() const { return isa<TraitType>(CanonicalType); }
 
 inline bool Type::isTraitPointerType() const {

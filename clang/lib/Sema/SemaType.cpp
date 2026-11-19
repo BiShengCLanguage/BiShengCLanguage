@@ -118,8 +118,8 @@ static void diagnoseBadTypeAttribute(Sema &S, const ParsedAttr &attr,
                   : diag::warn_type_attribute_wrong_type)
       << name << WhichType << type;
 }
-
 #if ENABLE_BSC
+
 static void checkNoBSCQualifiersInKNRFunction(
     Sema &S, Declarator &D, QualType ReturnType,
     const DeclaratorChunk::FunctionTypeInfo &FTI) {
@@ -921,12 +921,12 @@ TSTToUnaryTransformType(DeclSpec::TST SwitchTST) {
 /// to be converted, along with other associated processing state.
 /// \returns The type described by the declaration specifiers.  This function
 /// never returns null.
-static QualType ConvertDeclSpecToType(TypeProcessingState &state
 #if ENABLE_BSC
-                                      ,
-                                      DeclSpec &PDS
+static QualType ConvertDeclSpecToType(TypeProcessingState &state,
+                                      DeclSpec &PDS) {
+#else
+static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
 #endif
-) {
   // FIXME: Should move the logic from DeclSpec::Finish to here for validity
   // checking.
 
@@ -1691,8 +1691,8 @@ void Sema::AddToBSCDeclContextMap(const Type *BasedType) {
     getASTContext().BSCDeclContextMap[BasedType] = DC;
   }
 }
-#endif
 
+#endif
 static std::string getPrintableNameForEntity(DeclarationName Entity) {
   if (Entity)
     return Entity.getAsString();
@@ -1750,15 +1750,15 @@ static bool diagnoseBSCNullabilityClash(Sema &S, QualType T, NullabilityKind NK,
   return true;
 }
 
-#endif
 
-QualType Sema::BuildQualifiedType(QualType T, SourceLocation Loc,
-                                  Qualifiers Qs, const DeclSpec *DS
-#if ENABLE_BSC
-                                  ,
-                                  BSCPointerProperties BP
 #endif
-) {
+QualType Sema::BuildQualifiedType(QualType T, SourceLocation Loc,
+#if ENABLE_BSC
+                                  Qualifiers Qs, const DeclSpec *DS,
+                                  BSCPointerProperties BP) {
+#else
+                                  Qualifiers Qs, const DeclSpec *DS) {
+#endif
   if (T.isNull())
     return QualType();
 
@@ -1767,8 +1767,8 @@ QualType Sema::BuildQualifiedType(QualType T, SourceLocation Loc,
     Qs.removeConst();
     Qs.removeVolatile();
   }
-
 #if ENABLE_BSC
+
   if (getLangOpts().BSC && !BP.empty()) {
     if (BP.ArrayElem && !T->isPointerType() && !T->isDependentType()) {
       Diag(DS ? DS->getArrayElemSpecLoc() : Loc,
@@ -1920,18 +1920,18 @@ QualType Sema::BuildQualifiedType(QualType T, SourceLocation Loc,
       Diag(Loc, diag::err_owned_and_borrow_conflict);
     T = Context.getTypeWithBSCProperties(T, P);
   }
-#endif
 
+#endif
   return Context.getQualifiedType(T, Qs);
 }
 
 QualType Sema::BuildQualifiedType(QualType T, SourceLocation Loc,
-                                  unsigned CVRAU, const DeclSpec *DS
 #if ENABLE_BSC
-                                  ,
-                                  BSCPointerProperties BP
+                                  unsigned CVRAU, const DeclSpec *DS,
+                                  BSCPointerProperties BP) {
+#else
+                                  unsigned CVRAU, const DeclSpec *DS) {
 #endif
-) {
   if (T.isNull())
     return QualType();
 
@@ -2342,9 +2342,9 @@ static ExprResult checkArraySize(Sema &S, Expr *&ArraySize,
     // Try loose C-style evaluation even if ICE check failed.
     if (ArraySize->EvaluateAsInt(LooseResult, S.Context, Expr::SE_AllowSideEffects)) {
       // Capture the overflowed value into SizeVal to trigger standard C-style negative-size diagnostics later.
-      SizeVal = LooseResult.Val.getInt(); 
-      Diagnoser.IsVLA = false;           
-      return ExprResult(ArraySize);      
+      SizeVal = LooseResult.Val.getInt();
+      Diagnoser.IsVLA = false;
+      return ExprResult(ArraySize);
     }
   }
 #endif
@@ -4331,8 +4331,8 @@ static FileID getNullabilityCompletenessCheckFileID(Sema &S,
   // ObjC-style -Wnullability-completeness check is therefore disabled.
   if (S.getLangOpts().BSC)
     return FileID();
-#endif
 
+#endif
   // If we're anywhere in a function, method, or closure context, don't perform
   // completeness checks.
   for (DeclContext *ctx = S.CurContext; ctx; ctx = ctx->getParent()) {
@@ -5534,17 +5534,18 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
           }
         }
       }
-#endif
 
+#endif
       // OpenCL disallows functions without a prototype, but it doesn't enforce
       // strict prototypes as in C23 because it allows a function definition to
       // have an identifier list. See OpenCL 3.0 6.11/g for more details.
       if (!FTI.NumParams && !FTI.isVariadic &&
-          !LangOpts.requiresStrictPrototypes() && !LangOpts.OpenCL
 #if ENABLE_BSC
-          && !LangOpts.BSC
+          !LangOpts.requiresStrictPrototypes() && !LangOpts.OpenCL &&
+          !LangOpts.BSC) {
+#else
+          !LangOpts.requiresStrictPrototypes() && !LangOpts.OpenCL) {
 #endif
-      ) {
         // Simple void foo(), where the incoming T is the result type.
         T = Context.getFunctionNoProtoType(T, EI);
       } else {
@@ -5720,8 +5721,8 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
                     true, EIIRA->getCondValue());
             HasAnyInterestingExtParameterInfos = true;
           }
-#endif
 
+#endif
           ParamTys.push_back(ParamTy);
         }
 
@@ -5792,8 +5793,8 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
                                         : ASIdx);
           EPI.TypeQuals.addAddressSpace(AS);
         }
-
 #if ENABLE_BSC
+
         if (S.getLangOpts().BSC) {
           S.CheckBorrowFunctionType(T, ParamTys, DeclType.Loc);
         }
@@ -9971,16 +9972,17 @@ bool Sema::RequireCompleteTypeImpl(SourceLocation Loc, QualType T,
         if (MSI->getTemplateSpecializationKind() !=
             TSK_ExplicitSpecialization) {
           runWithSufficientStackSpace(Loc, [&] {
-            Diagnosed = InstantiateClass(
-                Loc,
 #if ENABLE_BSC
-                (static_cast<CXXRecordDecl *>(RD)),
-#else
-                RD,
-#endif
-                Pattern,
+            Diagnosed = InstantiateClass(
+                Loc, (static_cast<CXXRecordDecl *>(RD)), Pattern,
                 getTemplateInstantiationArgs(RD), TSK_ImplicitInstantiation,
                 /*Complain=*/Diagnoser);
+#else
+            Diagnosed = InstantiateClass(Loc, RD, Pattern,
+                                         getTemplateInstantiationArgs(RD),
+                                         TSK_ImplicitInstantiation,
+                                         /*Complain=*/Diagnoser);
+#endif
           });
           Instantiated = true;
         }

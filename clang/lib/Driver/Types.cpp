@@ -287,8 +287,8 @@ bool types::isBSC(ID Id) {
     return true;
   }
 }
-#endif
 
+#endif
 bool types::isLLVMIR(ID Id) {
   switch (Id) {
   default:

@@ -1151,8 +1151,8 @@ void Clang::AddPreprocessingOptions(Compilation &C, const JobAction &JA,
       CmdArgs.push_back(Args.MakeArgString(P));
     }
   }
-
 #if ENABLE_BSC
+
   // Add bsc include arguments, if needed.
   if (types::isBSC(Inputs[0].getType())) {
     forAllAssociatedToolChains(C, JA, getToolChain(),
@@ -5363,8 +5363,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     else
       CmdArgs.push_back(Args.MakeArgString("-fbsc-diag=" + v));
   }
-#endif
 
+#endif
   auto *MemProfArg = Args.getLastArg(options::OPT_fmemory_profile,
                                      options::OPT_fmemory_profile_EQ,
                                      options::OPT_fno_memory_profile);

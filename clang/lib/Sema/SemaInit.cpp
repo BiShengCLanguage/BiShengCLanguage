@@ -1382,11 +1382,13 @@ void InitListChecker::CheckExplicitInitList(const InitializedEntity &Entity,
   if ((Index < IList->getNumInits() || CurEmbed) && !T->isIncompleteType()) {
     // We have leftover initializers
     bool ExtraInitsIsError = SemaRef.getLangOpts().CPlusPlus ||
-          (SemaRef.getLangOpts().OpenCL && T->isVectorType())
 #if ENABLE_BSC
+          (SemaRef.getLangOpts().OpenCL && T->isVectorType())
           || SemaRef.IsInEvaluatedSafeZone()
-#endif
     ;
+#else
+          (SemaRef.getLangOpts().OpenCL && T->isVectorType());
+#endif
     hadError = ExtraInitsIsError;
     if (VerifyOnly) {
       return;
@@ -2088,8 +2090,8 @@ static bool checkDestructorReference(QualType ElementType, SourceLocation Loc,
   auto *CXXRD = ElementType->getAsCXXRecordDecl();
   if (!CXXRD)
     return false;
-
 #if ENABLE_BSC
+
   if (SemaRef.getLangOpts().BSC)
     return false;
 #endif
@@ -2802,15 +2804,15 @@ InitListChecker::CheckDesignatedInitializer(const InitializedEntity &Entity,
                                             unsigned &StructuredIndex,
                                             bool FinishSubobjectInit,
                                             bool TopLevelObject) {
-
 #if ENABLE_BSC
+
   // Assign values to variables of TraitPointer type in struct, such as:
   // "struct S<int> s = { .future = &x }"
   // or "struct S<int> s = { .future = (trait F<int>*)&x }"
   SemaRef.ActOnDesugarTraitExprInStruct(IList, DIE->getInit(),
                                         CurrentObjectType, Index, &DIE);
-#endif
 
+#endif
   if (DesigIdx == DIE->size()) {
     // C++20 designated initialization can result in direct-list-initialization
     // of the designated subobject. This is the only way that we can end up
@@ -9247,6 +9249,7 @@ bool InitializationSequence::Diagnose(Sema &S,
         << DestType;
     break;
 #endif
+
   case FK_ListConstructorOverloadFailed:
   case FK_ConstructorOverloadFailed: {
     SourceRange ArgsRange;

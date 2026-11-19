@@ -232,8 +232,8 @@ void CodeGenFunction::EmitVarDecl(const VarDecl &D) {
 
     return EmitStaticVarDecl(D, Linkage);
   }
-
 #if ENABLE_BSC
+
   if (getLangOpts().BSC && D.getType()->hasTraitType())
     return;
 #endif

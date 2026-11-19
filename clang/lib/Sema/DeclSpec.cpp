@@ -485,11 +485,11 @@ unsigned DeclSpec::getParsedSpecifiers() const {
     Res |= PQ_TypeSpecifier;
 
   if (FS_inline_specified || FS_virtual_specified || hasExplicitSpecifier() ||
-      FS_noreturn_specified || FS_forceinline_specified
 #if ENABLE_BSC
-      || FS_async_specified
+      FS_noreturn_specified || FS_forceinline_specified || FS_async_specified)
+#else
+      FS_noreturn_specified || FS_forceinline_specified)
 #endif
-      )
     Res |= PQ_FunctionSpecifier;
   return Res;
 }
@@ -1093,8 +1093,8 @@ bool DeclSpec::SetBSCQual(BSCQual Q, SourceLocation Loc, const char *&PrevSpec,
   }
   return false;
 }
-#endif
 
+#endif
 bool DeclSpec::setFunctionSpecInline(SourceLocation Loc, const char *&PrevSpec,
                                      unsigned &DiagID) {
   // 'inline inline' is ok.  However, since this is likely not what the user

@@ -175,8 +175,8 @@ bool Sema::checkArgCount(CallExpr *Call, unsigned DesiredArgCount) {
          << 0 /*function call*/ << DesiredArgCount << ArgCount
          << /*is non object*/ 0 << Range;
 }
-
 #if ENABLE_BSC
+
 /// common checks for __move[_array]_to_raw / __take[_array]_from_raw
 static bool checkBSCRawTransferBuiltinCommon(Sema &S, CallExpr *TheCall,
                                              StringRef Name) {
@@ -2499,8 +2499,8 @@ static ExprResult BuiltinInvoke(Sema &S, CallExpr *TheCall) {
   return S.ActOnCallExpr(S.getCurScope(), Args.front(), TheCall->getBeginLoc(),
                          Args.drop_front(), TheCall->getRParenLoc());
 }
-
 #if ENABLE_BSC
+
 // Recursively determine whether a struct contains an ARRAY field whose
 // element is a _Nullable pointer, or whose element is an array/struct that
 // (recursively, through EMBEDDED fields only) contains a _Nullable pointer.
@@ -2626,17 +2626,14 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
     }
     break;
   }
-  case Builtin::BI__builtin_va_end:
 #if ENABLE_BSC
+  case Builtin::BI__builtin_va_end:
     // va_end is forbidden in safe zones
     if (getLangOpts().BSC && IsInEvaluatedSafeZone()) {
       return ExprError(Diag(TheCall->getBeginLoc(), diag::err_unsafe_action)
                        << "va_end");
     }
-#endif
     break;
-
-#if ENABLE_BSC
   case Builtin::BI__move_to_raw:
     if (checkBSCRawTransferBuiltinCommon(*this, TheCall, "__move_to_raw")
         || checkMoveToRawArgumentShape(*this, TheCall, false))
@@ -11370,8 +11367,8 @@ bool Sema::DoesExprValueRangeFitInType(Expr *E, QualType DestType) {
 
   return SourceRange->Width <= TargetRange.Width;
 }
-#endif
 
+#endif
 static std::optional<IntRange> TryGetExprRange(ASTContext &C, const Expr *E,
                                                bool InConstantContext,
                                                bool Approximate) {
@@ -13602,8 +13599,8 @@ void Sema::CheckForIntOverflow (const Expr *E) {
       if (const auto *UO = dyn_cast<UnaryOperator>(E);
           UO && !UO->canOverflow())
         continue;
-#endif
 
+#endif
     if (isa<BinaryOperator, UnaryOperator>(E)) {
       E->EvaluateForOverflow(Context);
       continue;
@@ -14627,8 +14624,8 @@ bool Sema::CheckParmsForFunctionDef(ArrayRef<ParmVarDecl *> Parameters,
       if (!Param->getType().isConstQualified())
         Diag(Param->getLocation(), diag::err_attribute_pointers_only)
             << Attr->getSpelling() << 1;
-
 #if ENABLE_BSC
+
     // Like the parameter's own type, a contract's pointee must be complete here.
     if (Param->hasAttr<EnsureInitAttr>() || Param->hasAttr<EnsureInitIfRetAttr>()) {
       QualType Pointee = Param->getType()->getPointeeType();

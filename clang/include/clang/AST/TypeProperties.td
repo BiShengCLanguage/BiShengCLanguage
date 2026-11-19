@@ -31,6 +31,7 @@ let Class = PointerType in {
                               BSCPointerProperties::fromOpaque(bscProperties));
   }]>;
 #else
+
   def : Creator<[{ return ctx.getPointerType(pointeeType); }]>;
 #endif
 }
@@ -1050,8 +1051,8 @@ let Class = DependentBitIntType in {
     return ctx.getDependentBitIntType(isUnsigned, numBitsExpr);
   }]>;
 }
+#ifdef BSC
 
 // BSC Extensions.
-#ifdef BSC
 include "clang/AST/BSC/BSCTypeProperties.td"
 #endif

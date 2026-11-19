@@ -2427,8 +2427,8 @@ static TemplateDeductionResult DeduceTemplateArgumentsByTypeMatch(
           degradeCallPartialOrderingKind(POK),
           /*DeducedFromArrayBound=*/false, HasDeducedAnyParam);
     }
-#endif
 
+#endif
     case Type::DependentAddressSpace: {
       const auto *ASP = P->castAs<DependentAddressSpaceType>();
 
@@ -6878,8 +6878,8 @@ MarkUsedTemplateParameters(ASTContext &Ctx, QualType T,
         Ctx, cast<BSCQualifiedType>(T)->getUnderlyingType(),
         OnlyDeduced, Depth, Used);
     break;
-#endif
 
+#endif
   case Type::DependentAddressSpace: {
     const DependentAddressSpaceType *DependentASType =
         cast<DependentAddressSpaceType>(T);
@@ -6980,8 +6980,8 @@ MarkUsedTemplateParameters(ASTContext &Ctx, QualType T,
   case Type::InjectedTraitName:
     T = cast<InjectedTraitNameType>(T)->getInjectedSpecializationType();
     break;
-#endif
 
+#endif
   case Type::Complex:
     if (!OnlyDeduced)
       MarkUsedTemplateParameters(Ctx,
@@ -7027,8 +7027,8 @@ MarkUsedTemplateParameters(ASTContext &Ctx, QualType T,
       MarkUsedTemplateParameters(Ctx, Arg, OnlyDeduced, Depth, Used);
     break;
   }
-
 #if ENABLE_BSC
+
   case Type::Conditional:
     if (!OnlyDeduced)
       MarkUsedTemplateParameters(Ctx,

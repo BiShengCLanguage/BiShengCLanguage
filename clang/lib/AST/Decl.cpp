@@ -930,8 +930,11 @@ LinkageComputer::getLVForClassMember(const NamedDecl *D,
 #if ENABLE_BSC
         isa<BSCMethodDecl>(D) ||
 #endif
-        isa<VarDecl>(D) || isa<FieldDecl>(D) || isa<IndirectFieldDecl>(D) ||
-        isa<TagDecl>(D) || isa<TemplateDecl>(D)))
+        isa<VarDecl>(D) ||
+        isa<FieldDecl>(D) ||
+        isa<IndirectFieldDecl>(D) ||
+        isa<TagDecl>(D) ||
+        isa<TemplateDecl>(D)))
     return LinkageInfo::none();
 
   LinkageInfo LV;
@@ -1242,13 +1245,11 @@ getExplicitVisibilityAux(const NamedDecl *ND,
 
   // If this is a member class of a specialization of a class template
   // and the corresponding decl has explicit visibility, use that.
-  if (
 #if ENABLE_BSC
-      const auto *RD = dyn_cast<RecordDecl>(ND)
+  if (const auto *RD = dyn_cast<RecordDecl>(ND)) {
 #else
-      const auto *RD = dyn_cast<CXXRecordDecl>(ND)
+  if (const auto *RD = dyn_cast<CXXRecordDecl>(ND)) {
 #endif
-  ) {
 #if ENABLE_BSC
     RecordDecl *InstantiatedFrom = RD->getInstantiatedFromMemberClass();
 #else
@@ -2516,11 +2517,13 @@ bool VarDecl::mightBeUsableInConstantExpressions(const ASTContext &C) const {
 
   // OpenCL permits const integral variables to be used in constant
   // expressions, like in C++98.
-  if (!Lang.CPlusPlus && !Lang.OpenCL
 #if ENABLE_BSC
+  if (!Lang.CPlusPlus && !Lang.OpenCL
       && !Lang.BSC
-#endif
       && !Lang.C23)
+#else
+  if (!Lang.CPlusPlus && !Lang.OpenCL && !Lang.C23)
+#endif
     return false;
 
   // Function parameters are never usable in constant expressions.
@@ -3110,12 +3113,12 @@ FunctionDecl::FunctionDecl(Kind DK, ASTContext &C, DeclContext *DC,
                            TypeSourceInfo *TInfo, StorageClass S,
                            bool UsesFPIntrin, bool isInlineSpecified,
                            ConstexprSpecKind ConstexprKind,
-                           const AssociatedConstraint &TrailingRequiresClause
 #if ENABLE_BSC
-                           ,
-                           bool isAsyncSpecified
+                           const AssociatedConstraint &TrailingRequiresClause,
+                           bool isAsyncSpecified)
+#else
+                           const AssociatedConstraint &TrailingRequiresClause)
 #endif
-                           )
     : DeclaratorDecl(DK, DC, NameInfo.getLoc(), NameInfo.getName(), T, TInfo,
                      StartLoc),
       DeclContext(DK), redeclarable_base(C), Body(), ODRHash(0),
@@ -3621,8 +3624,8 @@ bool FunctionDecl::isGlobal() const {
 #if ENABLE_BSC
   if (const auto *Method = dyn_cast<BSCMethodDecl>(this))
     return Method->isStatic();
-#endif
 
+#endif
   if (getCanonicalDecl()->getStorageClass() == SC_Static)
     return false;
 
@@ -3829,13 +3832,14 @@ void FunctionDecl::setParams(ASTContext &C,
 /// getMinRequiredArguments - Returns the minimum number of arguments
 /// needed to call this function. This may be fewer than the number of
 /// function parameters, if some of the parameters have default
+#if ENABLE_BSC
 /// arguments (in C++) or are parameter packs (C++11) or contain "this"
 /// parameter (in BSC).
-unsigned FunctionDecl::getMinRequiredArguments(
-#if ENABLE_BSC
-    bool HasBSCScopeSpec
+unsigned FunctionDecl::getMinRequiredArguments(bool HasBSCScopeSpec) const {
+#else
+/// arguments (in C++) or are parameter packs (C++11).
+unsigned FunctionDecl::getMinRequiredArguments() const {
 #endif
-) const {
 #if ENABLE_BSC
   if (getASTContext().getLangOpts().BSC && !HasBSCScopeSpec) {
     int num = getNumParams();
@@ -3844,8 +3848,8 @@ unsigned FunctionDecl::getMinRequiredArguments(
     }
     return num;
   }
-#endif
 
+#endif
   if (!getASTContext().getLangOpts().CPlusPlus)
     return getNumParams();
 
@@ -5194,12 +5198,12 @@ RecordDecl::RecordDecl(Kind DK, TagKind TK, const ASTContext &C,
 
 RecordDecl *RecordDecl::Create(const ASTContext &C, TagKind TK, DeclContext *DC,
                                SourceLocation StartLoc, SourceLocation IdLoc,
-                               IdentifierInfo *Id, RecordDecl *PrevDecl
 #if ENABLE_BSC
-                               ,
-                               bool DelayTypeCreation
+                               IdentifierInfo *Id, RecordDecl *PrevDecl,
+                               bool DelayTypeCreation) {
+#else
+                               IdentifierInfo *Id, RecordDecl* PrevDecl) {
 #endif
-                               ) {
   RecordDecl *R = new (C, DC) RecordDecl(Record, TK, C, DC,
                                          StartLoc, IdLoc, Id, PrevDecl);
   R->setMayHaveOutOfDateDef(C.getLangOpts().Modules);
@@ -5207,7 +5211,7 @@ RecordDecl *RecordDecl::Create(const ASTContext &C, TagKind TK, DeclContext *DC,
 #if ENABLE_BSC
   if (!DelayTypeCreation)
 #endif
-    C.getTypeDeclType(R, PrevDecl);
+  C.getTypeDeclType(R, PrevDecl);
   return R;
 }
 
@@ -5219,8 +5223,8 @@ RecordDecl *RecordDecl::CreateDeserialized(const ASTContext &C,
   R->setMayHaveOutOfDateDef(C.getLangOpts().Modules);
   return R;
 }
-
 #if ENABLE_BSC
+
 RecordDecl *RecordDecl::getInstantiatedFromMemberClass() const {
   if (MemberSpecializationInfo *MSInfo = getMemberSpecializationInfo())
     return cast<RecordDecl>(MSInfo->getInstantiatedFrom());
@@ -5687,20 +5691,20 @@ FunctionDecl::Create(ASTContext &C, DeclContext *DC, SourceLocation StartLoc,
                      TypeSourceInfo *TInfo, StorageClass SC, bool UsesFPIntrin,
                      bool isInlineSpecified, bool hasWrittenPrototype,
                      ConstexprSpecKind ConstexprKind,
-                     const AssociatedConstraint &TrailingRequiresClause
 #if ENABLE_BSC
-                     ,
-                     bool isAsyncSpecified
+                     const AssociatedConstraint &TrailingRequiresClause,
+                     bool isAsyncSpecified) {
+#else
+                     const AssociatedConstraint &TrailingRequiresClause) {
 #endif
-                     ) {
   FunctionDecl *New = new (C, DC) FunctionDecl(
       Function, C, DC, StartLoc, NameInfo, T, TInfo, SC, UsesFPIntrin,
-      isInlineSpecified, ConstexprKind, TrailingRequiresClause
 #if ENABLE_BSC
-      ,
-      isAsyncSpecified
+      isInlineSpecified, ConstexprKind, TrailingRequiresClause,
+      isAsyncSpecified);
+#else
+      isInlineSpecified, ConstexprKind, TrailingRequiresClause);
 #endif
-      );
   New->setHasWrittenPrototype(hasWrittenPrototype);
   return New;
 }

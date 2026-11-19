@@ -2225,8 +2225,8 @@ public:
 
 #if ENABLE_BSC
   bool isTrait() const { return getDeclKind() == Decl::Trait; }
-#endif
 
+#endif
   bool isNamespace() const { return getDeclKind() == Decl::Namespace; }
 
   bool isStdNamespace() const;

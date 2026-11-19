@@ -266,8 +266,8 @@ public:
   bool isEmpty() const { return getBeginLoc().isInvalid(); }
   bool isNotEmpty() const { return !isEmpty(); }
 };
-#endif
 
+#endif
 /// Captures information about "declaration specifiers".
 ///
 /// "Declaration specifiers" encompasses storage-class-specifiers,
@@ -361,7 +361,7 @@ public:
   static const TST TST_error = clang::TST_error;
 
   // type-qualifiers
-  enum TQ { // NOTE: These flags must be kept in sync with Qualifiers::TQ.
+  enum TQ {   // NOTE: These flags must be kept in sync with Qualifiers::TQ.
     TQ_unspecified = 0,
     TQ_const       = 1,
     TQ_restrict    = 2,
@@ -371,8 +371,8 @@ public:
     // as a qualifier in our type system.
     TQ_atomic      = 16
   };
-
 #if ENABLE_BSC
+
   /// BSC qualifiers are not C qualifiers and deliberately do NOT share the
   /// TQ bitmask, whose values must stay numerically equal to Qualifiers::TQ.
   enum BSCQual {
@@ -473,8 +473,8 @@ private:
   ParsedType ConditionalType1;
   ParsedType ConditionalType2;
   Expr *ConditionalCondExpr;
-#endif
 
+#endif
   /// ExplicitSpecifier - Store information about explicit spicifer.
   ExplicitSpecifier FS_explicit_specifier;
 
@@ -534,11 +534,11 @@ public:
   static bool isDeclRep(TST T) {
     return (T == TST_enum || T == TST_struct ||
             T == TST_interface || T == TST_union ||
-            T == TST_class
 #if ENABLE_BSC
-            || T == TST_trait
+            T == TST_class || T == TST_trait);
+#else
+            T == TST_class);
 #endif
-    );
   }
   static bool isTransformTypeTrait(TST T) {
     constexpr std::array<TST, 16> Traits = {
@@ -559,17 +559,21 @@ public:
         TypeSpecType(TST_unspecified), TypeAltiVecVector(false),
         TypeAltiVecPixel(false), TypeAltiVecBool(false), TypeSpecOwned(false),
         TypeSpecPipe(false), TypeSpecSat(false), ConstrainedAuto(false),
-        TypeQualifiers(TQ_unspecified),
 #if ENABLE_BSC
-        BSCQualifiers(BSCQ_unspecified),
-#endif
+        TypeQualifiers(TQ_unspecified), BSCQualifiers(BSCQ_unspecified),
         FS_inline_specified(false),
-        FS_forceinline_specified(false), FS_virtual_specified(false),
-        FS_noreturn_specified(false),
-#if ENABLE_BSC
-        FS_async_specified(false), FS_safe_zone_specified(SZ_None),
+#else
+        TypeQualifiers(TQ_unspecified), FS_inline_specified(false),
 #endif
-        FriendSpecifiedFirst(false), ConstexprSpecifier(
+        FS_forceinline_specified(false), FS_virtual_specified(false),
+#if ENABLE_BSC
+        FS_noreturn_specified(false), FS_async_specified(false),
+        FS_safe_zone_specified(SZ_None), FriendSpecifiedFirst(false),
+        ConstexprSpecifier(
+#else
+        FS_noreturn_specified(false), FriendSpecifiedFirst(false),
+        ConstexprSpecifier(
+#endif
             static_cast<unsigned>(ConstexprSpecKind::Unspecified)),
         Attrs(attrFactory), writtenBS(), ObjCQualifiers(nullptr) {}
 
@@ -760,8 +764,8 @@ public:
   SourceLocation getInlineSpecLoc() const {
     return FS_inline_specified ? FS_inlineLoc : FS_forceinlineLoc;
   }
-
 #if ENABLE_BSC
+
   bool isAsyncSpecified() const { return FS_async_specified; }
   SourceLocation getAsyncSpecLoc() const { return FS_asyncLoc; }
 
@@ -1832,11 +1836,12 @@ struct DeclaratorChunk {
                                     SourceLocation VolatileQualLoc,
                                     SourceLocation RestrictQualLoc,
                                     SourceLocation AtomicQualLoc,
-                                    SourceLocation UnalignedQualLoc
 #if ENABLE_BSC
-                                    , unsigned BSCQuals = 0
+                                    SourceLocation UnalignedQualLoc,
+                                    unsigned BSCQuals = 0) {
+#else
+                                    SourceLocation UnalignedQualLoc) {
 #endif
-                                    ) {
     DeclaratorChunk I;
     I.Kind                = Pointer;
     I.Loc                 = Loc;
@@ -2078,8 +2083,8 @@ private:
   CXXScopeSpec SS;
 #if ENABLE_BSC
   BSCScopeSpec BSS;
-#endif
 
+#endif
   UnqualifiedId Name;
   SourceRange Range;
 
@@ -2158,8 +2163,8 @@ private:
 
 #if ENABLE_BSC
   bool IsTraitMember = false;
-#endif
 
+#endif
 #ifndef _MSC_VER
   union {
 #endif
@@ -2211,12 +2216,13 @@ public:
         ObjCWeakProperty(false), InlineStorageUsed(false),
         HasInitializer(false), Attrs(DS.getAttributePool().getFactory()),
         DeclarationAttrs(DeclarationAttrs), AsmLabel(nullptr),
-        TrailingRequiresClause(nullptr), InventedTemplateParameterList(nullptr)
 #if ENABLE_BSC
-        ,
-        IsTraitMember(false)
+        TrailingRequiresClause(nullptr), InventedTemplateParameterList(nullptr),
+        IsTraitMember(false) {
+#else
+        TrailingRequiresClause(nullptr),
+        InventedTemplateParameterList(nullptr) {
 #endif
-  {
     assert(llvm::all_of(DeclarationAttrs,
                         [](const ParsedAttr &AL) {
                           return (AL.isStandardAttributeSyntax() ||
@@ -2247,8 +2253,8 @@ public:
   /// nested-name-specifier) that is part of the declarator-id.
   const CXXScopeSpec &getCXXScopeSpec() const { return SS; }
   CXXScopeSpec &getCXXScopeSpec() { return SS; }
-
 #if ENABLE_BSC
+
   /// getBSCScopeSpec - Return the BSCMethod declaration-specifier that this
   /// declarator was declared with.
   const BSCScopeSpec &getBSCScopeSpec() const { return BSS; }
@@ -2540,8 +2546,8 @@ public:
   bool getIsTraitMember() const { return IsTraitMember; }
 
   void setIsTraitMember(bool i) { IsTraitMember = i; }
-#endif
 
+#endif
   /// Set the decomposition bindings for this declarator.
   void setDecompositionBindings(
       SourceLocation LSquareLoc,
@@ -2619,8 +2625,8 @@ public:
     DeclTypeInfo.front().destroy();
     DeclTypeInfo.erase(DeclTypeInfo.begin());
   }
-
 #if ENABLE_BSC
+
   void DropTypeObject(unsigned i) {
     assert(i < DeclTypeInfo.size() && "Invalid type chunk");
     DeclTypeInfo.erase(DeclTypeInfo.begin() + i);

@@ -2947,8 +2947,8 @@ static void GenerateFrontendArgs(const FrontendOptions &Opts,
   if (Opts.InsertLineDirectives) {
     GenerateArg(Consumer, OPT_rewrite_bsc_line);
   }
-#endif
 
+#endif
   if (Opts.AuxTargetCPU)
     GenerateArg(Consumer, OPT_aux_target_cpu, *Opts.AuxTargetCPU);
 
@@ -5147,8 +5147,8 @@ bool CompilerInvocation::CreateFromArgsImpl(
 
 #if ENABLE_BSC
   Res.getFrontendOpts().InsertLineDirectives = Args.hasArg(OPT_rewrite_bsc_line);
-#endif
 
+#endif
   // Check for missing argument error.
   if (MissingArgCount)
     Diags.Report(diag::err_drv_missing_argument)

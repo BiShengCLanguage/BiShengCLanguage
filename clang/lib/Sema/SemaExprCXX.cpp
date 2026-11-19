@@ -33,9 +33,8 @@
 #include "clang/Basic/PartialDiagnostic.h"
 #include "clang/Basic/TargetInfo.h"
 #include "clang/Basic/TokenKinds.h"
-#include "clang/Basic/TypeTraits.h"
 #if ENABLE_BSC
-#include "clang/AST/BSC/TypeBSC.h"
+#include "clang/Basic/TypeTraits.h"
 #endif
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Sema/DeclSpec.h"

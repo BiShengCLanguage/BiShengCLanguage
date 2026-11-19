@@ -80,8 +80,9 @@ enum IMAKind {
 
   /// All possible referrents are instance members of an unrelated
   /// class.
-  IMA_Error_Unrelated,
+  IMA_Error_Unrelated
 #if ENABLE_BSC
+  ,
   /// The reference may be an implicit owned struct instance member access.
   IMA_Error_Owned_Struct
 #endif
@@ -142,6 +143,7 @@ static IMAKind ClassifyImplicitMemberAccess(Sema &SemaRef,
         continue;
       }
 #endif
+
       CXXRecordDecl *R = cast<CXXRecordDecl>(D->getDeclContext());
       Classes.insert(R->getCanonicalDecl());
     } else
@@ -346,8 +348,8 @@ ExprResult Sema::BuildPossibleImplicitMemberExpr(
         TemplateKWLoc, R.getLookupNameInfo(), /*RequiresADL=*/false,
         TemplateArgs, R.begin(), R.end(), /*KnownDependent=*/true,
         /*KnownInstantiationDependent=*/true);
-
 #if ENABLE_BSC
+
   case IMA_Error_Owned_Struct: {
     Diag(R.getNameLoc(), diag::err_invalid_member_use_in_class_method)
         << R.getLookupNameInfo().getName();
@@ -790,8 +792,8 @@ public:
 private:
   const EnumDecl *const Enum;
 };
-#endif
 
+#endif
 #if ENABLE_BSC
 static bool LookupMemberExprInEnum(Sema &SemaRef, LookupResult &R,
                                    Expr *BaseExpr, const EnumType *ETy,
@@ -847,8 +849,8 @@ static bool LookupMemberExprInEnum(Sema &SemaRef, LookupResult &R,
     return true;
   }
 }
-#endif
 
+#endif
 ExprResult
 Sema::BuildAnonymousStructUnionMemberReference(const CXXScopeSpec &SS,
                                                SourceLocation loc,
@@ -1302,8 +1304,8 @@ Sema::BuildMemberReferenceExpr(Expr *BaseExpr, QualType BaseExprType,
                            MemberFn, FoundDecl, /*HadMultipleCandidates=*/false,
                            MemberNameInfo, type, valueKind, OK_Ordinary);
   }
-
 #if ENABLE_BSC
+
   if (BSCMethodDecl *MemberFn = dyn_cast<BSCMethodDecl>(MemberDecl)) {
     ExprValueKind valueKind;
     QualType type;
@@ -1315,7 +1317,7 @@ Sema::BuildMemberReferenceExpr(Expr *BaseExpr, QualType BaseExprType,
     if (!ET.isNull()) {
       if (const BuiltinType *BTy = ET->getAs<BuiltinType>())
         BuiltinName = BTy->getNameAsCString(getPrintingPolicy());
-      else if(getASTContext().BSCDeclContextMap.find(ET.getCanonicalType().getTypePtr()) != 
+      else if(getASTContext().BSCDeclContextMap.find(ET.getCanonicalType().getTypePtr()) !=
           getASTContext().BSCDeclContextMap.end()){
           DC = getASTContext().BSCDeclContextMap[ET.getCanonicalType().getTypePtr()];
       }
@@ -1340,8 +1342,8 @@ Sema::BuildMemberReferenceExpr(Expr *BaseExpr, QualType BaseExprType,
                            MemberFn, FoundDecl, /*HadMultipleCandidates=*/false,
                            MemberNameInfo, type, valueKind, OK_Ordinary);
   }
-#endif
 
+#endif
   assert(!isa<FunctionDecl>(MemberDecl) && "member function not C++ method?");
 
   if (EnumConstantDecl *Enum = dyn_cast<EnumConstantDecl>(MemberDecl)) {
@@ -1496,11 +1498,11 @@ static ExprResult LookupMemberExpr(Sema &S, LookupResult &R,
       // overloaded operator->, but that should have been dealt with
       // by now--or a diagnostic message already issued if a problem
       // was encountered while looking for the overloaded operator->.
-      if (!S.getLangOpts().CPlusPlus
 #if ENABLE_BSC
-          && !S.getLangOpts().BSC
+      if (!S.getLangOpts().CPlusPlus && !S.getLangOpts().BSC) {
+#else
+      if (!S.getLangOpts().CPlusPlus) {
 #endif
-      ) {
         S.Diag(OpLoc, diag::err_typecheck_member_reference_suggestion)
             << BaseType << int(IsArrow) << BaseExpr.get()->getSourceRange()
             << FixItHint::CreateReplacement(OpLoc, ".");
@@ -1543,8 +1545,8 @@ static ExprResult LookupMemberExpr(Sema &S, LookupResult &R,
     R.setNotFoundInCurrentInstantiation();
     return ExprEmpty();
   }
-
 #if ENABLE_BSC
+
   if (S.getLangOpts().BSC) {
     if (const BuiltinType *BTy = BaseType->getAs<BuiltinType>()) {
       if (S.getASTContext().BSCDeclContextMap.find(BTy) !=

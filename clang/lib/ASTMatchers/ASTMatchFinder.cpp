@@ -761,8 +761,8 @@ public:
     return RecursiveASTVisitor<MatchASTVisitor>::TraverseTemplateInstantiations(
         D);
   }
-
 #if ENABLE_BSC
+
   bool TraverseTemplateInstantiations(TraitTemplateDecl *D) {
     ASTNodeNotSpelledInSourceScope RAII(this, true);
     return RecursiveASTVisitor<MatchASTVisitor>::TraverseTemplateInstantiations(

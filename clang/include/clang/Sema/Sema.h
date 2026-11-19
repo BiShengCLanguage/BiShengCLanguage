@@ -772,8 +772,8 @@ enum class AssignConvertType {
   /// IncompatibleObjCWeakRef - Assigning a weak-unavailable object to an
   /// object with __weak qualifier.
   IncompatibleObjCWeakRef,
-
 #if ENABLE_BSC
+
     /// IncompatibleOwnedPointer - The assignment is between a owned qualified pointer
     /// type with a unOwned qualified pointer type or two owned qualified pointer type
     /// with different base types
@@ -3616,13 +3616,13 @@ public:
                          bool IsClassTemplateDeductionContext = true,
                          ImplicitTypenameContext AllowImplicitTypename =
                              ImplicitTypenameContext::No,
-                         IdentifierInfo **CorrectedII = nullptr
 #if ENABLE_BSC
-                         ,
+                         IdentifierInfo **CorrectedII = nullptr,
                          QualType ExtendedTy = QualType(),
-                         bool HasOwnedQualifiers = false
+                         bool HasOwnedQualifiers = false);
+#else
+                         IdentifierInfo **CorrectedII = nullptr);
 #endif
-  );
 
   /// isTagName() - This method is called *for error recovery purposes only*
   /// to determine if the specified name is a valid tag name ("struct foo").  If
@@ -4074,16 +4074,15 @@ public:
 
   /// ActOnParamDeclarator - Called from Parser::ParseFunctionDeclarator()
   /// to introduce parameters into function prototype scope.
-  // FIXME: Not good enough to add two extra args.
   Decl *ActOnParamDeclarator(Scope *S, Declarator &D,
-                             SourceLocation ExplicitThisLoc = {}
 #if ENABLE_BSC
-                             ,
+                             SourceLocation ExplicitThisLoc = {},
                              int ParamSize = 0,
                              QualType ExtendedType = QualType(),
-                             bool isDestructor = false
+                             bool isDestructor = false);
+#else
+                             SourceLocation ExplicitThisLoc = {});
 #endif
-  );
 
   /// Synthesizes a variable for a parameter arising from a
   /// typedef.
@@ -4339,7 +4338,7 @@ public:
 #if ENABLE_BSC
   FieldDecl *HandleField(Scope *S, TagDecl *Tag, SourceLocation DeclStart,
 #else
-  FieldDecl *HandleField(Scope *S, RecordDecl *Record, SourceLocation DeclStart,
+  FieldDecl *HandleField(Scope *S, RecordDecl *TagD, SourceLocation DeclStart,
 #endif
                          Declarator &D, Expr *BitfieldWidth,
                          InClassInitStyle InitStyle, AccessSpecifier AS);
@@ -4355,11 +4354,10 @@ public:
   ///
   /// \todo The Declarator argument is a hack. It will be removed once
   FieldDecl *CheckFieldDecl(DeclarationName Name, QualType T,
-                            TypeSourceInfo *TInfo
 #if ENABLE_BSC
-                            , TagDecl *Record,
+                            TypeSourceInfo *TInfo, TagDecl *Record,
 #else
-                            , RecordDecl *Record,
+                            TypeSourceInfo *TInfo, RecordDecl *Record,
 #endif
                             SourceLocation Loc, bool Mutable,
                             Expr *BitfieldWidth, InClassInitStyle InitStyle,
@@ -4658,13 +4656,13 @@ public:
   DeclarationNameInfo GetNameForDeclarator(Declarator &D);
 
   /// Retrieves the declaration name from a parsed unqualified-id.
-  DeclarationNameInfo
-  GetNameFromUnqualifiedId(const UnqualifiedId &Name
 #if ENABLE_BSC
-                           ,
-                           OverloadedOperatorKind Op = OO_None
+  DeclarationNameInfo
+  GetNameFromUnqualifiedId(const UnqualifiedId &Name,
+                           OverloadedOperatorKind Op = OO_None);
+#else
+  DeclarationNameInfo GetNameFromUnqualifiedId(const UnqualifiedId &Name);
 #endif
-  );
 
   /// ParsingInitForAutoVars - a set of declarations with auto types for which
   /// we are currently parsing the initializer.
@@ -5985,8 +5983,8 @@ public:
   void CheckBSCEnsureInitIfRetOnFunctionDecl(FunctionDecl *FD);
   /// Verify ensure_init_if_ret consistency across redeclarations.
   bool CheckBSCEnsureInitIfRetRedecl(FunctionDecl *Old, FunctionDecl *New);
-#endif
 
+#endif
   /// This is used to implement the constant expression evaluation part of the
   /// attribute enable_if extension. There is nothing in standard C++ which
   /// would require reentering parameters.
@@ -7217,11 +7215,12 @@ public:
                                bool HasTrailingLParen, bool IsAddressOfOperand,
                                CorrectionCandidateCallback *CCC = nullptr,
                                bool IsInlineAsmIdentifier = false,
-                               Token *KeywordReplacement = nullptr
 #if ENABLE_BSC
-                               , QualType T = QualType()
+                               Token *KeywordReplacement = nullptr,
+                               QualType T = QualType());
+#else
+                               Token *KeywordReplacement = nullptr);
 #endif
-                               );
 
   /// Decomposes the given name into a DeclarationNameInfo, its location, and
   /// possibly a list of template arguments.
@@ -7255,11 +7254,12 @@ public:
                       CorrectionCandidateCallback &CCC,
                       TemplateArgumentListInfo *ExplicitTemplateArgs = nullptr,
                       ArrayRef<Expr *> Args = {},
-                      DeclContext *LookupCtx = nullptr
 #if ENABLE_BSC
-                      , QualType ET = QualType()
+                      DeclContext *LookupCtx = nullptr,
+                      QualType ET = QualType());
+#else
+                      DeclContext *LookupCtx = nullptr);
 #endif
-                      );
 
   /// If \p D cannot be odr-used in the current expression evaluation context,
   /// return a reason explaining why. Otherwise, return NOUR_None.
@@ -8068,11 +8068,12 @@ public:
       const FunctionProtoType *Proto, unsigned FirstParam,
       ArrayRef<Expr *> Args, SmallVectorImpl<Expr *> &AllArgs,
       VariadicCallType CallType = VariadicCallType::DoesNotApply,
-      bool AllowExplicit = false, bool IsListInitialization = false
 #if ENABLE_BSC
-      , bool IsBSCInstanceFunc = false, CallExpr *Call = nullptr
+      bool AllowExplicit = false, bool IsListInitialization = false,
+      bool IsBSCInstanceFunc = false, CallExpr *Call = nullptr);
+#else
+      bool AllowExplicit = false, bool IsListInitialization = false);
 #endif
-      );
 
   // DefaultVariadicArgumentPromotion - Like DefaultArgumentPromotion, but
   // will create a runtime trap if the resulting type is not a POD type.
@@ -8148,9 +8149,9 @@ public:
   // can initialize the transparent union with the given expression.
   AssignConvertType CheckTransparentUnionArgumentConstraints(QualType ArgType,
                                                              ExprResult &RHS);
+#if ENABLE_BSC
 
   // BiShengC safety feature related APIs
-#if ENABLE_BSC
   bool CheckOwnedQualTypeCStyleCast(QualType LHSType, QualType RHSType);
   bool CheckOwnedQualTypeCStyleCast(QualType LHSType, QualType RHSType, SourceLocation RLoc);
   bool CheckOwnedQualTypeAssignment(QualType LHSType, Expr* RHSExpr);
@@ -9646,12 +9647,12 @@ public:
   ///
   /// \returns true if lookup succeeded, false if it failed.
   bool LookupQualifiedName(LookupResult &R, DeclContext *LookupCtx,
-                           bool InUnqualifiedLookup = false
 #if ENABLE_BSC
-                           ,
-                           bool allowIncompleteCtx = false
+                           bool InUnqualifiedLookup = false,
+                           bool allowIncompleteCtx = false);
+#else
+                           bool InUnqualifiedLookup = false);
 #endif
-  );
 
   /// Performs qualified name lookup or special type of lookup for
   /// "__super::" scope specifier.
@@ -9692,11 +9693,11 @@ public:
   /// @returns True if any decls were found (but possibly ambiguous)
   bool LookupParsedName(LookupResult &R, Scope *S, CXXScopeSpec *SS,
                         QualType ObjectType, bool AllowBuiltinCreation = false,
-                        bool EnteringContext = false
 #if ENABLE_BSC
-                        , QualType T = QualType()
+                        bool EnteringContext = false, QualType T = QualType());
+#else
+                        bool EnteringContext = false);
 #endif
-                        );
 
   /// Perform qualified name lookup into all base classes of the given
   /// class.
@@ -9935,12 +9936,12 @@ public:
                              DeclContext *MemberContext = nullptr,
                              bool EnteringContext = false,
                              const ObjCObjectPointerType *OPT = nullptr,
-                             bool RecordFailure = true
 #if ENABLE_BSC
-                             ,
-                             QualType ET = QualType()
+                             bool RecordFailure = true,
+                             QualType ET = QualType());
+#else
+                             bool RecordFailure = true);
 #endif
-                             );
 
   /// Kinds of missing import. Note, the values of these enumerators correspond
   /// to %select values in diagnostics.
@@ -9989,11 +9990,12 @@ private:
       const DeclarationNameInfo &Typo, Sema::LookupNameKind LookupKind,
       Scope *S, CXXScopeSpec *SS, CorrectionCandidateCallback &CCC,
       DeclContext *MemberContext, bool EnteringContext,
-      const ObjCObjectPointerType *OPT, bool ErrorRecovery
 #if ENABLE_BSC
-      , QualType ET = QualType()
+      const ObjCObjectPointerType *OPT,
+      bool ErrorRecovery, QualType ET = QualType());
+#else
+      const ObjCObjectPointerType *OPT, bool ErrorRecovery);
 #endif
-      );
 
   /// Cache for module units which is usable for current module.
   llvm::DenseSet<const Module *> UsableModuleUnitsCache;
@@ -10187,14 +10189,14 @@ public:
   bool IsDesugarNeededOperatorKind(OverloadedOperatorKind Op);
   Expr *DesugarOperatorFirstArg(FunctionDecl *FD, ArrayRef<Expr *> Args);
   Expr *DesugarOperatorCallExpr(FunctionDecl *FD, Expr *TheCall);
-#endif
 
+#endif
 private:
   /// The parser has begun a translation unit to be compiled as a C++20
   /// Header Unit, helper for ActOnStartOfTranslationUnit() only.
   void HandleStartOfHeaderUnit();
-
 #if ENABLE_BSC
+
   // global nullability check
   NullabilityKind GetExprNK(Expr *E);
   void CheckGlobalInit(
@@ -11654,12 +11656,11 @@ public:
                      QualType ObjectType, bool EnteringContext,
                      RequiredTemplateKind RequiredTemplate = SourceLocation(),
                      AssumedTemplateKind *ATK = nullptr,
-                     bool AllowTypoCorrection = true
 #if ENABLE_BSC
-                     ,
-                     QualType T = QualType()
+                     bool AllowTypoCorrection = true, QualType T = QualType());
+#else
+                     bool AllowTypoCorrection = true);
 #endif
-  );
 
   TemplateNameKind isTemplateName(Scope *S, CXXScopeSpec &SS,
                                   bool hasTemplateKeyword,
@@ -11891,12 +11892,11 @@ public:
       const CXXScopeSpec &SS, TemplateIdAnnotation *TemplateId,
       ArrayRef<TemplateParameterList *> ParamLists, bool IsFriend,
       bool &IsMemberSpecialization, bool &Invalid,
-      bool SuppressDiagnostic = false
 #if ENABLE_BSC
-      ,
-      QualType ExtendedTy = QualType()
+      bool SuppressDiagnostic = false, QualType ExtendedTy = QualType());
+#else
+      bool SuppressDiagnostic = false);
 #endif
-  );
 
   /// Returns the template parameter list with all default template argument
   /// information.
@@ -13778,8 +13778,8 @@ public:
   /// when there are multiple errors or warnings in the same instantiation.
   // FIXME: Does this belong in Sema? It's tough to implement it anywhere else.
   unsigned LastEmittedCodeSynthesisContextDepth = 0;
-
 #if ENABLE_BSC
+
   /// For BSC exhaustive diagnostics, records every odr-use location of an
   /// implicitly instantiated function/member specialization so that an
   /// instantiation error can point at all call sites of the same

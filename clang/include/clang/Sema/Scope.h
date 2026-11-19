@@ -271,8 +271,8 @@ private:
   /// For a CompoundStmt scope, the location of its opening '{'.
   /// Used by safe-zone diagnostics to point notes at the offending block.
   SourceLocation BraceLoc;
-#endif
 
+#endif
 public:
   Scope(Scope *Parent, unsigned ScopeFlags, DiagnosticsEngine &Diag)
       : ErrorTrap(Diag) {
@@ -282,6 +282,7 @@ public:
   /// collect some decls that need to emit destructor call
   std::stack<VarDecl *> DeclsInScopeToEmitDestructorCall;
 #endif
+
   /// getFlags - Return the flags for this scope.
   unsigned getFlags() const { return Flags; }
 
@@ -325,6 +326,7 @@ public:
   SourceLocation getStmtSafeZoneLoc() const { return StmtSafeZoneLoc; }
   SourceLocation getScopeBraceLoc() const { return BraceLoc; }
 #endif
+
   // Set whether we're in the scope of a condition variable, where 'continue'
   // is disallowed despite being a continue scope.
   void setIsConditionVarScope(bool InConditionVarScope) {
@@ -385,10 +387,11 @@ public:
 #if ENABLE_BSC
     CollectLocalDecls(D);
 #endif
+
     DeclsInScope.insert(D);
   }
-
 #if ENABLE_BSC
+
   void CollectLocalDecls(Decl *D) {
     if (auto *VD = dyn_cast<VarDecl>(D)) {
       if (!VD->hasGlobalStorage()) {

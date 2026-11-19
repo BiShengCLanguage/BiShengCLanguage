@@ -163,8 +163,8 @@ class ASTDeclReader : public DeclVisitor<ASTDeclReader, void> {
   ///  used. We use it to delay the marking of the canonical decl as used until
   ///  the entire declaration is deserialized and merged.
   bool IsDeclMarkedUsed = false;
-
 #if ENABLE_BSC
+
   Decl *CXXRecordLambdaContext = nullptr;
   unsigned CXXRecordLambdaIndexInContext = 0;
 #endif
@@ -355,8 +355,8 @@ public:
   VisitClassTemplateSpecializationDecl(ClassTemplateSpecializationDecl *D) {
     VisitClassTemplateSpecializationDeclImpl(D);
   }
-
 #if ENABLE_BSC
+
   RedeclarableResult VisitTraitTemplateSpecializationDeclImpl(
       TraitTemplateSpecializationDecl *D);
   void
@@ -933,14 +933,16 @@ RedeclarableResult ASTDeclReader::VisitRecordDeclImpl(RecordDecl *RD) {
     break;
   }
   }
-#endif
 
+#endif
   return Redecl;
 }
 
 void ASTDeclReader::VisitRecordDecl(RecordDecl *RD) {
   VisitRecordDeclImpl(RD);
-#if !ENABLE_BSC
+#if ENABLE_BSC
+  // BSC: the ODRHash for RecordDecl is not serialized in BSC builds.
+#else
   RD->setODRHash(Record.readInt());
 #endif
 
@@ -970,8 +972,8 @@ void ASTDeclReader::VisitRecordDecl(RecordDecl *RD) {
     }
   }
 }
-
 #if ENABLE_BSC
+
 RedeclarableResult ASTDeclReader::VisitTraitDeclImpl(TraitDecl *TD) {
   RedeclarableResult Redecl = VisitTagDecl(TD);
   TD->setTrait(readDeclAs<RecordDecl>());
@@ -1186,8 +1188,8 @@ void ASTDeclReader::VisitFunctionDecl(FunctionDecl *FD) {
   FD->setUsesSEHTry(FunctionDeclBits.getNextBit());
   FD->setIsDestroyingOperatorDelete(FunctionDeclBits.getNextBit());
   FD->setIsTypeAwareOperatorNewOrDelete(FunctionDeclBits.getNextBit());
-
 #if ENABLE_BSC
+
   BitsUnpacker BSCFunctionDeclBits(Record.readInt());
   FD->setAsyncSpecified(BSCFunctionDeclBits.getNextBit());
 #endif
@@ -2335,7 +2337,10 @@ RedeclarableResult ASTDeclReader::VisitCXXRecordDeclImpl(CXXRecordDecl *D) {
 
   ASTContext &C = Reader.getContext();
 
-#if !ENABLE_BSC
+#if ENABLE_BSC
+  // BSC: the CXXRecKind dispatch runs in VisitRecordDeclImpl on the
+  // generalized RecordDecl instead.
+#else
   enum CXXRecKind {
     CXXRecNotTemplate = 0,
     CXXRecTemplate,
@@ -2444,8 +2449,8 @@ void ASTDeclReader::VisitBSCMethodDecl(BSCMethodDecl *D) {
   D->setExtendedType(Record.readQualType());
   D->setHasThisParam(Record.readInt());
 }
-#endif
 
+#endif
 void ASTDeclReader::VisitCXXMethodDecl(CXXMethodDecl *D) {
   VisitFunctionDecl(D);
 
@@ -2644,8 +2649,8 @@ void ASTDeclReader::VisitTraitTemplateDecl(TraitTemplateDecl *D) {
         D->getTemplatedDecl(), D->getInjectedTraitNameSpecialization());
   }
 }
-#endif
 
+#endif
 void ASTDeclReader::VisitBuiltinTemplateDecl(BuiltinTemplateDecl *D) {
   llvm_unreachable("BuiltinTemplates are not serialized");
 }
@@ -2764,8 +2769,8 @@ void ASTDeclReader::VisitFunctionTemplateDecl(FunctionTemplateDecl *D) {
     ReadSpecializations(*Loc.F, D, Loc.F->DeclsCursor, /*IsPartial=*/false);
   }
 }
-
 #if ENABLE_BSC
+
 RedeclarableResult
 ASTDeclReader::VisitTraitTemplateSpecializationDeclImpl(
     TraitTemplateSpecializationDecl *D) {

@@ -1700,8 +1700,8 @@ ExpectedType ASTNodeImporter::VisitBSCQualifiedType(
   return Importer.getToContext().getBSCQualifiedType(
       *ToUnderlyingTypeOrErr, T->getBSCProperties());
 }
-#endif
 
+#endif
 ExpectedType ASTNodeImporter::VisitUsingType(const UsingType *T) {
   Expected<UsingShadowDecl *> FoundOrErr = import(T->getFoundDecl());
   if (!FoundOrErr)
@@ -1800,8 +1800,8 @@ ExpectedType ASTNodeImporter::VisitRecordType(const RecordType *T) {
 
   return Importer.getToContext().getTagDeclType(*ToDeclOrErr);
 }
-
 #if ENABLE_BSC
+
 ExpectedType ASTNodeImporter::VisitTraitType(const TraitType *T) {
   Expected<TraitDecl *> ToDeclOrErr = import(T->getDecl());
   if (!ToDeclOrErr)
@@ -3578,14 +3578,12 @@ ExpectedDecl ASTNodeImporter::VisitRecordDecl(RecordDecl *D) {
         CXXRecordDecl *FromInst = DCXX->getInstantiatedFromMemberClass();
 #endif
 
-        if (
 #if ENABLE_BSC
-            Expected<RecordDecl *> ToInstOrErr = import(FromInst)
+        if (Expected<RecordDecl *> ToInstOrErr = import(FromInst))
 #else
-            Expected<CXXRecordDecl *> ToInstOrErr = import(FromInst)
+        if (Expected<CXXRecordDecl *> ToInstOrErr = import(FromInst))
 #endif
-        )
-        D2CXX->setInstantiationOfMemberClass(*ToInstOrErr, SK);
+          D2CXX->setInstantiationOfMemberClass(*ToInstOrErr, SK);
         else
           return ToInstOrErr.takeError();
 
@@ -4307,12 +4305,12 @@ ExpectedDecl ASTNodeImporter::VisitFunctionDecl(FunctionDecl *D) {
             ToFunction, D, Importer.getToContext(), DC, ToInnerLocStart,
             NameInfo, T, TInfo, D->getStorageClass(), D->UsesFPIntrin(),
             D->isInlineSpecified(), D->hasWrittenPrototype(),
-            D->getConstexprKind(), TrailingRequiresClause
 #if ENABLE_BSC
-            ,
-            D->isAsyncSpecified()
+            D->getConstexprKind(), TrailingRequiresClause,
+            D->isAsyncSpecified()))
+#else
+            D->getConstexprKind(), TrailingRequiresClause))
 #endif
-                ))
       return ToFunction;
   }
 
@@ -4442,8 +4440,8 @@ ExpectedDecl ASTNodeImporter::VisitFunctionDecl(FunctionDecl *D) {
 
   return ToFunction;
 }
-
 #if ENABLE_BSC
+
 ExpectedDecl ASTNodeImporter::VisitBSCMethodDecl(BSCMethodDecl *D) {
   return VisitFunctionDecl(D);
 }
@@ -7295,7 +7293,6 @@ ExpectedStmt ASTNodeImporter::VisitCompoundStmt(CompoundStmt *S) {
 
   FPOptionsOverride FPO =
       S->hasStoredFPFeatures() ? S->getStoredFPFeatures() : FPOptionsOverride();
-
   return CompoundStmt::Create(Importer.getToContext(), ToStmts, FPO,
                               *ToLBracLocOrErr, *ToRBracLocOrErr);
 }

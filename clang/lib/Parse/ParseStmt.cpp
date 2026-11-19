@@ -257,11 +257,12 @@ Default:
          (StmtCtx & ParsedStmtContext::AllowDeclarationsInC) !=
              ParsedStmtContext()) &&
         ((GNUAttributeLoc.isValid() && !(HaveAttrs && AllAttrsAreStmtAttrs)) ||
-         (isDeclarationStatement()
 #if ENABLE_BSC
-         && !(getLangOpts().BSC && FindUntil(tok::coloncolon))
+         (isDeclarationStatement() &&
+          !(getLangOpts().BSC && FindUntil(tok::coloncolon))))) {
+#else
+         isDeclarationStatement())) {
 #endif
-         ))) {
       SourceLocation DeclStart = Tok.getLocation(), DeclEnd;
       DeclGroupPtrTy Decl;
       if (GNUAttributeLoc.isValid()) {
@@ -302,8 +303,8 @@ Default:
       return ParseExprStatement(StmtCtx);
     }
   }
-
 #if ENABLE_BSC
+
   case tok::kw__Safe:
   case tok::kw__Unsafe: {
     Token Next = NextToken();
@@ -965,8 +966,8 @@ StmtResult Parser::ParseCaseStatement(ParsedStmtContext StmtCtx,
       if (BraceLoc.isValid())
         Diag(BraceLoc, diag::note_safe_zone_case_in_nested_braces);
     }
-#endif
 
+#endif
     // Handle all case statements.
   } while (Tok.is(tok::kw_case));
 
@@ -1043,8 +1044,8 @@ StmtResult Parser::ParseDefaultStatement(ParsedStmtContext StmtCtx) {
     Diag(ColonLoc, diag::err_unsafe_action)
         << "default statement not in top-level switch block";
   }
-#endif
 
+#endif
   DiagnoseLabelFollowedByDecl(*this, SubStmt.get());
   return Actions.ActOnDefaultStmt(DefaultLoc, ColonLoc,
                                   SubStmt.get(), getCurScope());
@@ -1068,9 +1069,9 @@ StmtResult Parser::ParseCompoundStatement(bool isStmtExpr,
     SafeZoneSpec = SZ_Unsafe;
     SafeZoneLoc = ConsumeToken();
   }
-#endif
 
-  assert(Tok.is(tok::l_brace) && "Not a compount stmt!");
+#endif
+  assert(Tok.is(tok::l_brace) && "Not a compound stmt!");
 #if ENABLE_BSC
   SourceLocation LBraceLoc = Tok.getLocation();
 #endif
@@ -1336,8 +1337,8 @@ StmtResult Parser::ParseCompoundStatementBody(bool isStmtExpr) {
           R = Actions.ActOnAttributedStmt(attrs, R.get());
       }
     }
-
 #if ENABLE_BSC
+
     if (getLangOpts().BSC && R.isUsable()) {
       // desugar for trait F *f = &a;
       if (auto *DS = dyn_cast<DeclStmt>(R.get())) {

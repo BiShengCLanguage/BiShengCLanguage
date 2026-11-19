@@ -104,8 +104,8 @@ struct OperatorType {
   OperatorType(OverloadedOperatorKind kind, SourceLocation loc)
       : Kind(kind), Loc(loc) {}
 };
-#endif
 
+#endif
 } // namespace detail
 
 /// A union of the various pointer types that can be passed to an
@@ -126,12 +126,12 @@ class ParsedAttr final
     : public AttributeCommonInfo,
       private llvm::TrailingObjects<
           ParsedAttr, ArgsUnion, detail::AvailabilityData,
-          detail::TypeTagForDatatypeData, ParsedType, detail::PropertyData
 #if ENABLE_BSC
-          ,
-          detail::OperatorType
+          detail::TypeTagForDatatypeData, ParsedType, detail::PropertyData,
+          detail::OperatorType> {
+#else
+          detail::TypeTagForDatatypeData, ParsedType, detail::PropertyData> {
 #endif
-          > {
   friend TrailingObjects;
 
   size_t numTrailingObjects(OverloadToken<ArgsUnion>) const { return NumArgs; }
@@ -200,8 +200,8 @@ private:
   /// True if the attribute is specified using '#pragma clang attribute'.
   LLVM_PREFERRED_TYPE(bool)
   mutable unsigned IsPragmaClangAttribute : 1;
-
 #if ENABLE_BSC
+
   /// True if this has a operator type
   bool HasOperatorType = 0;
 #endif
@@ -322,8 +322,8 @@ private:
         Info(ParsedAttrInfo::get(*this)) {
     new (&getPropertyDataBuffer()) detail::PropertyData(getterId, setterId);
   }
-
 #if ENABLE_BSC
+
   /// Constructor for bsc operator attributes.
   ParsedAttr(IdentifierInfo *attrName, SourceRange attrRange,
              AttributeScopeInfo scope, OverloadedOperatorKind kind,
@@ -677,45 +677,30 @@ public:
     AvailabilityAllocSize =
         ParsedAttr::totalSizeToAlloc<ArgsUnion, detail::AvailabilityData,
                                      detail::TypeTagForDatatypeData, ParsedType,
-                                     detail::PropertyData
 #if ENABLE_BSC
-                                     ,
-                                     detail::OperatorType
+                                     detail::PropertyData,
+                                     detail::OperatorType>(1, 1, 0, 0, 0, 0),
+#else
+                                     detail::PropertyData>(1, 1, 0, 0, 0),
 #endif
-                                     >(1, 1, 0, 0, 0
-#if ENABLE_BSC
-                                       ,
-                                       0
-#endif
-                                       ),
     TypeTagForDatatypeAllocSize =
         ParsedAttr::totalSizeToAlloc<ArgsUnion, detail::AvailabilityData,
                                      detail::TypeTagForDatatypeData, ParsedType,
-                                     detail::PropertyData
 #if ENABLE_BSC
-                                     ,
-                                     detail::OperatorType
+                                     detail::PropertyData,
+                                     detail::OperatorType>(1, 0, 1, 0, 0, 0),
+#else
+                                     detail::PropertyData>(1, 0, 1, 0, 0),
 #endif
-                                     >(1, 0, 1, 0, 0
-#if ENABLE_BSC
-                                       ,
-                                       0
-#endif
-                                       ),
     PropertyAllocSize =
         ParsedAttr::totalSizeToAlloc<ArgsUnion, detail::AvailabilityData,
                                      detail::TypeTagForDatatypeData, ParsedType,
-                                     detail::PropertyData
 #if ENABLE_BSC
-                                     ,
-                                     detail::OperatorType
+                                     detail::PropertyData,
+                                     detail::OperatorType>(0, 0, 0, 0, 1, 0),
+#else
+                                     detail::PropertyData>(0, 0, 0, 0, 1),
 #endif
-                                     >(0, 0, 0, 0, 1
-#if ENABLE_BSC
-                                       ,
-                                       0
-#endif
-                                       ),
 #if ENABLE_BSC
     OperatorAllocSize = ParsedAttr::totalSizeToAlloc<
         ArgsUnion, detail::AvailabilityData, detail::TypeTagForDatatypeData,
@@ -827,17 +812,14 @@ public:
     void *memory = allocate(
         ParsedAttr::totalSizeToAlloc<ArgsUnion, detail::AvailabilityData,
                                      detail::TypeTagForDatatypeData, ParsedType,
-                                     detail::PropertyData
 #if ENABLE_BSC
-                                     ,
-                                     detail::OperatorType
+                                     detail::PropertyData,
+                                     detail::OperatorType>(numArgs, 0, 0, 0, 0,
+                                                           0));
+#else
+                                     detail::PropertyData>(numArgs, 0, 0, 0,
+                                                           0));
 #endif
-                                     >(numArgs, 0, 0, 0, 0
-#if ENABLE_BSC
-                                       ,
-                                       0
-#endif
-                                       ));
     return add(new (memory) ParsedAttr(attrName, attrRange, scope, args,
                                        numArgs, form, ellipsisLoc));
   }
@@ -865,22 +847,17 @@ public:
     void *memory = allocate(
         ParsedAttr::totalSizeToAlloc<ArgsUnion, detail::AvailabilityData,
                                      detail::TypeTagForDatatypeData, ParsedType,
-                                     detail::PropertyData
 #if ENABLE_BSC
-                                     ,
-                                     detail::OperatorType
+                                     detail::PropertyData,
+                                     detail::OperatorType>(3, 0, 0, 0, 0, 0));
+#else
+                                     detail::PropertyData>(3, 0, 0, 0, 0));
 #endif
-                                     >(3, 0, 0, 0, 0
-#if ENABLE_BSC
-                                       ,
-                                       0
-#endif
-                                       ));
     return add(new (memory) ParsedAttr(attrName, attrRange, scope, Param1,
                                        Param2, Param3, form));
   }
-
 #if ENABLE_BSC
+
   ParsedAttr *create(IdentifierInfo *attrName, SourceRange attrRange,
                      AttributeScopeInfo scope, OverloadedOperatorKind kind,
                      ParsedAttr::Syntax syntax) {
@@ -908,17 +885,12 @@ public:
     void *memory = allocate(
         ParsedAttr::totalSizeToAlloc<ArgsUnion, detail::AvailabilityData,
                                      detail::TypeTagForDatatypeData, ParsedType,
-                                     detail::PropertyData
 #if ENABLE_BSC
-                                     ,
-                                     detail::OperatorType
+                                     detail::PropertyData,
+                                     detail::OperatorType>(0, 0, 0, 1, 0, 0));
+#else
+                                     detail::PropertyData>(0, 0, 0, 1, 0));
 #endif
-                                     >(0, 0, 0, 1, 0
-#if ENABLE_BSC
-                                       ,
-                                       0
-#endif
-                                       ));
     return add(new (memory) ParsedAttr(attrName, attrRange, scope, typeArg,
                                        formUsed, ellipsisLoc));
   }
@@ -1149,8 +1121,8 @@ public:
     addAtEnd(attr);
     return attr;
   }
-#endif
 
+#endif
   /// Add type_tag_for_datatype attribute.
   ParsedAttr *addNewTypeTagForDatatype(
       IdentifierInfo *attrName, SourceRange attrRange, AttributeScopeInfo scope,

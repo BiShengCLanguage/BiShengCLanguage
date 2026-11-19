@@ -1293,10 +1293,11 @@ void ASTContext::InitBuiltinTypes(const TargetInfo &Target,
 
   // C99 6.2.5p19.
   InitBuiltinType(VoidTy,              BuiltinType::Void);
-  // BSC
 #if ENABLE_BSC
+  // BSC
   InitBuiltinType(ThisTy, BuiltinType::This);
 #endif
+
   // C99 6.2.5p2.
   InitBuiltinType(BoolTy,              BuiltinType::Bool);
   // C99 6.2.5p3.
@@ -1382,6 +1383,7 @@ void ASTContext::InitBuiltinTypes(const TargetInfo &Target,
   if (LangOpts.BSC)
     InitBuiltinType(ThisTy, BuiltinType::This);
 #endif
+
   if (LangOpts.CPlusPlus) // C++0x 3.9.1p5, extension for C++
     InitBuiltinType(Char16Ty,           BuiltinType::Char16);
   else // C99
@@ -2523,6 +2525,7 @@ TypeInfo ASTContext::getTypeInfoImpl(const Type *T) const {
       break;
     }
 #endif
+
     const auto *RT = cast<RecordType>(TT);
     const RecordDecl *RD = RT->getDecl();
     const ASTRecordLayout &Layout = getASTRecordLayout(RD);
@@ -5559,23 +5562,20 @@ static bool NeedsInjectedClassNameType(const RecordDecl *D) {
 
 /// getInjectedClassNameType - Return the unique reference to the
 /// injected class name type for the specified templated declaration.
-QualType ASTContext::getInjectedClassNameType(
 #if ENABLE_BSC
-    RecordDecl *Decl,
+QualType ASTContext::getInjectedClassNameType(RecordDecl *Decl,
 #else
-    CXXRecordDecl *Decl,
+QualType ASTContext::getInjectedClassNameType(CXXRecordDecl *Decl,
 #endif
-    QualType TST) const {
+                                              QualType TST) const {
   assert(NeedsInjectedClassNameType(Decl));
   if (Decl->TypeForDecl) {
     assert(isa<InjectedClassNameType>(Decl->TypeForDecl));
-  } else if (
 #if ENABLE_BSC
-      RecordDecl *PrevDecl = Decl->getPreviousDecl()
+  } else if (RecordDecl *PrevDecl = Decl->getPreviousDecl()) {
 #else
-      CXXRecordDecl *PrevDecl = Decl->getPreviousDecl()
+  } else if (CXXRecordDecl *PrevDecl = Decl->getPreviousDecl()) {
 #endif
-  ) {
     assert(PrevDecl->TypeForDecl && "previous declaration has no type");
     Decl->TypeForDecl = PrevDecl->TypeForDecl;
     assert(isa<InjectedClassNameType>(Decl->TypeForDecl));
@@ -5587,8 +5587,8 @@ QualType ASTContext::getInjectedClassNameType(
   }
   return QualType(Decl->TypeForDecl, 0);
 }
-
 #if ENABLE_BSC
+
 #ifndef NDEBUG
 static bool NeedsInjectedTraitNameType(const TraitDecl *TD) {
   if (TD->getDescribedTraitTemplate())
@@ -5714,8 +5714,7 @@ QualType ASTContext::getUsingType(const UsingShadowDecl *Found,
 }
 
 QualType ASTContext::getRecordType(const RecordDecl *Decl) const {
-  if (Decl->TypeForDecl)
-    return QualType(Decl->TypeForDecl, 0);
+  if (Decl->TypeForDecl) return QualType(Decl->TypeForDecl, 0);
 
   if (const RecordDecl *PrevDecl = Decl->getPreviousDecl())
     if (PrevDecl->TypeForDecl)
@@ -5726,8 +5725,8 @@ QualType ASTContext::getRecordType(const RecordDecl *Decl) const {
   Types.push_back(newType);
   return QualType(newType, 0);
 }
-
 #if ENABLE_BSC
+
 QualType ASTContext::getTraitType(const TraitDecl *Decl) const {
   if (Decl->TypeForDecl) return QualType(Decl->TypeForDecl, 0);
 
@@ -6863,9 +6862,9 @@ QualType ASTContext::getTypeOfType(QualType tofType, TypeOfKind Kind) const {
   Types.push_back(tot);
   return QualType(tot, 0);
 }
-
 #if ENABLE_BSC
-QualType ASTContext::getConditionalType(std::optional<bool> CondResult, Expr *CondExpr, 
+
+QualType ASTContext::getConditionalType(std::optional<bool> CondResult, Expr *CondExpr,
                                         QualType CondType1, QualType CondType2) const {
   QualType Canonical;
   if (CondResult)
@@ -9853,8 +9852,8 @@ void ASTContext::getObjCEncodingForTypeImpl(QualType T, std::string &S,
 #if ENABLE_BSC
   case Type::Trait:
     return;
-#endif
 
+#endif
   case Type::BlockPointer: {
     const auto *BT = T->castAs<BlockPointerType>();
     S += "@?"; // Unlike a pointer-to-function, which is "^?".
@@ -11861,8 +11860,8 @@ QualType ASTContext::mergeFunctionTypes(QualType lhs, QualType rhs,
     // Safe and unsafe functions aren't compatible
     if (lproto->isSafe() != rproto->isSafe())
       return {};
-#endif
 
+#endif
     if (lproto->getMethodQuals() != rproto->getMethodQuals())
       return {};
 
@@ -12039,8 +12038,8 @@ QualType ASTContext::mergeTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
     LHS = LHS.getUnqualifiedType();
     RHS = RHS.getUnqualifiedType();
   }
-
 #if ENABLE_BSC
+
   // Manual 3.8.3: the sticky properties (_Owned/_Borrow, _ArrayElem) are part
   // of the type, so a mismatch is incompatible here as everywhere C
   // compatibility is consulted (_Generic, __builtin_types_compatible_p, ...).
@@ -12464,7 +12463,11 @@ bool ASTContext::mergeExtParameterInfo(
     if (SecondHasInfo)
       SecondParam = SecondFnType->getExtParameterInfo(I);
 
+#if ENABLE_BSC
     // Cannot merge unless everything except noescape matches.
+#else
+    // Cannot merge unless everything except the noescape flag matches.
+#endif
     if (FirstParam.withIsNoEscape(false) != SecondParam.withIsNoEscape(false))
       return false;
 
@@ -13219,8 +13222,8 @@ static GVALinkage basicGVALinkageForFunction(const ASTContext &Context,
        !FD->hasAttr<DLLExportAttr>()) ||
       FD->hasAttr<GNUInlineAttr>()) {
     // FIXME: This doesn't match gcc's behavior for dllexport inline functions.
-
 #if ENABLE_BSC
+
     // BSC constexpr functions are implicited-inlined, and the symbol should be externally visible.
     if (Context.getLangOpts().BSC && FD->isConstexpr())
       return External;

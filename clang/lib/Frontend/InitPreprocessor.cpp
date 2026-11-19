@@ -1542,8 +1542,8 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
   if (LangOpts.BSC) {
     Builder.defineMacro("__bishengc");
   }
-#endif
 
+#endif
   // Get other target #defines.
   TI.getTargetDefines(LangOpts, Builder);
 }

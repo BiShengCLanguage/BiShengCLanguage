@@ -552,8 +552,8 @@ void ConditionalTypeLoc::initializeLocal(ASTContext &Context,
   this->getLocalData()->ConditionalTInfo2 =
       Context.getTrivialTypeSourceInfo(getConditionalType2(), Loc);
 }
-#endif
 
+#endif
 void UnaryTransformTypeLoc::initializeLocal(ASTContext &Context,
                                        SourceLocation Loc) {
     setKWLoc(Loc);

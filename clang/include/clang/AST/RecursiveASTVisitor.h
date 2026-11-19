@@ -1058,8 +1058,8 @@ DEF_TRAVERSE_TYPE(DependentAddressSpaceType, {
 #if ENABLE_BSC
 DEF_TRAVERSE_TYPE(BSCQualifiedType,
                   { TRY_TO(TraverseType(T->getUnderlyingType())); })
-#endif
 
+#endif
 DEF_TRAVERSE_TYPE(DependentVectorType, {
   if (T->getSizeExpr())
     TRY_TO(TraverseStmt(T->getSizeExpr()));
@@ -1158,8 +1158,8 @@ DEF_TRAVERSE_TYPE(TemplateSpecializationType, {
 })
 
 DEF_TRAVERSE_TYPE(InjectedClassNameType, {})
-
 #if ENABLE_BSC
+
 DEF_TRAVERSE_TYPE(InjectedTraitNameType, {})
 #endif
 
@@ -1356,8 +1356,8 @@ DEF_TRAVERSE_TYPELOC(DependentAddressSpaceType, {
 #if ENABLE_BSC
 DEF_TRAVERSE_TYPELOC(BSCQualifiedType,
                      { TRY_TO(TraverseTypeLoc(TL.getInnerLoc())); })
-#endif
 
+#endif
 // FIXME: order? why not size expr first?
 // FIXME: base VectorTypeLoc is unfinished
 DEF_TRAVERSE_TYPELOC(DependentSizedExtVectorType, {
@@ -1482,8 +1482,8 @@ DEF_TRAVERSE_TYPELOC(TemplateSpecializationType, {
 })
 
 DEF_TRAVERSE_TYPELOC(InjectedClassNameType, {})
-
 #if ENABLE_BSC
+
 DEF_TRAVERSE_TYPELOC(InjectedTraitNameType, {})
 #endif
 
@@ -1960,8 +1960,8 @@ bool RecursiveASTVisitor<Derived>::TraverseTemplateInstantiations(
 
   return true;
 }
-#endif
 
+#endif
 template <typename Derived>
 bool RecursiveASTVisitor<Derived>::TraverseTemplateInstantiations(
     VarTemplateDecl *D) {
@@ -2137,8 +2137,8 @@ bool RecursiveASTVisitor<Derived>::TraverseTraitHelper(TraitDecl *D) {
   TRY_TO(TraverseNestedNameSpecifierLoc(D->getQualifierLoc()));
   return true;
 }
-#endif
 
+#endif
 template <typename Derived>
 bool RecursiveASTVisitor<Derived>::TraverseCXXBaseSpecifier(
     const CXXBaseSpecifier &Base) {
@@ -2161,8 +2161,8 @@ bool RecursiveASTVisitor<Derived>::TraverseCXXRecordHelper(CXXRecordDecl *D) {
 }
 
 DEF_TRAVERSE_DECL(RecordDecl, { TRY_TO(TraverseRecordHelper(D)); })
-
 #if ENABLE_BSC
+
 DEF_TRAVERSE_DECL(TraitDecl, { TRY_TO(TraverseTraitHelper(D)); })
 #endif
 
@@ -2404,8 +2404,8 @@ DEF_TRAVERSE_DECL(BSCMethodDecl, {
   ShouldVisitChildren = false;
   ReturnValue = TraverseFunctionHelper(D);
 })
-#endif
 
+#endif
 DEF_TRAVERSE_DECL(CXXDeductionGuideDecl, {
   // We skip decls_begin/decls_end, which are already covered by
   // TraverseFunctionHelper().
@@ -2458,11 +2458,11 @@ template <typename Derived>
 bool RecursiveASTVisitor<Derived>::TraverseImplTraitHelper(ImplTraitDecl *D) {
   return true;
 }
+
 #endif
-
 DEF_TRAVERSE_DECL(VarDecl, { TRY_TO(TraverseVarHelper(D)); })
-
 #if ENABLE_BSC
+
 DEF_TRAVERSE_DECL(ImplTraitDecl, { TRY_TO(TraverseImplTraitHelper(D)); })
 #endif
 

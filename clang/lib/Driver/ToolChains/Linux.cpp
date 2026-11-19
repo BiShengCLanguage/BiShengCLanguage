@@ -636,8 +636,8 @@ void Linux::AddClangBSCSystemIncludeArgs(const ArgList &DriverArgs,
   addSystemInclude(DriverArgs, CC1Args, ResourceDirBSCInclude);
   addSystemInclude(DriverArgs, CC1Args, ResourceDirBSCInclude2c);
 }
-#endif
 
+#endif
 void Linux::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
                                       ArgStringList &CC1Args) const {
   const Driver &D = getDriver();

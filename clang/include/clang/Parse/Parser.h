@@ -355,24 +355,24 @@ public:
   /// are invalid.
   bool
   TryAnnotateTypeOrScopeToken(ImplicitTypenameContext AllowImplicitTypename =
-                                  ImplicitTypenameContext::No
 #if ENABLE_BSC
-                                  ,
-                                  QualType ExtendedTy = QualType()
+                                  ImplicitTypenameContext::No,
+                              QualType ExtendedTy = QualType());
+#else
+                                  ImplicitTypenameContext::No);
 #endif
-  );
 
   /// Try to annotate a type or scope token, having already parsed an
   /// optional scope specifier. \p IsNewScope should be \c true unless the scope
   /// specifier was extracted from an existing tok::annot_cxxscope annotation.
   bool TryAnnotateTypeOrScopeTokenAfterScopeSpec(
       CXXScopeSpec &SS, bool IsNewScope,
-      ImplicitTypenameContext AllowImplicitTypename
 #if ENABLE_BSC
-      ,
-      QualType ExtendedTy = QualType()
+      ImplicitTypenameContext AllowImplicitTypename,
+      QualType ExtendedTy = QualType());
+#else
+      ImplicitTypenameContext AllowImplicitTypename);
 #endif
-  );
 
   /// TryAnnotateScopeToken - Like TryAnnotateTypeOrScopeToken but only
   /// annotates C++ scope specifiers and template-ids.  This returns
@@ -384,11 +384,11 @@ public:
   bool TryAnnotateCXXScopeToken(bool EnteringContext = false);
 
   bool MightBeCXXScopeToken() {
-    return (getLangOpts().CPlusPlus
 #if ENABLE_BSC
-            || getLangOpts().BSC
+    return (getLangOpts().CPlusPlus || getLangOpts().BSC) &&
+#else
+    return getLangOpts().CPlusPlus &&
 #endif
-            ) &&
            (Tok.is(tok::identifier) || Tok.is(tok::coloncolon) ||
             (Tok.is(tok::annot_template_id) &&
              NextToken().is(tok::coloncolon)) ||
@@ -801,8 +801,8 @@ private:
   /// cleanup pool so that it gets destroyed when parsing the current top level
   /// declaration is finished.
   TemplateIdAnnotation *takeTemplateIdAnnotation(const Token &tok);
-
 #if ENABLE_BSC
+
   /// Judge whether there is a \param FindToken before StopTokens.
   bool FindUntil(tok::TokenKind FindToken);
 #endif
@@ -1929,8 +1929,8 @@ private:
   void ParseConditionalSpecifier(DeclSpec &DS);
   bool HandleBSCUnknownTypeName(DeclSpec &DS);
   bool IsSupportedOverloadType(OverloadedOperatorKind Op);
-#endif
 
+#endif
   /// Determine whether we're looking at something that might be a declarator
   /// in a simple-declaration. If it can't possibly be a declarator, maybe
   /// diagnose a missing semicolon after a prior tag definition in the decl
@@ -2772,12 +2772,12 @@ private:
   ///
   void ParseFunctionDeclarator(Declarator &D, ParsedAttributes &FirstArgAttrs,
                                BalancedDelimiterTracker &Tracker,
-                               bool IsAmbiguous, bool RequiresArg = false
 #if ENABLE_BSC
-                               ,
-                               bool isTraitMem = false
+                               bool IsAmbiguous, bool RequiresArg = false,
+                               bool isTraitMem = false);
+#else
+                               bool IsAmbiguous, bool RequiresArg = false);
 #endif
-  );
   void InitCXXThisScopeForDeclaratorIfRelevant(
       const Declarator &D, const DeclSpec &DS,
       std::optional<Sema::CXXThisScopeRAII> &ThisScope);
@@ -2856,13 +2856,13 @@ private:
   void ParseParameterDeclarationClause(
       DeclaratorContext DeclaratorContext, ParsedAttributes &attrs,
       SmallVectorImpl<DeclaratorChunk::ParamInfo> &ParamInfo,
-      SourceLocation &EllipsisLoc, bool IsACXXFunctionDeclaration = false
 #if ENABLE_BSC
-      ,
+      SourceLocation &EllipsisLoc, bool IsACXXFunctionDeclaration = false,
       QualType ExtendedType = QualType(), bool isTraitMem = false,
-      bool isDestructor = false
+      bool isDestructor = false);
+#else
+      SourceLocation &EllipsisLoc, bool IsACXXFunctionDeclaration = false);
 #endif
-  );
 
   /// \verbatim
   /// [C90]   direct-declarator '[' constant-expression[opt] ']'
@@ -4573,12 +4573,12 @@ private:
   //===--------------------------------------------------------------------===//
   // C++ Expressions
   ExprResult tryParseCXXIdExpression(CXXScopeSpec &SS, bool isAddressOfOperand,
-                                     Token &Replacement
 #if ENABLE_BSC
-                                     ,
-                                     QualType T = QualType()
+                                     Token &Replacement,
+                                     QualType T = QualType());
+#else
+                                     Token &Replacement);
 #endif
-  );
 
   ExprResult tryParseCXXPackIndexingExpression(ExprResult PackIdExpression);
   ExprResult ParseCXXPackIndexingExpression(ExprResult PackIdExpression);
@@ -4629,12 +4629,12 @@ private:
   /// contexts, the only place where a qualified-id naming a non-static class
   /// member may appear.
   ///
-  ExprResult ParseCXXIdExpression(bool isAddressOfOperand = false
 #if ENABLE_BSC
-                                  ,
-                                  QualType T = QualType()
+  ExprResult ParseCXXIdExpression(bool isAddressOfOperand = false,
+                                  QualType T = QualType());
+#else
+  ExprResult ParseCXXIdExpression(bool isAddressOfOperand = false);
 #endif
-  );
 
   // Are the two tokens adjacent in the same source file?
   bool areTokensAdjacent(const Token &A, const Token &B);
@@ -4722,8 +4722,8 @@ private:
 
     return false;
   }
-#endif
 
+#endif
   /// \returns true if there was an error parsing a scope specifier
   bool ParseOptionalCXXScopeSpecifier(
       CXXScopeSpec &SS, ParsedType ObjectType, bool ObjectHasErrors,
@@ -4731,8 +4731,8 @@ private:
       bool IsTypename = false, const IdentifierInfo **LastII = nullptr,
       bool OnlyNamespace = false, bool InUsingDeclaration = false,
       bool Disambiguation = false);
-
 #if ENABLE_BSC
+
   bool ParseOptionalBSCGenericSpecifier(
       CXXScopeSpec &SS, ParsedType ObjectType, bool ObjectHasErrors,
       bool EnteringContext, bool IsTemplated,
@@ -7329,8 +7329,8 @@ private:
 
 #if ENABLE_BSC
   void HandlePragmaSafe();
-#endif
 
+#endif
   ///@}
 
   //
@@ -8216,8 +8216,8 @@ private:
       ParsedAttributes &AccessAttrs, AccessSpecifier AS,
       const SmallVectorImpl<Token> &PrefixToks,
       const SmallVectorImpl<Token> &AngleToks, const Token &SuffixTok);
-#endif
 
+#endif
   /// Parse a single declaration that declares a template,
   /// template specialization, or explicit instantiation of a template.
   ///
@@ -8897,8 +8897,8 @@ private:
 
 #if ENABLE_BSC
   bool isBSCTemplateDecl();
-#endif
 
+#endif
   // "Tentative parsing" functions, used for disambiguation. If a parsing error
   // is encountered they will return TPResult::Error.
   // Returning TPResult::True/False indicates that the ambiguity was

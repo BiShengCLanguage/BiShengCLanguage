@@ -2029,7 +2029,11 @@ void CXXRecordDecl::removeConversion(const NamedDecl *ConvDecl) {
   llvm_unreachable("conversion not found in set!");
 }
 
-#if !ENABLE_BSC
+#if ENABLE_BSC
+  // BSC: the template/instantiation accessors live on the generalized
+  // RecordDecl (see Decl.cpp); these CXXRecordDecl definitions are
+  // upstream-only.
+#else
 CXXRecordDecl *CXXRecordDecl::getInstantiatedFromMemberClass() const {
   if (MemberSpecializationInfo *MSInfo = getMemberSpecializationInfo())
     return cast<CXXRecordDecl>(MSInfo->getInstantiatedFrom());

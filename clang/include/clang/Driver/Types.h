@@ -83,8 +83,8 @@ namespace types {
 #if ENABLE_BSC
   /// isBSC - Is this a "BSC" input (BSC sources and headers).
   bool isBSC(ID Id);
-#endif
 
+#endif
   /// Is this LLVM IR.
   bool isLLVMIR(ID Id);
 

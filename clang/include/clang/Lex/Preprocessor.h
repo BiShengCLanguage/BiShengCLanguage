@@ -1977,6 +1977,7 @@ public:
   /// Returns true if incremental processing is enabled
   bool isIncrementalProcessingEnabled() const { return IncrementalProcessing; }
 
+#if ENABLE_BSC
   /// No pending cache, no live CurLexer, and no CurTokenLexer (the latter
   /// would indicate macro expansion in flight).
   bool isCurrentLexerExhaustedAfterCache() const {
@@ -1985,6 +1986,7 @@ public:
     return !CurLexer && !CurTokenLexer;
   }
 
+#endif
   /// Enables the incremental processing
   void enableIncrementalProcessing(bool value = true) {
     IncrementalProcessing = value;

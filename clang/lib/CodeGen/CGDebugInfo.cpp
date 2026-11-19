@@ -1473,8 +1473,8 @@ uint64_t CGDebugInfo::collectDefaultElementTypesForBlockPointer(
 
   return FieldOffset;
 }
-
 #if ENABLE_BSC
+
 llvm::DIType *CGDebugInfo::CreateType(const ConditionalType *Ty, llvm::DIFile *Unit) {
   return getOrCreateType(Ty->getUnderlyingType(), Unit);
 }

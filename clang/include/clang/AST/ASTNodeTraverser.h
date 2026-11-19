@@ -708,8 +708,8 @@ public:
       const TraitTemplateSpecializationDecl *D) {
     dumpTemplateArgumentList(D->getTemplateArgs());
   }
-#endif
 
+#endif
   void VisitClassTemplateDecl(const ClassTemplateDecl *D) {
     dumpTemplateDecl(D);
   }

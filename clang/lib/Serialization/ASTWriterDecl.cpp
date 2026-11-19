@@ -243,13 +243,14 @@ namespace clang {
       if (!GeneratingReducedBMI)
         return false;
 
-      bool IsSupportedSpec = isa<FunctionDecl, ClassTemplateSpecializationDecl,
-                                 VarTemplateSpecializationDecl>(Spec);
 #if ENABLE_BSC
-      IsSupportedSpec =
-          IsSupportedSpec || isa<TraitTemplateSpecializationDecl>(Spec);
+      assert((isa<FunctionDecl, ClassTemplateSpecializationDecl,
+                  VarTemplateSpecializationDecl>(Spec) ||
+              isa<TraitTemplateSpecializationDecl>(Spec)));
+#else
+      assert((isa<FunctionDecl, ClassTemplateSpecializationDecl,
+                  VarTemplateSpecializationDecl>(Spec)));
 #endif
-      assert(IsSupportedSpec);
 
       ArrayRef<TemplateArgument> Args;
       if (auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(Spec))
@@ -295,14 +296,16 @@ namespace clang {
     void AddFirstSpecializationDeclFromEachModule(
         const Decl *D, llvm::SmallVectorImpl<const Decl *> &SpecsInMap,
         llvm::SmallVectorImpl<const Decl *> &PartialSpecsInMap) {
-      bool IsSupportedSpec = isa<ClassTemplateSpecializationDecl>(D) ||
-                             isa<VarTemplateSpecializationDecl>(D) ||
-                             isa<FunctionDecl>(D);
 #if ENABLE_BSC
-      IsSupportedSpec =
-          IsSupportedSpec || isa<TraitTemplateSpecializationDecl>(D);
+      assert((isa<ClassTemplateSpecializationDecl>(D) ||
+              isa<VarTemplateSpecializationDecl>(D) || isa<FunctionDecl>(D) ||
+              isa<TraitTemplateSpecializationDecl>(D)) &&
+             "Must not be called with other decls");
+#else
+      assert((isa<ClassTemplateSpecializationDecl>(D) ||
+              isa<VarTemplateSpecializationDecl>(D) || isa<FunctionDecl>(D)) &&
+             "Must not be called with other decls");
 #endif
-      assert(IsSupportedSpec && "Must not be called with other decls");
       llvm::MapVector<ModuleFile *, const Decl *> Firsts;
       CollectFirstDeclFromEachModule(D, /*IncludeLocal*/ true, Firsts);
 
@@ -755,8 +758,8 @@ void ASTDeclWriter::VisitImplTraitDecl(ImplTraitDecl *D) {
   VisitDeclaratorDecl(D);
   Code = serialization::DECL_IMPL_TRAIT;
 }
-#endif
 
+#endif
 void ASTDeclWriter::VisitRecordDecl(RecordDecl *D) {
 #if ENABLE_BSC
   static_assert(DeclContext::NumRecordDeclBits == 65,
@@ -788,8 +791,8 @@ void ASTDeclWriter::VisitRecordDecl(RecordDecl *D) {
   // of CXXRecordDecl.
   if (!isa<CXXRecordDecl>(D))
     Record.push_back(D->getODRHash());
-
 #if ENABLE_BSC
+
   Record.push_back(D->isOwnedDecl());
   enum {
     CXXRecNotTemplate = 0,
@@ -987,8 +990,8 @@ void ASTDeclWriter::VisitFunctionDecl(FunctionDecl *D) {
   FunctionDeclBits.addBit(D->isDestroyingOperatorDelete());
   FunctionDeclBits.addBit(D->isTypeAwareOperatorNewOrDelete());
   Record.push_back(FunctionDeclBits);
-
 #if ENABLE_BSC
+
   BitsPacker BSCFunctionDeclBits;
   BSCFunctionDeclBits.addBit(D->isAsyncSpecified());
   Record.push_back(BSCFunctionDeclBits);
@@ -1771,7 +1774,10 @@ void ASTDeclWriter::VisitUnresolvedUsingIfExistsDecl(
 void ASTDeclWriter::VisitCXXRecordDecl(CXXRecordDecl *D) {
   VisitRecordDecl(D);
 
-#if !ENABLE_BSC
+#if ENABLE_BSC
+  // BSC: the CXXRec template-kind dispatch is written by the
+  // generalized RecordDecl path instead.
+#else
   enum {
     CXXRecNotTemplate = 0,
     CXXRecTemplate,
@@ -1834,8 +1840,8 @@ void ASTDeclWriter::VisitBSCMethodDecl(BSCMethodDecl *D) {
 
   Code = serialization::DECL_BSC_METHOD;
 }
-#endif
 
+#endif
 void ASTDeclWriter::VisitCXXMethodDecl(CXXMethodDecl *D) {
   VisitFunctionDecl(D);
   if (D->isCanonicalDecl()) {
@@ -2108,8 +2114,8 @@ void ASTDeclWriter::VisitClassTemplatePartialSpecializationDecl(
 
   Code = serialization::DECL_CLASS_TEMPLATE_PARTIAL_SPECIALIZATION;
 }
-
 #if ENABLE_BSC
+
 void ASTDeclWriter::VisitTraitTemplateDecl(TraitTemplateDecl *D) {
   VisitRedeclarableTemplateDecl(D);
 
@@ -2797,8 +2803,8 @@ void ASTWriter::WriteDeclAbbrevs() {
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // LexicalOffset
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // VisibleOffset
   DeclTraitAbbrev = Stream.EmitAbbrev(std::move(Abv));
-#endif
 
+#endif
   // Abbreviation for DECL_RECORD
   Abv = std::make_shared<BitCodeAbbrev>();
   Abv->Add(BitCodeAbbrevOp(serialization::DECL_RECORD));
@@ -3001,8 +3007,8 @@ void ASTWriter::WriteDeclAbbrevs() {
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Array));
   Abv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::VBR, 6)); // TypeLoc
   DeclImplTraitAbbrev = Stream.EmitAbbrev(std::move(Abv));
-#endif
 
+#endif
   // Abbreviation for DECL_CXX_METHOD
   DeclCXXMethodAbbrev =
       Stream.EmitAbbrev(getCXXMethodAbbrev<FunctionDecl::TK_NonTemplate>());
@@ -3017,8 +3023,8 @@ void ASTWriter::WriteDeclAbbrevs() {
   DeclDependentSpecializationCXXMethodAbbrev = Stream.EmitAbbrev(
       getCXXMethodAbbrev<
           FunctionDecl::TK_DependentFunctionTemplateSpecialization>());
-
 #if ENABLE_BSC
+
   // FIXME: I dont know why this looks like a lot of repeated code.
   // Abbreviation for DECL_BSC_METHOD
   Abv = std::make_shared<BitCodeAbbrev>();

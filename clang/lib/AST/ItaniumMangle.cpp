@@ -2613,8 +2613,8 @@ bool CXXNameMangler::mangleUnresolvedTypeOrSimpleId(QualType Ty,
   case Type::InjectedTraitName:
     mangleSourceNameWithAbiTags(cast<InjectedTraitNameType>(Ty)->getDecl());
     break;
-#endif
 
+#endif
   case Type::DependentName:
     mangleSourceName(cast<DependentNameType>(Ty)->getIdentifier());
     break;
@@ -4453,8 +4453,8 @@ void CXXNameMangler::mangleType(const BSCQualifiedType *T) {
   // BSC properties do not affect the mangled name.
   mangleType(T->getUnderlyingType());
 }
-#endif
 
+#endif
 void CXXNameMangler::mangleType(const DependentAddressSpaceType *T) {
   SplitQualType split = T->getPointeeType().split();
   mangleQualifiers(split.Quals, T);
@@ -4517,8 +4517,8 @@ void CXXNameMangler::mangleType(const InjectedClassNameType *T) {
   // this mangling, though.
   mangleType(T->getInjectedSpecializationType());
 }
-
 #if ENABLE_BSC
+
 void CXXNameMangler::mangleType(const InjectedTraitNameType *T) {
   // Mangle injected class name types as if the user had written the
   // specialization out fully.  It may not actually be possible to see

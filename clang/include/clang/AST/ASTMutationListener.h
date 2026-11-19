@@ -66,8 +66,8 @@ public:
   /// template declaration.
   virtual void AddedCXXTemplateSpecialization(const ClassTemplateDecl *TD,
                                     const ClassTemplateSpecializationDecl *D) {}
-
 #if ENABLE_BSC
+
   /// A template specialization (or partial one) was added to the
   /// template declaration.
   virtual void

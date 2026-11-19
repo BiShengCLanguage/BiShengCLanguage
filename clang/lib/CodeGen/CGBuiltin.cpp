@@ -6442,8 +6442,8 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
       ArgVal = Builder.CreatePointerCast(ArgVal, RetTy);
     return RValue::get(ArgVal);
   }
-#endif
 
+#endif
   // Some target-specific builtins can have aggregate return values, e.g.
   // __builtin_arm_mve_vld2q_u32. So if the result is an aggregate, force
   // ReturnValue to be non-null, so that the target-specific emission code can

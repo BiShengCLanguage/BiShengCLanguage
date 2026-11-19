@@ -205,8 +205,8 @@ TEST(DiagnosticTest, customErrorIsUncompilable) {
   EXPECT_EQ(Diags.getNumErrors(), 1u);
   EXPECT_EQ(Diags.getNumUncompilableErrors(), 1u);
 }
-#endif
 
+#endif
 class SuppressionMappingTest : public testing::Test {
 public:
   SuppressionMappingTest() {

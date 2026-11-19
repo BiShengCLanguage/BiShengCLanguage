@@ -325,11 +325,12 @@ ExprResult
 Parser::ParseRHSOfBinaryExpression(ExprResult LHS, prec::Level MinPrec) {
   prec::Level NextTokPrec = getBinOpPrecedence(Tok.getKind(),
                                                GreaterThanIsOperator,
-                                               getLangOpts().CPlusPlus11
 #if ENABLE_BSC
-                                               || getLangOpts().BSC
+                                               getLangOpts().CPlusPlus11 ||
+                                                   getLangOpts().BSC);
+#else
+                                               getLangOpts().CPlusPlus11);
 #endif
-                                              );
   SourceLocation ColonLoc;
 
   auto SavedType = PreferredType;
@@ -575,21 +576,20 @@ Parser::ParseRHSOfBinaryExpression(ExprResult LHS, prec::Level MinPrec) {
 ExprResult
 Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
                             TypoCorrectionTypeBehavior CorrectionBehavior,
-                            bool isVectorLiteral, bool *NotPrimaryExpression
 #if ENABLE_BSC
-                            ,
-                            QualType T
+                            bool isVectorLiteral, bool *NotPrimaryExpression,
+                            QualType T) {
+#else
+                            bool isVectorLiteral, bool *NotPrimaryExpression) {
 #endif
-) {
   bool NotCastExpr;
   ExprResult Res = ParseCastExpression(ParseKind, isAddressOfOperand,
                                        NotCastExpr, CorrectionBehavior,
-                                       isVectorLiteral, NotPrimaryExpression
 #if ENABLE_BSC
-                                       ,
-                                       T
+                                       isVectorLiteral, NotPrimaryExpression, T);
+#else
+                                       isVectorLiteral, NotPrimaryExpression);
 #endif
-  );
   if (NotCastExpr)
     Diag(Tok, diag::err_expected_expression);
   return Res;
@@ -632,8 +632,8 @@ public:
   std::unique_ptr<CorrectionCandidateCallback> clone() override {
     return std::make_unique<CastExpressionIdValidator>(*this);
   }
-
 #if ENABLE_BSC
+
   void setExtendType(const Type *ExtType) { ExtTypes.push_back(ExtType); }
   SmallVector<const Type *, 4> ExtTypes;
 #endif
@@ -749,13 +749,13 @@ ExprResult
 Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
                             bool &NotCastExpr,
                             TypoCorrectionTypeBehavior CorrectionBehavior,
-                            bool isVectorLiteral, bool *NotPrimaryExpression
 #if ENABLE_BSC
-                            ,
+                            bool isVectorLiteral, bool *NotPrimaryExpression,
                             QualType T, bool HasBSCScopeSpec,
-                            SourceLocation BL, CXXScopeSpec SS
+                            SourceLocation BL, CXXScopeSpec SS) {
+#else
+                            bool isVectorLiteral, bool *NotPrimaryExpression) {
 #endif
-) {
   ExprResult Res;
   tok::TokenKind SavedKind = Tok.getKind();
   auto SavedType = PreferredType;
@@ -912,8 +912,8 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
       NotCastExpr = true;
       return ExprError();
     }
-#endif
 
+#endif
   case tok::identifier:
   ParseIdentifier: {    // primary-expression: identifier
                         // unqualified-id: identifier
@@ -930,11 +930,11 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
 #endif
     // Turn a potentially qualified name into a annot_typename or
     // annot_cxxscope if it would be valid.  This handles things like x::y, etc.
-    if (getLangOpts().CPlusPlus
 #if ENABLE_BSC
-        || getLangOpts().BSC
+    if (getLangOpts().CPlusPlus || getLangOpts().BSC) {
+#else
+    if (getLangOpts().CPlusPlus) {
 #endif
-    ) {
       // Avoid the unnecessary parse-time lookup in the common case
       // where the syntax forbids a type.
 #if ENABLE_BSC
@@ -974,21 +974,20 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
                Next.isOneOf(tok::coloncolon, tok::less, tok::l_paren,
                             tok::l_brace)) {
         // If TryAnnotateTypeOrScopeToken annotates the token, tail recurse.
-        if (TryAnnotateTypeOrScopeToken(
 #if ENABLE_BSC
-                ImplicitTypenameContext::No, T
+        if (TryAnnotateTypeOrScopeToken(ImplicitTypenameContext::No, T))
+#else
+        if (TryAnnotateTypeOrScopeToken())
 #endif
-                ))
           return ExprError();
         if (!Tok.is(tok::identifier))
           return ParseCastExpression(ParseKind, isAddressOfOperand, NotCastExpr,
                                      CorrectionBehavior, isVectorLiteral,
-                                     NotPrimaryExpression
 #if ENABLE_BSC
-                                     ,
-                                     T
+                                     NotPrimaryExpression, T);
+#else
+                                     NotPrimaryExpression);
 #endif
-          );
       }
     }
 
@@ -1104,12 +1103,11 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
         getCurScope(), ScopeSpec, TemplateKWLoc, Name, Tok.is(tok::l_paren),
         isAddressOfOperand, &Validator,
         /*IsInlineAsmIdentifier=*/false,
-        Tok.is(tok::r_paren) ? nullptr : &Replacement
 #if ENABLE_BSC
-        ,
-        T
+        Tok.is(tok::r_paren) ? nullptr : &Replacement, T);
+#else
+        Tok.is(tok::r_paren) ? nullptr : &Replacement);
 #endif
-    );
     if (!Res.isInvalid() && Res.isUnset()) {
       UnconsumeToken(Replacement);
       return ParseCastExpression(
@@ -1288,8 +1286,8 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
       Res = Actions.ActOnCoawaitExpr(getCurScope(), CoawaitLoc, Res.get());
     return Res;
   }
-
 #if ENABLE_BSC
+
   case tok::kw__Await: { // unary-expression: 'await' cast-expression
     if (NotPrimaryExpression)
       *NotPrimaryExpression = true;
@@ -1551,12 +1549,11 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
   }
 
   case tok::kw_operator: // [C++] id-expression: operator/conversion-function-id
-    Res = ParseCXXIdExpression(isAddressOfOperand
 #if ENABLE_BSC
-                               ,
-                               T
+    Res = ParseCXXIdExpression(isAddressOfOperand, T);
+#else
+    Res = ParseCXXIdExpression(isAddressOfOperand);
 #endif
-    );
     break;
 
   case tok::coloncolon: {
@@ -1771,8 +1768,8 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
     }
     Res = TryDesugarBSCTraitAddressExpr(Res);
   }
-#endif
 
+#endif
   Res = ParsePostfixExpressionSuffix(Res);
   if (getLangOpts().OpenCL &&
       !getActions().getOpenCLOptions().isAvailableOption(
@@ -2099,15 +2096,11 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
 
       PreferredType.enterMemAccess(Actions, Tok.getLocation(), OrigLHS);
 
-      if (
 #if ENABLE_BSC
-          (
+      if ((getLangOpts().CPlusPlus || getLangOpts().BSC) && !LHS.isInvalid()) {
+#else
+      if (getLangOpts().CPlusPlus && !LHS.isInvalid()) {
 #endif
-              getLangOpts().CPlusPlus
-#if ENABLE_BSC
-              || getLangOpts().BSC)
-#endif
-          && !LHS.isInvalid()) {
         Expr *Base = OrigLHS;
         const Type* BaseType = Base->getType().getTypePtrOrNull();
         if (BaseType && Tok.is(tok::l_paren) &&

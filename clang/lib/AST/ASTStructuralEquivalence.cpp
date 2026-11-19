@@ -1413,8 +1413,8 @@ static bool IsStructurallyEquivalent(StructuralEquivalenceContext &Context,
       return false;
     break;
   }
-
 #if ENABLE_BSC
+
   case Type::InjectedTraitName: {
     const auto *Inj1 = cast<InjectedTraitNameType>(T1);
     const auto *Inj2 = cast<InjectedTraitNameType>(T2);

@@ -724,8 +724,8 @@ class InjectedTraitNameTypeLoc
 public:
   TraitDecl *getDecl() const { return getTypePtr()->getDecl(); }
 };
-#endif
 
+#endif
 /// Wrapper for source info for unresolved typename using decls.
 class UnresolvedUsingTypeLoc :
     public InheritingConcreteTypeLoc<TypeSpecTypeLoc,
@@ -767,8 +767,8 @@ class EnumTypeLoc : public InheritingConcreteTypeLoc<TagTypeLoc,
 public:
   EnumDecl *getDecl() const { return getTypePtr()->getDecl(); }
 };
-
 #if ENABLE_BSC
+
 class TraitTypeLoc
     : public InheritingConcreteTypeLoc<TagTypeLoc, TraitTypeLoc, TraitType> {
 public:
@@ -1253,8 +1253,8 @@ public:
     return getInnerLoc().getLocalSourceRange();
   }
 };
-
 #if ENABLE_BSC
+
 struct BSCQualifiedLocInfo {
   SourceLocation KeywordLoc;
 };

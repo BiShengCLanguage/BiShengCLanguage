@@ -1293,8 +1293,8 @@ void ToolChain::AddClangBSCSystemIncludeArgs(const ArgList &DriverArgs,
   addSystemInclude(DriverArgs, CC1Args, ResourceDirBSCInclude);
   addSystemInclude(DriverArgs, CC1Args, ResourceDirBSCInclude2c);
 }
-#endif
 
+#endif
 void ToolChain::addClangTargetOptions(
     const ArgList &DriverArgs, ArgStringList &CC1Args,
     Action::OffloadKind DeviceOffloadKind) const {}

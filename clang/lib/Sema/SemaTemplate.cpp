@@ -389,12 +389,11 @@ bool Sema::LookupTemplateName(LookupResult &Found, Scope *S, CXXScopeSpec &SS,
                               QualType ObjectType, bool EnteringContext,
                               RequiredTemplateKind RequiredTemplate,
                               AssumedTemplateKind *ATK,
-                              bool AllowTypoCorrection
 #if ENABLE_BSC
-                              ,
-                              QualType T
+                              bool AllowTypoCorrection, QualType T) {
+#else
+                              bool AllowTypoCorrection) {
 #endif
-) {
   if (ATK)
     *ATK = AssumedTemplateKind::None;
 
@@ -493,7 +492,7 @@ bool Sema::LookupTemplateName(LookupResult &Found, Scope *S, CXXScopeSpec &SS,
 #if ENABLE_BSC
   if (!T.isNull() && getLangOpts().BSC) {
     DeclContext *DC = nullptr;
-    if(getASTContext().BSCDeclContextMap.find(T.getCanonicalType().getTypePtr()) != 
+    if(getASTContext().BSCDeclContextMap.find(T.getCanonicalType().getTypePtr()) !=
        getASTContext().BSCDeclContextMap.end()){
       DC = getASTContext().BSCDeclContextMap[T.getCanonicalType().getTypePtr()];
     }
@@ -501,6 +500,7 @@ bool Sema::LookupTemplateName(LookupResult &Found, Scope *S, CXXScopeSpec &SS,
       LookupQualifiedName(Found, DC);
   }
 #endif
+
   if (Found.isAmbiguous())
     return false;
 
@@ -1425,8 +1425,8 @@ QualType Sema::CheckNonTypeTemplateParameterType(QualType T,
     Diag(Loc, diag::err_template_nontype_parm_bad_type) << T;
     return QualType();
   }
-#endif
 
+#endif
   // C++ [temp.param]p4:
   //
   // A non-type template-parameter shall have one of the following
@@ -1950,8 +1950,8 @@ DeclResult Sema::CheckClassTemplate(
       Previous.resolveKind();
     }
   }
-#endif
 
+#endif
   if (Previous.isAmbiguous())
     return true;
 
@@ -2223,10 +2223,10 @@ DeclResult Sema::CheckClassTemplate(
     return NewTemplate;
   }
 #endif
-
-  ClassTemplateDecl *NewTemplate = ClassTemplateDecl::Create(
-      Context, SemanticContext, NameLoc, DeclarationName(Name), TemplateParams,
-      NewClass);
+  ClassTemplateDecl *NewTemplate
+    = ClassTemplateDecl::Create(Context, SemanticContext, NameLoc,
+                                DeclarationName(Name), TemplateParams,
+                                NewClass);
 
   if (ShouldAddRedecl)
     NewTemplate->setPreviousDecl(PrevClassTemplate);
@@ -2783,8 +2783,8 @@ struct DependencyChecker : DynamicRecursiveASTVisitor {
   bool TraverseInjectedClassNameType(InjectedClassNameType *T) override {
     return TraverseType(T->getInjectedSpecializationType());
   }
-
 #if ENABLE_BSC
+
   bool TraverseInjectedTraitNameType(const InjectedTraitNameType *T) {
     return TraverseType(T->getInjectedSpecializationType());
   }
@@ -2827,12 +2827,12 @@ TemplateParameterList *Sema::MatchTemplateParametersToScopeSpecifier(
     SourceLocation DeclStartLoc, SourceLocation DeclLoc, const CXXScopeSpec &SS,
     TemplateIdAnnotation *TemplateId,
     ArrayRef<TemplateParameterList *> ParamLists, bool IsFriend,
-    bool &IsMemberSpecialization, bool &Invalid, bool SuppressDiagnostic
 #if ENABLE_BSC
-    ,
-    QualType ExtendedTy
+    bool &IsMemberSpecialization, bool &Invalid, bool SuppressDiagnostic,
+    QualType ExtendedTy) {
+#else
+    bool &IsMemberSpecialization, bool &Invalid, bool SuppressDiagnostic) {
 #endif
-) {
   IsMemberSpecialization = false;
   Invalid = false;
 
@@ -2850,7 +2850,7 @@ TemplateParameterList *Sema::MatchTemplateParametersToScopeSpecifier(
 #if ENABLE_BSC
   } else if (!ExtendedTy.isNull()) {
     DeclContext *DC = nullptr;
-    if(getASTContext().BSCDeclContextMap.find(ExtendedTy.getCanonicalType().getTypePtr()) != 
+    if(getASTContext().BSCDeclContextMap.find(ExtendedTy.getCanonicalType().getTypePtr()) !=
        getASTContext().BSCDeclContextMap.end()){
       DC = getASTContext().BSCDeclContextMap[ExtendedTy.getCanonicalType().getTypePtr()];
     }
@@ -3042,8 +3042,8 @@ TemplateParameterList *Sema::MatchTemplateParametersToScopeSpecifier(
 
         continue;
       }
-    } else if (const TemplateSpecializationType *TST =
-                   T->getAs<TemplateSpecializationType>()) {
+    } else if (const TemplateSpecializationType *TST
+                                     = T->getAs<TemplateSpecializationType>()) {
       if (TemplateDecl *Template = TST->getTemplateName().getAsTemplateDecl()) {
         ExpectedTemplateParams = Template->getTemplateParameters();
         NeedNonemptyTemplateHeader = true;
@@ -3133,14 +3133,19 @@ TemplateParameterList *Sema::MatchTemplateParametersToScopeSpecifier(
         continue;
       }
 
-      if (!SuppressDiagnostic) {
 #if ENABLE_BSC
+      if (!SuppressDiagnostic) {
         if (getLangOpts().BSC)
           continue;
-#endif
         Diag(DeclLoc, diag::err_template_spec_needs_template_parameters)
             << T << getRangeOfTypeInNestedNameSpecifier(Context, T, SS);
       }
+#else
+      if (!SuppressDiagnostic)
+        Diag(DeclLoc, diag::err_template_spec_needs_template_parameters)
+          << T
+          << getRangeOfTypeInNestedNameSpecifier(Context, T, SS);
+#endif
       Invalid = true;
       continue;
     }
@@ -4243,10 +4248,10 @@ TypeResult Sema::ActOnTagTemplateIdType(TagUseKind TUK,
     ElabTL.setElaboratedKeywordLoc(TagLoc);
   } else {
 #endif
-    Result = Context.getElaboratedType(Keyword, SS.getScopeRep(), Result);
-    ElaboratedTypeLoc ElabTL = TLB.push<ElaboratedTypeLoc>(Result);
-    ElabTL.setElaboratedKeywordLoc(TagLoc);
-    ElabTL.setQualifierLoc(SS.getWithLocInContext(Context));
+  Result = Context.getElaboratedType(Keyword, SS.getScopeRep(), Result);
+  ElaboratedTypeLoc ElabTL = TLB.push<ElaboratedTypeLoc>(Result);
+  ElabTL.setElaboratedKeywordLoc(TagLoc);
+  ElabTL.setQualifierLoc(SS.getWithLocInContext(Context));
 #if ENABLE_BSC
   }
 #endif
@@ -6333,8 +6338,8 @@ bool UnnamedLocalNoLinkageFinder::VisitBSCQualifiedType(
     const BSCQualifiedType *T) {
   return Visit(T->getUnderlyingType());
 }
-#endif
 
+#endif
 bool UnnamedLocalNoLinkageFinder::VisitVectorType(const VectorType* T) {
   return Visit(T->getElementType());
 }
@@ -6385,8 +6390,8 @@ bool UnnamedLocalNoLinkageFinder::VisitTypeOfType(const TypeOfType* T) {
 bool UnnamedLocalNoLinkageFinder::VisitConditionalType(const ConditionalType* T) {
   return Visit(T->getUnderlyingType());
 }
-#endif
 
+#endif
 bool UnnamedLocalNoLinkageFinder::VisitDecltypeType(const DecltypeType*) {
   return false;
 }
@@ -6427,8 +6432,8 @@ bool UnnamedLocalNoLinkageFinder::VisitTemplateTypeParmType(
 bool UnnamedLocalNoLinkageFinder::VisitTraitType(const TraitType *T) {
   return VisitTagDecl(T->getDecl());
 }
-#endif
 
+#endif
 bool UnnamedLocalNoLinkageFinder::VisitSubstTemplateTypeParmPackType(
                                         const SubstTemplateTypeParmPackType *) {
   return false;
@@ -6443,8 +6448,8 @@ bool UnnamedLocalNoLinkageFinder::VisitInjectedClassNameType(
                                               const InjectedClassNameType* T) {
   return VisitTagDecl(T->getDecl());
 }
-
 #if ENABLE_BSC
+
 bool UnnamedLocalNoLinkageFinder::VisitInjectedTraitNameType(
     const InjectedTraitNameType *T) {
   return VisitTagDecl(T->getDecl());

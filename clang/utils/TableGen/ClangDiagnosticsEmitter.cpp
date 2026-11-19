@@ -2252,8 +2252,8 @@ void clang::EmitClangDiagDocs(const RecordKeeper &Records, raw_ostream &OS) {
     OS << "\n";
   }
 }
-
 #if ENABLE_BSC
+
 
 //===----------------------------------------------------------------------===//
 // BSC diagnostic documentation generation (-gen-bsc-diag-docs).

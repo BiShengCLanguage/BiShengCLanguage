@@ -107,6 +107,7 @@ void Scope::Init(Scope *parent, unsigned flags) {
 #if ENABLE_BSC
   std::stack<VarDecl *>().swap(DeclsInScopeToEmitDestructorCall);
 #endif
+
   DeclsInScope.clear();
   UsingDirectives.clear();
   Entity = nullptr;

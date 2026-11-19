@@ -25,7 +25,9 @@
 #include "clang/Sema/ParsedTemplate.h"
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/SemaCodeCompletion.h"
+#if ENABLE_BSC
 #include "clang/Sema/Lookup.h"
+#endif
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
 #include <numeric>
@@ -104,8 +106,8 @@ void Parser::CheckForTemplateAndDigraph(Token &Next, ParsedType ObjectType,
   FixDigraph(*this, PP, Next, SecondToken, tok::unknown,
              /*AtDigraph*/false);
 }
-
 #if ENABLE_BSC
+
 // To judge if the syntax is a BSC template declaration.
 static bool IsBSCTemplateDeclaration(bool IsBSC,
                                      bool IsIdentifier,
@@ -446,9 +448,7 @@ bool Parser::ParseOptionalCXXScopeSpecifier(
     //   type-name '::'
     //   namespace-name '::'
     //   nested-name-specifier identifier '::'
-#if !ENABLE_BSC
-    Token Next = NextToken();
-#else
+#if ENABLE_BSC
     // Skip param list "<T>" in template function or typealias declaration:
     // "T max<T> (T a, T b) {...}"
     // "typedef S_T<T> = struct S<T>;"
@@ -499,8 +499,9 @@ bool Parser::ParseOptionalCXXScopeSpecifier(
     } else {
       Next = NextToken();
     }
+#else
+    Token Next = NextToken();
 #endif
-
     Sema::NestedNameSpecInfo IdInfo(&II, Tok.getLocation(), Next.getLocation(),
                                     ObjectType);
 
@@ -898,16 +899,15 @@ bool Parser::ParseOptionalBSCGenericSpecifier(
 
   return false;
 }
-#endif
 
+#endif
 ExprResult Parser::tryParseCXXIdExpression(CXXScopeSpec &SS,
                                            bool isAddressOfOperand,
-                                           Token &Replacement
 #if ENABLE_BSC
-                                           ,
-                                           QualType T
+                                           Token &Replacement, QualType T) {
+#else
+                                           Token &Replacement) {
 #endif
-) {
   ExprResult E;
 
   // We may have already annotated this id-expression.
@@ -961,12 +961,11 @@ ExprResult Parser::tryParseCXXIdExpression(CXXScopeSpec &SS,
     E = Actions.ActOnIdExpression(
         getCurScope(), SS, TemplateKWLoc, Name, Tok.is(tok::l_paren),
         isAddressOfOperand, /*CCC=*/nullptr, /*IsInlineAsmIdentifier=*/false,
-        &Replacement
 #if ENABLE_BSC
-        ,
-        T
+        &Replacement, T);
+#else
+        &Replacement);
 #endif
-    );
     break;
   }
 
@@ -1002,12 +1001,11 @@ Parser::tryParseCXXPackIndexingExpression(ExprResult PackIdExpression) {
   return E;
 }
 
-ExprResult Parser::ParseCXXIdExpression(bool isAddressOfOperand
 #if ENABLE_BSC
-                                        ,
-                                        QualType T
+ExprResult Parser::ParseCXXIdExpression(bool isAddressOfOperand, QualType T) {
+#else
+ExprResult Parser::ParseCXXIdExpression(bool isAddressOfOperand) {
 #endif
-) {
   // qualified-id:
   //   '::'[opt] nested-name-specifier 'template'[opt] unqualified-id
   //   '::' unqualified-id
@@ -1019,12 +1017,11 @@ ExprResult Parser::ParseCXXIdExpression(bool isAddressOfOperand
 
   Token Replacement;
   ExprResult Result =
-      tryParseCXXIdExpression(SS, isAddressOfOperand, Replacement
 #if ENABLE_BSC
-                              ,
-                              T
+      tryParseCXXIdExpression(SS, isAddressOfOperand, Replacement, T);
+#else
+      tryParseCXXIdExpression(SS, isAddressOfOperand, Replacement);
 #endif
-      );
   if (Result.isUnset()) {
     // If the ExprResult is valid but null, then typo correction suggested a
     // keyword replacement that needs to be reparsed.
@@ -2819,6 +2816,7 @@ bool Parser::ParseUnqualifiedIdOperator(CXXScopeSpec &SS, bool EnteringContext,
   }
 
 #endif
+
   if (Op != OO_None) {
     // We have parsed an operator-function-id.
     Result.setOperatorFunctionId(KeywordLoc, Op, SymbolLocations);
@@ -2995,8 +2993,8 @@ bool Parser::ParseUnqualifiedId(CXXScopeSpec &SS, ParsedType ObjectType,
           return true;
         }
       }
-#endif
 
+#endif
       // If we're not in C++, only identifiers matter. Record the
       // identifier and return.
       Result.setIdentifier(Id, IdLoc);
@@ -3136,12 +3134,11 @@ bool Parser::ParseUnqualifiedId(CXXScopeSpec &SS, ParsedType ObjectType,
     return false;
   }
 
-  if ((getLangOpts().CPlusPlus
-
 #if ENABLE_BSC
-       || getLangOpts().BSC
+  if ((getLangOpts().CPlusPlus || getLangOpts().BSC) &&
+#else
+  if (getLangOpts().CPlusPlus &&
 #endif
-       ) &&
       (AllowDestructorName || SS.isSet()) && Tok.is(tok::tilde)) {
     // C++ [expr.unary.op]p10:
     //   There is an ambiguity in the unary-expression ~X(), where X is a

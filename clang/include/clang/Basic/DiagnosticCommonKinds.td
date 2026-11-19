@@ -462,10 +462,9 @@ def warn_try_not_valid_on_target : Warning<
   "target '%0' does not support exception handling;"
   " 'catch' block is ignored">,
   InGroup<OpenMPTargetException>;
+#ifdef BSC
 
 // BSC warnings and errors
-#ifdef BSC
 include "clang/Basic/BSC/DiagnosticBSCCommonKinds.td"
 #endif
-
 }

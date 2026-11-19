@@ -258,9 +258,9 @@ PUNCTUATOR(at,                  "@")
 // CUDA support.
 PUNCTUATOR(lesslessless,          "<<<")
 PUNCTUATOR(greatergreatergreater, ">>>")
+#if ENABLE_BSC
 
 // BSC support
-#if ENABLE_BSC
 PUNCTUATOR(ampmut,            "&_Mut")
 PUNCTUATOR(ampconst,          "&_Const")
 #endif
@@ -297,7 +297,9 @@ PUNCTUATOR(ampconst,          "&_Const")
 //   HALFSUPPORT - This is a keyword if 'half' is a built-in type
 //   WCHARSUPPORT - This is a keyword if 'wchar_t' is a built-in type
 //   CHAR8SUPPORT - This is a keyword if 'char8_t' is a built-in type
+#if ENABLE_BSC
 //   KEYBSC     - This is a keyword introduced to BSC
+#endif
 //   KEYFIXEDPOINT - This is a keyword according to the N1169 fixed point
 //                   extension.
 //   KEYZOS - This is a keyword in C/C++ on z/OS
@@ -422,13 +424,16 @@ CXX11_KEYWORD(char16_t              , KEYNOMS18)
 CXX11_KEYWORD(char32_t              , KEYNOMS18)
 #if ENABLE_BSC
 CXX11_KEYWORD(constexpr             , KEYC23|KEYBSC)
-CXX11_KEYWORD(nullptr               , KEYC23|KEYBSC)
 #else
 CXX11_KEYWORD(constexpr             , KEYC23)
-CXX11_KEYWORD(nullptr               , KEYC23)
 #endif
 CXX11_KEYWORD(decltype              , 0)
 CXX11_KEYWORD(noexcept              , 0)
+#if ENABLE_BSC
+CXX11_KEYWORD(nullptr               , KEYC23|KEYBSC)
+#else
+CXX11_KEYWORD(nullptr               , KEYC23)
+#endif
 CXX11_KEYWORD(static_assert         , KEYMSCOMPAT|KEYC23)
 CXX11_KEYWORD(thread_local          , KEYC23)
 
@@ -511,8 +516,8 @@ KEYWORD(_Unsafe                     , KEYBSC)
 KEYWORD(_Public                     , KEYBSC)
 KEYWORD(_Private                    , KEYBSC)
 KEYWORD(__conditional               , KEYBSC)
-#endif
 
+#endif
 // MS Extensions
 KEYWORD(__FUNCDNAME__               , KEYMS)
 KEYWORD(__FUNCSIG__                 , KEYMS)
@@ -610,6 +615,7 @@ EXPRESSION_TRAIT(__is_lvalue_expr, IsLValueExpr, KEYCXX)
 EXPRESSION_TRAIT(__is_rvalue_expr, IsRValueExpr, KEYCXX)
 
 // Embarcadero Unary Type Traits
+TYPE_TRAIT_1(__is_arithmetic, IsArithmetic, KEYCXX)
 #if ENABLE_BSC
 TYPE_TRAIT_1(__is_floating_point, IsFloatingPoint, KEYCXX|KEYBSC)
 TYPE_TRAIT_1(__is_integral, IsIntegral, KEYCXX|KEYBSC)
@@ -617,7 +623,6 @@ TYPE_TRAIT_1(__is_integral, IsIntegral, KEYCXX|KEYBSC)
 TYPE_TRAIT_1(__is_floating_point, IsFloatingPoint, KEYCXX)
 TYPE_TRAIT_1(__is_integral, IsIntegral, KEYCXX)
 #endif
-TYPE_TRAIT_1(__is_arithmetic, IsArithmetic, KEYCXX)
 TYPE_TRAIT_1(__is_complete_type, IsCompleteType, KEYCXX)
 #if ENABLE_BSC
 TYPE_TRAIT_1(__is_void, IsVoid, KEYCXX|KEYBSC)
@@ -662,6 +667,7 @@ TYPE_TRAIT_1(__is_volatile, IsVolatile, KEYCXX)
 TYPE_TRAIT_1(__is_signed, IsSigned, KEYCXX)
 TYPE_TRAIT_1(__is_unsigned, IsUnsigned, KEYCXX)
 #endif
+
 // Embarcadero Binary Type Traits
 #if ENABLE_BSC
 TYPE_TRAIT_2(__is_same, IsSame, KEYCXX|KEYBSC)

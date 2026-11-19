@@ -59,8 +59,8 @@ void FunctionScopeInfo::Clear() {
   ByrefBlockVars.clear();
   AddrLabels.clear();
 }
-
 #if ENABLE_BSC
+
 void FunctionScopeInfo::Clear(DiagnosticsEngine &Diag) {
   Clear();
   NumUncompilableErrorsAtStart = Diag.getNumUncompilableErrors();

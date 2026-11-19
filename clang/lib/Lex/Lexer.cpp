@@ -4103,8 +4103,8 @@ LexStart:
     } else if (Char == '=') {
       Kind = tok::ampequal;
       CurPtr = ConsumeChar(CurPtr, SizeTmp, Result);
-    }
 #if ENABLE_BSC
+    }
     else if (LangOpts.BSC && Char == '_' &&
              getCharAndSize(CurPtr + SizeTmp, SizeTmp2) == 'M' &&
              getCharAndSize(CurPtr + SizeTmp + SizeTmp2, SizeTmp3) == 'u' &&
@@ -4139,8 +4139,10 @@ LexStart:
             SizeTmp3, Result), SizeTmp4, Result), SizeTmp5, Result), SizeTmp6, Result);
       }
     }
-#endif
     else {
+#else
+    } else {
+#endif
       Kind = tok::amp;
     }
     break;

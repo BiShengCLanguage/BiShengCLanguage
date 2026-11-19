@@ -198,8 +198,8 @@ public:
 private:
   /// Used to determine if errors occurred in this function or block.
   DiagnosticErrorTrap ErrorTrap;
-
 #if ENABLE_BSC
+
   /// Number of errors that prevent compilation (as opposed to warnings
   /// upgraded by -Werror) that had been emitted when this scope was entered.
   unsigned NumUncompilableErrorsAtStart;
@@ -412,8 +412,8 @@ public:
 #endif
 
   virtual ~FunctionScopeInfo();
-
 #if ENABLE_BSC
+
   /// Determine whether an error that prevents compilation (as opposed to a
   /// warning upgraded by -Werror) has occurred within this function or block
   /// since the scope was entered.

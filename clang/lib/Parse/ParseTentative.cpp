@@ -13,7 +13,9 @@
 
 #include "clang/Parse/Parser.h"
 #include "clang/Sema/ParsedTemplate.h"
+#if ENABLE_BSC
 #include "clang/Sema/Lookup.h"
+#endif
 using namespace clang;
 
 bool Parser::isCXXDeclarationStatement(
@@ -885,8 +887,8 @@ Parser::TPResult Parser::TryParseDeclarator(bool mayBeAbstract,
 #if ENABLE_BSC
   if (Tok.isOneOf(tok::kw__Borrow, tok::kw__Owned, tok::kw__ArrayElem))
     ConsumeToken();
-#endif
 
+#endif
   if ((Tok.isOneOf(tok::identifier, tok::kw_operator) ||
        (Tok.is(tok::annot_cxxscope) && (NextToken().is(tok::identifier) ||
                                         NextToken().is(tok::kw_operator)))) &&
@@ -979,8 +981,8 @@ Parser::TPResult Parser::TryParseDeclarator(bool mayBeAbstract,
 bool Parser::isTentativelyDeclared(IdentifierInfo *II) {
   return llvm::is_contained(TentativelyDeclaredIdentifiers, II);
 }
-
 #if ENABLE_BSC
+
 // FIXME: Refactor!
 // Check template declaration syntax in BSC:
 //   function template declaration: "T Foo<T>(T a) {..}"

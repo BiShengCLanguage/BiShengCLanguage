@@ -6960,8 +6960,8 @@ static void handleEnsureInitIfRetAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   D->addAttr(::new (S.Context)
                  EnsureInitIfRetAttr(S.Context, AL, static_cast<int>(Val)));
 }
-#endif
 
+#endif
 static void handleVTablePointerAuthentication(Sema &S, Decl *D,
                                               const ParsedAttr &AL) {
   CXXRecordDecl *Decl = cast<CXXRecordDecl>(D);
@@ -7442,7 +7442,7 @@ ProcessDeclAttribute(Sema &S, Scope *scope, Decl *D, const ParsedAttr &AL,
       handleNonNullAttr(S, D, AL);
     break;
   case ParsedAttr::AT_ReturnsNonNull:
-      handleReturnsNonNullAttr(S, D, AL);
+    handleReturnsNonNullAttr(S, D, AL);
     break;
   case ParsedAttr::AT_NoEscape:
     handleNoEscapeAttr(S, D, AL);
@@ -8003,8 +8003,8 @@ ProcessDeclAttribute(Sema &S, Scope *scope, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_EnsureInitIfRet:
     handleEnsureInitIfRetAttr(S, D, AL);
     break;
-#endif
 
+#endif
   case ParsedAttr::AT_TypeNullable:
     handleNullableTypeAttr(S, D, AL);
     break;

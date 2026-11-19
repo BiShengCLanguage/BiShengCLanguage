@@ -116,8 +116,8 @@ public:
   Expr(Expr &&) = delete;
   Expr &operator=(const Expr&) = delete;
   Expr &operator=(Expr&&) = delete;
-
 #if ENABLE_BSC
+
   // BSC bitfields are stored in ExprBitfields (Stmt.h) via the union.
   // Accessors defined in public section below.
   bool hasBSCScopeSpec() const { return ExprBits.HasBSCScopeSpec; }
@@ -605,8 +605,8 @@ public:
                                                  const FunctionDecl *FD,
                                                  SmallVectorImpl<
                                                    PartialDiagnosticAt> &Diags);
-
 #if ENABLE_BSC
+
   bool isNullExpr(ASTContext &Ctx) const;
   bool isNullabilityTrackableExpr() const;
   bool isForgetTrackableExpr() const;
@@ -5284,8 +5284,8 @@ class InitListExpr : public Expr {
   // struct initialization, for trait pointer type.
   // 0 indicates that no InitExpr has been desugared in InitListExpr.
   unsigned DesugaredIndex = 0;
-#endif
 
+#endif
 public:
   InitListExpr(const ASTContext &C, SourceLocation lbraceloc,
                ArrayRef<Expr*> initExprs, SourceLocation rbraceloc);
@@ -5313,8 +5313,8 @@ public:
   Expr * const *getInits() const {
     return reinterpret_cast<Expr * const *>(InitExprs.data());
   }
-
 #if ENABLE_BSC
+
   // When there are trait pointer types in the struct,
   // desugaring will be performed during initialization. We can use the
   // 'getDesugaredIndex' method to obtain the index to which has been desugared,

@@ -550,8 +550,8 @@ ExprResult Sema::DefaultFunctionArrayConversion(Expr *E, bool Diagnose) {
   }
   return E;
 }
-
 #if ENABLE_BSC
+
 bool Sema::isBorrowArrayDecayTypeMatch(QualType SrcArrayType,
                                        QualType DestPtrType) const {
   // return true when SrcArrayType can decay to DestPtrType as a borrow pointer
@@ -2501,8 +2501,8 @@ Sema::BuildDeclRefExpr(ValueDecl *D, QualType Ty, ExprValueKind VK,
       }
     }
   }
-#endif
 
+#endif
   DeclRefExpr *E = DeclRefExpr::Create(
       Context, NNS, TemplateKWLoc, D, RefersToCapturedVariable, NameInfo, Ty,
       VK, FoundD, TemplateArgs, getNonOdrUseReasonInCurrentContext(D));
@@ -2636,12 +2636,12 @@ bool Sema::DiagnoseDependentMemberLookup(const LookupResult &R) {
 bool Sema::DiagnoseEmptyLookup(Scope *S, CXXScopeSpec &SS, LookupResult &R,
                                CorrectionCandidateCallback &CCC,
                                TemplateArgumentListInfo *ExplicitTemplateArgs,
-                               ArrayRef<Expr *> Args, DeclContext *LookupCtx
 #if ENABLE_BSC
-                               ,
-                               QualType ET
+                               ArrayRef<Expr *> Args, DeclContext *LookupCtx,
+                               QualType ET) {
+#else
+                               ArrayRef<Expr *> Args, DeclContext *LookupCtx) {
 #endif
-) {
   DeclarationName Name = R.getLookupName();
   SourceRange NameRange = R.getLookupNameInfo().getSourceRange();
 
@@ -2710,13 +2710,13 @@ bool Sema::DiagnoseEmptyLookup(Scope *S, CXXScopeSpec &SS, LookupResult &R,
   TypoCorrection Corrected;
   if (S && (Corrected =
                 CorrectTypo(R.getLookupNameInfo(), R.getLookupKind(), S, &SS,
-                            CCC, CorrectTypoKind::ErrorRecovery, LookupCtx
 #if ENABLE_BSC
-                            ,
+                            CCC, CorrectTypoKind::ErrorRecovery, LookupCtx,
                             /*EnteringContext=*/false,
-                            /*OPT=*/nullptr, /*RecordFailure=*/true, ET
+                            /*OPT=*/nullptr, /*RecordFailure=*/true, ET))) {
+#else
+                            CCC, CorrectTypoKind::ErrorRecovery, LookupCtx))) {
 #endif
-                            ))) {
     std::string CorrectedStr(Corrected.getAsString(getLangOpts()));
     bool DroppedSpecifier =
         Corrected.WillReplaceSpecifier() && Name.getAsString() == CorrectedStr;
@@ -2906,11 +2906,12 @@ Sema::ActOnIdExpression(Scope *S, CXXScopeSpec &SS,
                         SourceLocation TemplateKWLoc, UnqualifiedId &Id,
                         bool HasTrailingLParen, bool IsAddressOfOperand,
                         CorrectionCandidateCallback *CCC,
-                        bool IsInlineAsmIdentifier, Token *KeywordReplacement
 #if ENABLE_BSC
-                        , QualType T
+                        bool IsInlineAsmIdentifier, Token *KeywordReplacement,
+                        QualType T) {
+#else
+                        bool IsInlineAsmIdentifier, Token *KeywordReplacement) {
 #endif
-) {
   assert(!(IsAddressOfOperand && HasTrailingLParen) &&
          "cannot be direct & operand and have a trailing lparen");
   if (SS.isInvalid())
@@ -2926,8 +2927,8 @@ Sema::ActOnIdExpression(Scope *S, CXXScopeSpec &SS,
   DeclarationName Name = NameInfo.getName();
   IdentifierInfo *II = Name.getAsIdentifierInfo();
   SourceLocation NameLoc = NameInfo.getLoc();
-
 #if ENABLE_BSC
+
   if (getLangOpts().BSC && SS.isSet() && !T.isNull() &&
       T->isDependentType() && !computeDeclContext(SS, false))
     return ActOnDependentIdExpression(SS, TemplateKWLoc, NameInfo,
@@ -2971,12 +2972,11 @@ Sema::ActOnIdExpression(Scope *S, CXXScopeSpec &SS,
     AssumedTemplateKind AssumedTemplate;
     if (LookupTemplateName(R, S, SS, /*ObjectType=*/QualType(),
                            /*EnteringContext=*/false, TemplateKWLoc,
-                           &AssumedTemplate
 #if ENABLE_BSC
-                           ,
-                           true, T
+                           &AssumedTemplate, true, T))
+#else
+                           &AssumedTemplate))
 #endif
-                           ))
       return ExprError();
 
     if (R.wasNotFoundInCurrentInstantiation() || SS.isInvalid())
@@ -2985,12 +2985,11 @@ Sema::ActOnIdExpression(Scope *S, CXXScopeSpec &SS,
   } else {
     bool IvarLookupFollowUp = II && !SS.isSet() && getCurMethodDecl();
     LookupParsedName(R, S, &SS, /*ObjectType=*/QualType(),
-                     /*AllowBuiltinCreation=*/!IvarLookupFollowUp
 #if ENABLE_BSC
-                     ,
-                     false, T
+                     /*AllowBuiltinCreation=*/!IvarLookupFollowUp, false, T);
+#else
+                     /*AllowBuiltinCreation=*/!IvarLookupFollowUp);
 #endif
-    );
 
     // If the result might be in a dependent base class, this is a dependent
     // id-expression.
@@ -3016,7 +3015,7 @@ Sema::ActOnIdExpression(Scope *S, CXXScopeSpec &SS,
   // This could be an implicitly declared function reference if the language
   // mode allows it as a feature.
   if (R.empty() && HasTrailingLParen && II &&
-      (getLangOpts().implicitFunctionsAllowed())) {
+      getLangOpts().implicitFunctionsAllowed()) {
     NamedDecl *D = ImplicitlyDefineFunction(NameLoc, *II, S);
     if (D) R.addDecl(D);
   }
@@ -3050,8 +3049,8 @@ Sema::ActOnIdExpression(Scope *S, CXXScopeSpec &SS,
         }
       }
     }
-#endif
 
+#endif
     if (SS.isEmpty() && getLangOpts().MSVCCompat) {
       if (Expr *E = recoverFromMSUnqualifiedLookup(*this, Context, NameInfo,
                                                    TemplateKWLoc, TemplateArgs))
@@ -3079,12 +3078,11 @@ Sema::ActOnIdExpression(Scope *S, CXXScopeSpec &SS,
     // a template name, but we happen to have always already looked up the name
     // before we get here if it must be a template name.
     if (DiagnoseEmptyLookup(S, SS, R, CCC ? *CCC : DefaultValidator, nullptr,
-                            {}, nullptr
 #if ENABLE_BSC
-                            ,
-                            T
+                            {}, nullptr, T))
+#else
+                            {}, nullptr))
 #endif
-                            ))
       return ExprError();
 
     assert(!R.empty() &&
@@ -5352,8 +5350,8 @@ ExprResult Sema::ActOnArraySubscriptExpr(Scope *S, Expr *base,
   if (getLangOpts().BSC && base->getType()->isRecordType()) {
     return CreateOverloadedArraySubscriptExpr(lbLoc, rbLoc, base, ArgExprs);
   }
-#endif
 
+#endif
   ExprResult Res =
       CreateBuiltinArraySubscriptExpr(base, lbLoc, ArgExprs.front(), rbLoc);
 
@@ -6229,12 +6227,14 @@ Sema::ConvertArgumentsForCall(CallExpr *Call, Expr *Fn,
   unsigned ExplicitObjectParameterOffset = HasExplicitObjectParameter ? 1 : 0;
   unsigned NumParams = Proto->getNumParams();
   bool Invalid = false;
+#if ENABLE_BSC
   unsigned MinArgs =
       FDecl ? FDecl->getMinRequiredArguments(
-#if ENABLE_BSC
                             Fn->hasBSCScopeSpec()
-#endif
                      ) : NumParams;
+#else
+  unsigned MinArgs = FDecl ? FDecl->getMinRequiredArguments() : NumParams;
+#endif
   unsigned FnKind = Fn->getType()->isBlockPointerType()
                        ? 1 /* block */
                        : (IsExecConfig ? 3 /* kernel function (exec config) */
@@ -6365,12 +6365,12 @@ Sema::ConvertArgumentsForCall(CallExpr *Call, Expr *Fn,
   VariadicCallType CallType = getVariadicCallType(FDecl, Proto, Fn);
 
   Invalid = GatherArgumentsForCall(Call->getExprLoc(), FDecl, Proto, 0, Args,
-                                   AllArgs, CallType
 #if ENABLE_BSC
-                                   ,
-                                   false, false, IsBSCInstanceFunc, Call
+                                   AllArgs, CallType, false, false,
+                                   IsBSCInstanceFunc, Call);
+#else
+                                   AllArgs, CallType);
 #endif
-  );
   if (Invalid)
     return true;
   unsigned TotalNumArgs = AllArgs.size();
@@ -6548,24 +6548,24 @@ Expr *Sema::InsertConstBorrowForStringLiteral(Expr *E, SourceLocation Loc) {
 
   return BorrowExpr.get();
 }
-#endif
 
+#endif
 bool Sema::GatherArgumentsForCall(SourceLocation CallLoc, FunctionDecl *FDecl,
                                   const FunctionProtoType *Proto,
                                   unsigned FirstParam, ArrayRef<Expr *> Args,
                                   SmallVectorImpl<Expr *> &AllArgs,
                                   VariadicCallType CallType, bool AllowExplicit,
-                                  bool IsListInitialization
 #if ENABLE_BSC
-                                  ,
-                                  bool IsBSCInstanceFunc, CallExpr *Call
+                                  bool IsListInitialization,
+                                  bool IsBSCInstanceFunc, CallExpr *Call) {
+#else
+                                  bool IsListInitialization) {
 #endif
-) {
   unsigned NumParams = Proto->getNumParams();
   bool Invalid = false;
   size_t ArgIx = 0;
-
 #if ENABLE_BSC
+
   // If the BSCMethod contains `this` parameter, the function is an instance
   // member function, It does not need to explicitly pass parameters when
   // calling, So we need to build an ast for `this` parameter.
@@ -6645,8 +6645,8 @@ const FunctionProtoType *FPT =
     Callee->setIsDesugaredBSCMethodCall(true);
     FirstParam = FirstParam + 1;
   }
-#endif
   
+#endif
   // Continue to check argument types (even if we have too few/many args).
   for (unsigned i = FirstParam; i < NumParams; i++) {
     QualType ProtoArgType = Proto->getParamType(i);
@@ -6686,6 +6686,7 @@ const FunctionProtoType *FPT =
         }
       }
 #endif
+
       if (RequireCompleteType(Arg->getBeginLoc(), ProtoArgType,
                               diag::err_call_incomplete_argument, Arg))
         return true;
@@ -7314,8 +7315,8 @@ ExprResult Sema::BuildCallExpr(Scope *Scope, Expr *Fn, SourceLocation LParenLoc,
                               VK_PRValue, RParenLoc, CurFPFeatureOverrides());
     }
   }
-#endif
 
+#endif
   // Check for overloaded calls.  This can happen even in C due to extensions.
   if (Fn->getType() == Context.OverloadTy) {
     OverloadExpr::FindResult find = OverloadExpr::find(Fn);
@@ -7450,8 +7451,8 @@ ExprResult Sema::BuildCallExpr(Scope *Scope, Expr *Fn, SourceLocation LParenLoc,
       }
     }
 
-#endif
 
+#endif
     if (CallingNDeclIndirectly && !checkAddressOfFunctionIsAvailable(
                                       FD, /*Complain=*/true, Fn->getBeginLoc()))
       return ExprError();
@@ -7693,8 +7694,8 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
         CallExpr::Create(Context, Fn, Args, ResultTy, VK_PRValue, RParenLoc,
                          CurFPFeatureOverrides(), NumParams, UsesADL);
   }
-
 #if ENABLE_BSC
+
   // Keep flag unchanged in transformation.
   TheCall->getCallee()->setIsDesugaredBSCMethodCall(Fn->isDesugaredBSCMethodCall());
   TheCall->getCallee()->setHasBSCScopeSpec(Fn->hasBSCScopeSpec());
@@ -7996,19 +7997,25 @@ Sema::BuildCompoundLiteralExpr(SourceLocation LParenLoc, TypeSourceInfo *TInfo,
   auto *E = new (Context) CompoundLiteralExpr(LParenLoc, TInfo, literalType, VK,
                                               LiteralExpr, IsFileScope);
   if (IsFileScope) {
+#if ENABLE_BSC
     if (!LiteralExpr->isTypeDependent() &&
         !LiteralExpr->isValueDependent() &&
         !literalType->isDependentType()) { // C99 6.5.2.5p3
       if (CheckForConstantInitializer(LiteralExpr))
         return ExprError();
-#if ENABLE_BSC
       // File-scope construction is checked independently of its receiving decl.
       if (getLangOpts().BSC &&
           getLangOpts().getNullabilityCheck() == LangOptions::NC_ALL &&
           !isUnevaluatedContext())
         CheckGlobalInit(E, E->getType(), E->getInitializer(), "");
-#endif
     }
+#else
+    if (!LiteralExpr->isTypeDependent() &&
+        !LiteralExpr->isValueDependent() &&
+        !literalType->isDependentType()) // C99 6.5.2.5p3
+      if (CheckForConstantInitializer(LiteralExpr))
+        return ExprError();
+#endif
   } else if (literalType.getAddressSpace() != LangAS::opencl_private &&
              literalType.getAddressSpace() != LangAS::Default) {
     // Embedded-C extensions to C99 6.5.2.5:
@@ -8869,8 +8876,8 @@ static QualType withCommonBSCPtrQuals(Sema &S, QualType DestPtrTy,
   }
   return S.Context.getTypeWithBSCProperties(DestPtrTy, D);
 }
-#endif
 
+#endif
 /// Checks compatibility between two pointers and return the resulting
 /// type.
 static QualType checkConditionalPointerCompatibility(Sema &S, ExprResult &LHS,
@@ -8883,8 +8890,8 @@ static QualType checkConditionalPointerCompatibility(Sema &S, ExprResult &LHS,
     // Two identical pointers types are always compatible.
     return S.Context.getCommonSugaredType(LHSTy, RHSTy);
   }
-
 #if ENABLE_BSC
+
   // Nullability alone must not defeat the identical-pointer path; either
   // branch may be the value, so a nullable side makes the composite nullable.
   if (S.getLangOpts().BSC) {
@@ -9384,8 +9391,8 @@ QualType Sema::CheckConditionalOperands(ExprResult &Cond, ExprResult &LHS,
                          RHS.get()->isTypeDependent();
   if (getLangOpts().BSC && IsTyDependent)
     return CXXCheckConditionalOperands(Cond, LHS, RHS, VK, OK, QuestionLoc);
-#endif
 
+#endif
   VK = VK_PRValue;
   OK = OK_Ordinary;
 
@@ -9741,8 +9748,8 @@ static QualType computeConditionalNullability(QualType ResTy, bool IsBin,
   // Create a new AttributedType with the new nullability kind.
   return Ctx.getAttributedType(MergedKind, ResTy, ResTy);
 }
-
 #if ENABLE_BSC
+
 static QualType computeConditionalNullabilityBSC(QualType ResTy, bool IsBin,
                                                  QualType LHSTy, QualType RHSTy,
                                                  ASTContext &Ctx) {
@@ -10216,8 +10223,8 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
   // them.
   LHSType = Context.getCanonicalType(LHSType).getUnqualifiedType();
   RHSType = Context.getCanonicalType(RHSType).getUnqualifiedType();
-
 #if ENABLE_BSC
+
   // BSC qualifier checks run before C standard checks using original types.
   if (getLangOpts().BSC) {
     QualType OrigRHSType = RHS.get()->getType();
@@ -10688,8 +10695,8 @@ static bool IsTraitEqualExpr(Sema &S, QualType DstType, QualType SrcType,
   }
   return false;
 }
-#endif
 
+#endif
 AssignConvertType Sema::CheckSingleAssignmentConstraints(QualType LHSType,
                                                          ExprResult &CallerRHS,
                                                          bool Diagnose,
@@ -10715,8 +10722,8 @@ AssignConvertType Sema::CheckSingleAssignmentConstraints(QualType LHSType,
       }
     }
   }
-
 #if ENABLE_BSC
+
   // BSC checks that emit diagnostics directly require the Diagnose guard.
   if (getLangOpts().BSC && Diagnose) {
     if (!IsSafeConversion(LHSType, RHS.get())) {
@@ -10795,8 +10802,8 @@ AssignConvertType Sema::CheckSingleAssignmentConstraints(QualType LHSType,
     if (RHS.isInvalid())
       return AssignConvertType::Incompatible;
   }
-
 #if ENABLE_BSC
+
   // Ternary / other string-like expressions may decay to `char *` before they
   // match `const char * _Borrow`; MaybeDecay only handles array-shaped sources.
   if (getLangOpts().BSC && IsStringLiteralExpr(RHS.get()) &&
@@ -10884,8 +10891,8 @@ AssignConvertType Sema::CheckSingleAssignmentConstraints(QualType LHSType,
   CastKind Kind;
   AssignConvertType result =
       CheckAssignmentConstraints(LHSType, RHS, Kind, ConvertRHS);
-
 #if ENABLE_BSC
+
   if (getLangOpts().BSC && ConvertRHS &&
       result == AssignConvertType::Compatible) {
     RHS = MaybeCreateImplicitMutableReborrow(LHSType, RHS.get());
@@ -10977,8 +10984,8 @@ QualType Sema::InvalidOperands(SourceLocation Loc, ExprResult &LHS,
          diag::note_typecheck_invalid_operands_converted)
       << 1 << RHS.get()->getType();
   }
-
 #if ENABLE_BSC
+
   if (getLangOpts().BSC && IsInEvaluatedSafeZone()) {
     if (OrigLHS.getType()->isVoidType() &&
         IsSafeZoneIncDecVoidExpr(LHS.get()))
@@ -12000,8 +12007,8 @@ static bool checkRawPtrIncDecInSafeZone(Sema &S, SourceLocation OpLoc,
   S.DiagnoseRawPtrIncDec(OpLoc, IsInc, Op);
   return false;
 }
-#endif
 
+#endif
 /// Check the validity of a binary arithmetic operation w.r.t. pointer
 /// operands.
 ///
@@ -12176,15 +12183,15 @@ static bool checkBSCPointerArithmetic(Sema &S, ExprResult &LHS,
   S.DiagnoseBSCPtrArithmetic(Loc, OpSpelling, Bad);
   return true;
 }
-#endif
 
+#endif
 // C99 6.5.6
 QualType Sema::CheckAdditionOperands(ExprResult &LHS, ExprResult &RHS,
                                      SourceLocation Loc, BinaryOperatorKind Opc,
                                      QualType* CompLHSTy) {
   checkArithmeticNull(*this, LHS, RHS, Loc, /*IsCompare=*/false);
-
 #if ENABLE_BSC
+
   if (getLangOpts().BSC &&
       checkBSCPointerArithmetic(*this, LHS, RHS, Loc,
                                 CompLHSTy ? "'+='" : "'+'"))
@@ -12314,8 +12321,8 @@ QualType Sema::CheckSubtractionOperands(ExprResult &LHS, ExprResult &RHS,
                                         SourceLocation Loc,
                                         QualType* CompLHSTy) {
   checkArithmeticNull(*this, LHS, RHS, Loc, /*IsCompare=*/false);
-
 #if ENABLE_BSC
+
   if (getLangOpts().BSC &&
       checkBSCPointerArithmetic(*this, LHS, RHS, Loc,
                                 CompLHSTy ? "'-='" : "'-'"))
@@ -12826,8 +12833,8 @@ QualType Sema::CheckShiftOperands(ExprResult &LHS, ExprResult &RHS,
   // "The type of the result is that of the promoted left operand."
   return LHSType;
 }
-
 #if ENABLE_BSC
+
 static bool isDesugaredTraitTypeComparison(Sema &S, ExprResult &LHS) {
   if (!S.getLangOpts().BSC) {
     return false;
@@ -12874,9 +12881,9 @@ static void diagnoseDistinctPointerComparison(Sema &S, SourceLocation Loc,
 #if ENABLE_BSC
       << LHSType << RHSType
 #else
-      << LHS.get()->getType() << RHS.get()->getType()
+    << LHS.get()->getType() << RHS.get()->getType()
 #endif
-      << LHS.get()->getSourceRange() << RHS.get()->getSourceRange();
+    << LHS.get()->getSourceRange() << RHS.get()->getSourceRange();
 }
 
 /// Returns false if the pointers are converted to a composite type,
@@ -13691,8 +13698,8 @@ QualType Sema::CheckCompareOperands(ExprResult &LHS, ExprResult &RHS,
         return computeResultTy();
       }
     }
-#endif
 
+#endif
     // C99 6.5.9p2 and C99 6.5.8p2
     if (Context.typesAreCompatible(LCanPointeeTy.getUnqualifiedType(),
                                    RCanPointeeTy.getUnqualifiedType())) {
@@ -13716,8 +13723,7 @@ QualType Sema::CheckCompareOperands(ExprResult &LHS, ExprResult &RHS,
                                                 /*isError*/false);
     } else {
       // Invalid
-      diagnoseDistinctPointerComparison(*this, Loc, LHS, RHS,
-                                        /*isError*/ false);
+      diagnoseDistinctPointerComparison(*this, Loc, LHS, RHS, /*isError*/false);
     }
     if (LCanPointeeTy != RCanPointeeTy) {
       // Treat NULL constant as a special case in OpenCL.
@@ -14011,8 +14017,8 @@ QualType Sema::CheckCompareOperands(ExprResult &LHS, ExprResult &RHS,
       return computeResultTy();
     }
   }
-
 #if ENABLE_BSC
+
   if (getLangOpts().BSC &&
       (LHSType->isPointerType() || LHSType->isNullPtrType()) &&
       (RHSType->isPointerType() || RHSType->isNullPtrType()))
@@ -14975,8 +14981,8 @@ static bool CheckAccessBehindConstBorrow(const Expr *E, SourceLocation Loc,
       << DiagSelect << E->getSourceRange();
   return true;
 }
-#endif
 
+#endif
 /// CheckForModifiableLvalue - Verify that E is a modifiable lvalue.  If not,
 /// emit an error and return true.  If so, return false.
 static bool CheckForModifiableLvalue(Expr *E, SourceLocation Loc, Sema &S) {
@@ -14988,8 +14994,8 @@ static bool CheckForModifiableLvalue(Expr *E, SourceLocation Loc, Sema &S) {
   if (CheckAccessBehindConstBorrow(E, Loc, S, /*IsBorrowed=*/false,
                                    /*IsReborrow=*/false))
     return true;
-#endif
 
+#endif
   SourceLocation OrigLoc = Loc;
   Expr::isModifiableLvalueResult IsLV = E->isModifiableLvalue(S.Context,
                                                               &Loc);
@@ -15004,8 +15010,8 @@ static bool CheckForModifiableLvalue(Expr *E, SourceLocation Loc, Sema &S) {
       }
     }
   }
-#endif
 
+#endif
   if (IsLV == Expr::MLV_Valid)
     return false;
 
@@ -15178,8 +15184,8 @@ QualType Sema::CheckAssignmentOperands(Expr *LHSExpr, ExprResult &RHS,
   // Verify that LHS is a modifiable lvalue, and emit error if not.
   if (CheckForModifiableLvalue(LHSExpr, Loc, *this))
     return QualType();
-
 #if ENABLE_BSC
+
   // BSC: function pointer assignment with mixed _Safe/_Unsafe redeclarations,
   // select the appropriate function declaration based on the destination type.
   if (getLangOpts().BSC && LHSExpr->getType()->isFunctionPointerType()) {
@@ -15470,8 +15476,8 @@ static QualType CheckIncrementDecrementOperand(Sema &S, Expr *Op,
     S.DiagnoseBSCPtrArithmetic(OpLoc, IsInc ? "'++'" : "'--'", Op);
     return QualType();
   }
-#endif
 
+#endif
   QualType ResType = Op->getType();
   // Atomic types can be used for increment / decrement where the non-atomic
   // versions can, so ignore the _Atomic() specifier for the purpose of
@@ -15668,8 +15674,8 @@ bool Sema::CheckUseOfCXXMethodAsAddressOfOperand(SourceLocation OpLoc,
          << DRE->getSourceRange()
          << FixItHint::CreateInsertion(DRE->getSourceRange().getBegin(), Qual);
 }
-
 #if ENABLE_BSC
+
 bool Sema::IsAddrBorrowDerefOp(ExprResult &OrigOp) {
   // Strip parentheses/implied casts and _Safe/_Unsafe wrappers so forms like
   // &_Mut (*p), &_Mut ((*(p))) and &_Mut _Unsafe(*p) all fold into
@@ -15834,8 +15840,8 @@ QualType Sema::CheckAddressOfOperand(ExprResult &OrigOp, SourceLocation OpLoc) {
   if (getLangOpts().C99) {
     // Implement C99-only parts of addressof rules.
     if (UnaryOperator* uOp = dyn_cast<UnaryOperator>(op)) {
-      if (uOp->getOpcode() == UO_Deref) {
 #if ENABLE_BSC
+      if (uOp->getOpcode() == UO_Deref) {
         // '&*P' is the address of '*P', so it never re-creates ownership;
         // nullability stays.
         if (getLangOpts().BSC) {
@@ -15845,11 +15851,16 @@ QualType Sema::CheckAddressOfOperand(ExprResult &OrigOp, SourceLocation OpLoc) {
           P.ArrayElem = false;
           return Context.getTypeWithBSCProperties(DerefTy, P);
         }
-#endif
         // Per C99 6.5.3.2, the address of a deref always returns a valid result
         // (assuming the deref expression is valid).
         return uOp->getSubExpr()->getType();
       }
+#else
+      if (uOp->getOpcode() == UO_Deref)
+        // Per C99 6.5.3.2, the address of a deref always returns a valid result
+        // (assuming the deref expression is valid).
+        return uOp->getSubExpr()->getType();
+#endif
     }
     // Technically, there should be a check for array subscript
     // expressions here, but the result of one is always an lvalue anyway.
@@ -16836,8 +16847,8 @@ static void DiagnoseOwnedPointerBinaryOp(Sema &Self, BinaryOperatorKind Opc,
   }
 }
 
-#endif
 
+#endif
 /// DiagnoseBinOpPrecedence - Emit warnings for expressions with tricky
 /// precedence.
 static void DiagnoseBinOpPrecedence(Sema &Self, BinaryOperatorKind Opc,
@@ -16890,8 +16901,8 @@ ExprResult Sema::ActOnBinOp(Scope *S, SourceLocation TokLoc,
 
   CheckInvalidBuiltinCountedByRef(LHSExpr, K);
   CheckInvalidBuiltinCountedByRef(RHSExpr, K);
-
 #if ENABLE_BSC
+
   // Handling reassignments of variable types with trait pointers:
   if (getLangOpts().BSC) {
     if (LHSExpr->getType()->hasTraitType())
@@ -16993,8 +17004,8 @@ ExprResult Sema::BuildBinOp(Scope *S, SourceLocation OpLoc,
                             Expr *RHSExpr, bool ForFoldExpression) {
   if (!LHSExpr || !RHSExpr)
     return ExprError();
-
 #if ENABLE_BSC
+
   if (getLangOpts().BSC && Opc == BO_Assign)
     CheckMoveFromBorrow(RHSExpr, RHSExpr->getExprLoc());
 #endif
@@ -17081,6 +17092,7 @@ ExprResult Sema::BuildBinOp(Scope *S, SourceLocation OpLoc,
 #if ENABLE_BSC
   if (getLangOpts().CPlusPlus || getLangOpts().BSC) {
 #else
+
   if (getLangOpts().CPlusPlus) {
 #endif
     // Otherwise, build an overloaded op if either expression is type-dependent
@@ -17382,8 +17394,8 @@ ExprResult Sema::CreateBuiltinUnaryOp(SourceLocation OpLoc,
       return Input;
     }
   }
-
 #if ENABLE_BSC
+
   // In safe zone, prefix/postfix ++/-- have void type so only side effect is used.
   // null guard: don't clobber a failed operand check (suppresses cascades).
   if (getLangOpts().BSC && IsInSafeZone() && !resultType.isNull() &&
@@ -17392,12 +17404,12 @@ ExprResult Sema::CreateBuiltinUnaryOp(SourceLocation OpLoc,
     resultType = Context.VoidTy;
     VK = VK_PRValue;
   }
-#endif
 
+#endif
   if (resultType.isNull() || Input.isInvalid())
     return ExprError();
-
 #if ENABLE_BSC
+
   if (getLangOpts().BSC && Opc == UO_AddrMutDeref) {
     auto *CO = dyn_cast<ConditionalOperator>(
         Input.get()->IgnoreParenImpCasts());
@@ -17483,8 +17495,8 @@ bool Sema::isQualifiedMemberAccess(Expr *E) {
 
   return false;
 }
-
 #if ENABLE_BSC
+
 static bool isPointerRootedInStringLiteral(const Expr *E) {
   E = E->IgnoreParenImpCasts();
   if (isa<StringLiteral>(E))
@@ -18279,8 +18291,8 @@ ExprResult Sema::BuildVAArgExpr(SourceLocation BuiltinLoc,
     return ExprError(Diag(E->getBeginLoc(), diag::err_unsafe_action)
                      << "va_arg");
   }
-#endif
 
+#endif
   // CUDA device code does not support varargs.
   if (getLangOpts().CUDA && getLangOpts().CUDAIsDevice) {
     if (const FunctionDecl *F = dyn_cast<FunctionDecl>(CurContext)) {
@@ -18613,8 +18625,8 @@ bool Sema::DiagnoseAssignmentResult(AssignConvertType ConvTy,
 
 #if ENABLE_BSC
   QualType BSCFirstType, BSCSecondType;
-#endif
 
+#endif
   switch (ConvTy) {
   case AssignConvertType::Compatible:
     DiagnoseAssignmentEnum(DstType, SrcType, SrcExpr);
@@ -18664,11 +18676,12 @@ bool Sema::DiagnoseAssignmentResult(AssignConvertType ConvTy,
       return false;
     }
 #endif
-    if (getLangOpts().CPlusPlus
 #if ENABLE_BSC
-        || IsInEvaluatedSafeZone() || DstType->isSafeFunctionOrPointer()
+    if (getLangOpts().CPlusPlus || IsInEvaluatedSafeZone() ||
+        DstType->isSafeFunctionOrPointer()) {
+#else
+    if (getLangOpts().CPlusPlus) {
 #endif
-    ) {
       DiagKind = diag::err_typecheck_convert_incompatible_function_pointer;
       isInvalid = true;
     } else {
@@ -20054,8 +20067,8 @@ void Sema::MarkFunctionReferenced(SourceLocation Loc, FunctionDecl *Func,
       !IsRecursiveCall &&
       (OdrUse == OdrUseContext::Used ||
        (NeededForConstantEvaluation && !Func->isPureVirtual()));
-
 #if ENABLE_BSC
+
   // In BSC exhaustive diagnostic mode, remember every odr-use location of an
   // implicitly instantiated function/member specialization. If instantiating
   // that specialization later fails, the diagnostic can point at all call
@@ -22347,8 +22360,8 @@ ExprResult Sema::CheckBooleanCondition(SourceLocation Loc, Expr *E,
     if (getLangOpts().BSC && IsConstexpr) {
       return CheckBSCConstexprCondition(Loc, E, IsConstexpr);
     }
-#endif
 
+#endif
     ExprResult ERes = DefaultFunctionArrayLvalueConversion(E);
     if (ERes.isInvalid())
       return ExprError();
@@ -22377,8 +22390,8 @@ Sema::ConditionResult Sema::ActOnCondition(Scope *S, SourceLocation Loc,
   // (for loop) or invalid (e.g. while loop).
   if (!SubExpr)
     return MissingOK ? ConditionResult() : ConditionError();
-
 #if ENABLE_BSC
+
   // An _Owned-returning temporary discarded in a control-flow condition leaks.
   if (getLangOpts().BSC && CheckTemporaryVarMemoryLeak(SubExpr))
     return ConditionError();

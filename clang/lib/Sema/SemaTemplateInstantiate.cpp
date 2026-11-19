@@ -1283,8 +1283,8 @@ void Sema::PrintInstantiationStack(InstantiationContextDiagFuncRef DiagFunc) {
     }
   }
 }
-
 #if ENABLE_BSC
+
 void Sema::PrintBSCInstantiationCallSites() {
   if (!getLangOpts().BSC ||
       getLangOpts().getBSCDiag() != LangOptions::BSCDiagExhaustive)
@@ -3656,15 +3656,17 @@ namespace clang {
   }
 }
 
-bool Sema::InstantiateClass(SourceLocation PointOfInstantiation,
 #if ENABLE_BSC
+bool Sema::InstantiateClass(SourceLocation PointOfInstantiation,
                             RecordDecl *Instantiation, RecordDecl *Pattern,
 #else
-                            CXXRecordDecl *Instantiation,
-                            CXXRecordDecl *Pattern,
+bool
+Sema::InstantiateClass(SourceLocation PointOfInstantiation,
+                       CXXRecordDecl *Instantiation, CXXRecordDecl *Pattern,
 #endif
-                            const MultiLevelTemplateArgumentList &TemplateArgs,
-                            TemplateSpecializationKind TSK, bool Complain) {
+                       const MultiLevelTemplateArgumentList &TemplateArgs,
+                       TemplateSpecializationKind TSK,
+                       bool Complain) {
 #if ENABLE_BSC
   RecordDecl *PatternDef = cast_or_null<RecordDecl>(Pattern->getDefinition());
   if (getLangOpts().BSC) {
@@ -3742,12 +3744,12 @@ bool Sema::InstantiateClass(SourceLocation PointOfInstantiation,
   } else if (ClassTemplateSpecializationDecl *Spec =
                  dyn_cast<ClassTemplateSpecializationDecl>(Instantiation)) {
 #else
-  if (MemberSpecializationInfo *MSInfo =
-          Instantiation->getMemberSpecializationInfo()) {
+  if (MemberSpecializationInfo *MSInfo
+        = Instantiation->getMemberSpecializationInfo()) {
     MSInfo->setTemplateSpecializationKind(TSK);
     MSInfo->setPointOfInstantiation(PointOfInstantiation);
-  } else if (ClassTemplateSpecializationDecl *Spec =
-                 dyn_cast<ClassTemplateSpecializationDecl>(Instantiation)) {
+  } else if (ClassTemplateSpecializationDecl *Spec
+        = dyn_cast<ClassTemplateSpecializationDecl>(Instantiation)) {
 #endif
     Spec->setTemplateSpecializationKind(TSK);
     Spec->setPointOfInstantiation(PointOfInstantiation);
@@ -3834,8 +3836,8 @@ bool Sema::InstantiateClass(SourceLocation PointOfInstantiation,
       return Instantiation->isInvalidDecl();
     }
   }
-#endif
 
+#endif
   bool MightHaveConstexprVirtualFunctions = false;
   for (auto *Member : Pattern->decls()) {
     // Don't instantiate members not belonging in this semantic context.
@@ -3862,15 +3864,16 @@ bool Sema::InstantiateClass(SourceLocation PointOfInstantiation,
       Instantiation->setInvalidDecl();
       continue;
     }
-    Decl *NewMember = nullptr;
 #if ENABLE_BSC
+    Decl *NewMember = nullptr;
       if (isa<BSCMethodDecl>(Member) &&
           !dyn_cast<BSCMethodDecl>(Member)->isThisDeclarationADefinition()) {
       } else {
-#endif
         NewMember = Instantiator.Visit(Member);
-#if ENABLE_BSC
       }
+#else
+
+    Decl *NewMember = Instantiator.Visit(Member);
 #endif
     if (NewMember) {
       if (FieldDecl *Field = dyn_cast<FieldDecl>(NewMember)) {
@@ -3971,11 +3974,13 @@ bool Sema::InstantiateClass(SourceLocation PointOfInstantiation,
 
   if (!Instantiation->isInvalidDecl()) {
     // Perform any dependent diagnostics from the pattern.
-    if (
 #if ENABLE_BSC
+    if (
         getLangOpts().CPlusPlus &&
-#endif
         Pattern->isDependentContext())
+#else
+    if (Pattern->isDependentContext())
+#endif
       PerformDependentDiagnostics(Pattern, TemplateArgs);
 
     // Instantiate any out-of-line class template partial
@@ -4368,7 +4373,7 @@ static ActionResult<CXXRecordDecl *> getPatternForClassTemplateSpecialization(
       Pattern = Template->getBSCTemplatedDecl();
     } else {
 #endif
-      Pattern = Template->getTemplatedDecl();
+    Pattern = Template->getTemplatedDecl();
 #if ENABLE_BSC
     }
 #endif
@@ -4393,13 +4398,16 @@ bool Sema::InstantiateClassTemplateSpecialization(
           .first != AR_Available;
 
 #if ENABLE_BSC
-  ActionResult<RecordDecl *> Pattern = getPatternForClassTemplateSpecialization(
-#else
-  ActionResult<CXXRecordDecl *> Pattern =
+  ActionResult<RecordDecl *> Pattern =
       getPatternForClassTemplateSpecialization(
-#endif
       *this, PointOfInstantiation, ClassTemplateSpec, TSK,
       PrimaryStrictPackMatch);
+#else
+  ActionResult<CXXRecordDecl *> Pattern =
+      getPatternForClassTemplateSpecialization(*this, PointOfInstantiation,
+                                               ClassTemplateSpec, TSK,
+                                               PrimaryStrictPackMatch);
+#endif
 
   if (!Pattern.isUsable())
     return Pattern.isInvalid();
@@ -4427,15 +4435,15 @@ bool Sema::InstantiateClassTemplateSpecialization(
   return Err;
 }
 
-void Sema::InstantiateClassMembers(
-    SourceLocation PointOfInstantiation,
+void
+Sema::InstantiateClassMembers(SourceLocation PointOfInstantiation,
 #if ENABLE_BSC
     RecordDecl *Instantiation,
 #else
-    CXXRecordDecl *Instantiation,
+                              CXXRecordDecl *Instantiation,
 #endif
-    const MultiLevelTemplateArgumentList &TemplateArgs,
-    TemplateSpecializationKind TSK) {
+                        const MultiLevelTemplateArgumentList &TemplateArgs,
+                              TemplateSpecializationKind TSK) {
   // FIXME: We need to notify the ASTMutationListener that we did all of these
   // things, in case we have an explicit instantiation definition in a PCM, a
   // module, or preamble, and the declaration is in an imported AST.
@@ -4823,6 +4831,7 @@ static const Decl *getCanonicalParmVarDecl(const Decl *D) {
   }
   return D;
 }
+
 llvm::PointerUnion<Decl *, LocalInstantiationScope::DeclArgumentPack *> *
 LocalInstantiationScope::getInstantiationOfIfExists(const Decl *D) {
   D = getCanonicalParmVarDecl(D);

@@ -79,13 +79,14 @@ struct PrintingPolicy {
         PrintAsCanonical(false), PrintInjectedClassNameWithArguments(true),
         UsePreferredNames(true), AlwaysIncludeTypeForTemplateArgument(false),
         CleanUglifiedParameters(false), EntireContentsOfLargeArray(true),
-        UseEnumerators(true), UseHLSLTypes(LO.HLSL)
 #if ENABLE_BSC
-        , RewriteBSC(false), MangleWithSafeQualifier(false),
-        FunctionDeclarationOnly(false), NullptrTypeInBSC(LO.BSC),
-        SuppressSafeSpecifier(false)
+        UseEnumerators(true), UseHLSLTypes(LO.HLSL), RewriteBSC(false),
+        MangleWithSafeQualifier(false), FunctionDeclarationOnly(false),
+        NullptrTypeInBSC(LO.BSC), SuppressSafeSpecifier(false) {
+  }
+#else
+        UseEnumerators(true), UseHLSLTypes(LO.HLSL) {}
 #endif
-        {}
 
   /// Adjust this printing policy for cases where it's known that we're
   /// printing C++ code (for instance, if AST dumping reaches a C++-only
@@ -96,8 +97,8 @@ struct PrintingPolicy {
     Bool = true;
     UseVoidForZeroParams = false;
   }
-
 #if ENABLE_BSC
+
   /// Adjust this printing policy for rewriting BSC code to C doe.
   void adjustForRewritingBSC() {
     Bool = false;
@@ -340,8 +341,8 @@ struct PrintingPolicy {
   /// written. When a template argument is unnamed, printing it results in
   /// invalid BSC code.
   unsigned PrintInjectedTraitNameWithArguments : 1;
-#endif
 
+#endif
   /// Whether to use C++ template preferred_name attributes when printing
   /// templates.
   LLVM_PREFERRED_TYPE(bool)
@@ -389,8 +390,8 @@ struct PrintingPolicy {
 
   /// The declarator's leading _Safe was already printed by the caller.
   unsigned SuppressSafeSpecifier : 1;
-#endif
 
+#endif
   /// Callbacks to use to allow the behavior of printing to be customized.
   const PrintingCallbacks *Callbacks = nullptr;
 };

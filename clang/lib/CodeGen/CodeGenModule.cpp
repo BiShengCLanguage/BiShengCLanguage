@@ -5705,8 +5705,8 @@ void CodeGenModule::EmitGlobalVarDefinition(const VarDecl *D,
 #if ENABLE_BSC
   if (getLangOpts().BSC && ASTTy->hasTraitType())
     return;
-#endif
 
+#endif
   // HLSL default buffer constants will be emitted during HLSLBufferDecl codegen
   if (getLangOpts().HLSL &&
       D->getType().getAddressSpace() == LangAS::hlsl_constant)
@@ -7211,7 +7211,11 @@ void CodeGenModule::EmitTopLevelDecl(Decl *D) {
   if (D->isTemplated())
     return;
 
+#if ENABLE_BSC
   // Consteval and async function shouldn't be emitted.
+#else
+  // Consteval function shouldn't be emitted.
+#endif
   if (auto *FD = dyn_cast<FunctionDecl>(D); FD && FD->isImmediateFunction())
     return;
 #if ENABLE_BSC
@@ -7499,23 +7503,25 @@ void CodeGenModule::EmitTopLevelDecl(Decl *D) {
           getContext().getTypedefType(cast<TypedefNameDecl>(D)));
     break;
 
-  case Decl::Record: {
+  case Decl::Record:
     if (CGDebugInfo *DI = getModuleDebugInfo())
       if (cast<RecordDecl>(D)->getDefinition())
         DI->EmitAndRetainType(getContext().getRecordType(cast<RecordDecl>(D)));
 #if ENABLE_BSC
-    RecordDecl *RD = cast<RecordDecl>(D);
-    for (auto *I : RD->decls()) {
-      if (isa<BSCMethodDecl>(I)) {
-        EmitTopLevelDecl(I);
-      } else if (isa<RecordDecl>(I)) {
-        if (dyn_cast<RecordDecl>(I)->isOwnedDecl())
+    {
+      RecordDecl *RD = cast<RecordDecl>(D);
+      for (auto *I : RD->decls()) {
+        if (isa<BSCMethodDecl>(I)) {
           EmitTopLevelDecl(I);
+        } else if (isa<RecordDecl>(I)) {
+          if (dyn_cast<RecordDecl>(I)->isOwnedDecl())
+            EmitTopLevelDecl(I);
+        }
       }
     }
 #endif
     break;
-  }
+
   case Decl::Enum:
     if (CGDebugInfo *DI = getModuleDebugInfo())
       if (cast<EnumDecl>(D)->getDefinition())

@@ -179,16 +179,20 @@ Parser::DeclGroupPtrTy Parser::ParseDeclarationAfterTemplate(
   }
 
   // We are parsing a member template.
-  if (Context == DeclaratorContext::Member) {
 #if ENABLE_BSC
+  if (Context == DeclaratorContext::Member) {
     if (getLangOpts().BSC) {
       return ParseBSCClassMemberDeclaration(AS, AccessAttrs, TemplateInfo,
                                             &DiagsFromTParams);
     }
-#endif
     return ParseCXXClassMemberDeclaration(AS, AccessAttrs, TemplateInfo,
                                           &DiagsFromTParams);
   }
+#else
+  if (Context == DeclaratorContext::Member)
+    return ParseCXXClassMemberDeclaration(AS, AccessAttrs, TemplateInfo,
+                                          &DiagsFromTParams);
+#endif
 
   ParsedAttributes DeclAttrs(AttrFactory);
   ParsedAttributes DeclSpecAttrs(AttrFactory);
@@ -210,12 +214,12 @@ Parser::DeclGroupPtrTy Parser::ParseDeclarationAfterTemplate(
     DeclSpecAttrs.takeAllFrom(AccessAttrs);
   }
 #endif
-
-  if (Tok.is(tok::kw_using)
 #if ENABLE_BSC
-      || (getLangOpts().BSC && Tok.is(tok::kw_typedef))
+
+  if (Tok.is(tok::kw_using) || (getLangOpts().BSC && Tok.is(tok::kw_typedef)))
+#else
+  if (Tok.is(tok::kw_using))
 #endif
-  )
     return ParseUsingDirectiveOrDeclaration(Context, TemplateInfo, DeclEnd,
                                             DeclAttrs);
 
@@ -1329,11 +1333,13 @@ ParsedTemplateArgument Parser::ParseTemplateArgument() {
     Actions, Sema::ExpressionEvaluationContext::ConstantEvaluated,
     /*LambdaContextDecl=*/nullptr,
     /*ExprContext=*/Sema::ExpressionEvaluationContextRecord::EK_TemplateArgument);
-  if (
 #if ENABLE_BSC
+  if (
     !(getLangOpts().BSC && IsBSCStaticMemberFunctionCallInTemplateArgumentList()) &&
-#endif
     isCXXTypeId(TentativeCXXTypeIdContext::AsTemplateArgument)) {
+#else
+  if (isCXXTypeId(TentativeCXXTypeIdContext::AsTemplateArgument)) {
+#endif
     TypeResult TypeArg = ParseTypeName(
         /*Range=*/nullptr, DeclaratorContext::TemplateArg);
     return Actions.ActOnTemplateTypeArgument(TypeArg);

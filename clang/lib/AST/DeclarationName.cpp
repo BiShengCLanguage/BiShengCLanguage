@@ -168,6 +168,7 @@ void DeclarationName::print(raw_ostream &OS,
   case DeclarationName::CXXOperatorName: {
     const char *OpName = getOperatorSpelling(getCXXOverloadedOperator());
     assert(OpName && "not an overloaded operator");
+
     OS << "operator";
     if (OpName[0] >= 'a' && OpName[0] <= 'z')
       OS << ' ';
@@ -393,8 +394,8 @@ DeclarationNameTable::getBSCOperatorIdentifierInfoTable(
     OverloadedOperatorKind Op) {
   return BSCOperatorNames[Op];
 }
-#endif
 
+#endif
 DeclarationNameLoc::DeclarationNameLoc(DeclarationName Name) {
   switch (Name.getNameKind()) {
   case DeclarationName::Identifier:

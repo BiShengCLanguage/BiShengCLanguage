@@ -1132,11 +1132,12 @@ bool Decl::AccessDeclContextCheck() const {
       isa<ParmVarDecl>(this) ||
       // FIXME: a ClassTemplateSpecialization or CXXRecordDecl can have
       // AS_none as access specifier.
-      isa<CXXRecordDecl>(this) || isa<LifetimeExtendedTemporaryDecl>(this)
 #if ENABLE_BSC
-      || isa<RecordDecl>(getDeclContext())
+      isa<CXXRecordDecl>(this) || isa<LifetimeExtendedTemporaryDecl>(this) ||
+      isa<RecordDecl>(getDeclContext()))
+#else
+      isa<CXXRecordDecl>(this) || isa<LifetimeExtendedTemporaryDecl>(this))
 #endif
-      )
     return true;
 
   assert(Access != AS_none &&
@@ -1828,17 +1829,17 @@ void DeclContext::addHiddenDecl(Decl *D) {
 
   // Notify a C++ record declaration that we've added a member, so it can
   // update its class-specific state.
+#if ENABLE_BSC
   // Only CXXRecordDecl supports addedMember(), Clang assume only C++
   // supports template-structure,
   //      BSC template-structure reuses CXX.. logic, each RecordDecl need to be
   //      checked.
-#if ENABLE_BSC
   if (D->getASTContext()
           .getLangOpts()
           .CPlusPlus) { // LangOpts().CPlusPlus does not work at here
 #endif
-    if (auto *Record = dyn_cast<CXXRecordDecl>(this))
-      Record->addedMember(D);
+  if (auto *Record = dyn_cast<CXXRecordDecl>(this))
+    Record->addedMember(D);
 #if ENABLE_BSC
   }
 #endif

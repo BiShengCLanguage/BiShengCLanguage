@@ -1714,11 +1714,10 @@ def HLSL202y : DiagGroup<"hlsl-202y-extensions">;
 // Warnings for HLSL Clang extensions
 def HLSLExtension : DiagGroup<"hlsl-extensions", [HLSL202y]>;
 
-// BSC warnings and errors
 #ifdef BSC
+// BSC warnings and errors
 include "clang/Basic/BSC/DiagnosticBSCGroups.td"
 #endif
-
 // Warning for mix packoffset and non-packoffset.
 def HLSLMixPackOffset : DiagGroup<"mix-packoffset">;
 

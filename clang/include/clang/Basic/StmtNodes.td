@@ -326,8 +326,8 @@ def OpenACCAsteriskSizeExpr : StmtNode<Expr>;
 
 // HLSL Constructs.
 def HLSLOutArgExpr : StmtNode<Expr>;
+#ifdef BSC
 
 // BSC Extensions.
-#ifdef BSC
 include "clang/Basic/BSC/BSCStmtNodes.td"
 #endif

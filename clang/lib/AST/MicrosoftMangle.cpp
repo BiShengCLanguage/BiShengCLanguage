@@ -3588,8 +3588,8 @@ void MicrosoftCXXNameMangler::mangleType(const BSCQualifiedType *T,
       "cannot mangle this dependent BSC-qualified type yet");
   Diags.Report(Range.getBegin(), DiagID) << Range;
 }
-#endif
 
+#endif
 void MicrosoftCXXNameMangler::mangleType(const DependentAddressSpaceType *T,
                                          Qualifiers, SourceRange Range) {
   Error(Range.getBegin(), "dependent address space type") << Range;
@@ -3665,8 +3665,8 @@ void MicrosoftCXXNameMangler::mangleType(const InjectedTraitNameType *,
                                          Qualifiers, SourceRange) {
   llvm_unreachable("Cannot mangle injected trait name type.");
 }
-#endif
 
+#endif
 void MicrosoftCXXNameMangler::mangleType(const TemplateSpecializationType *T,
                                          Qualifiers, SourceRange Range) {
   Error(Range.getBegin(), "template specialization type") << Range;
@@ -3698,8 +3698,8 @@ void MicrosoftCXXNameMangler::mangleType(const TypeOfType *T, Qualifiers,
                                          SourceRange Range) {
   Error(Range.getBegin(), "typeof(type)") << Range;
 }
-
 #if ENABLE_BSC
+
 void MicrosoftCXXNameMangler::mangleType(const ConditionalType *T, Qualifiers,
                                          SourceRange Range) {
   DiagnosticsEngine &Diags = Context.getDiags();

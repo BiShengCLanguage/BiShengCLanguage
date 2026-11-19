@@ -1050,6 +1050,7 @@ public:
     return SemaRef.Context.getConditionalType(CondRes, CondE, T1, T2);
   }
 #endif
+
   /// Build a new Enum type.
   QualType RebuildEnumType(EnumDecl *Enum) {
     return SemaRef.Context.getTypeDeclType(Enum);
@@ -1174,8 +1175,8 @@ public:
     return SemaRef.BuildQualifiedType(Underlying, Loc, Qualifiers(),
                                       /*DS=*/nullptr, P);
   }
-#endif
 
+#endif
   QualType RebuildDependentNameType(ElaboratedTypeKeyword Keyword,
                                     SourceLocation KeywordLoc,
                                     NestedNameSpecifierLoc QualifierLoc,
@@ -3067,7 +3068,8 @@ public:
   ///
   /// By default, performs semantic analysis to build the new expression.
   /// Subclasses may override this routine to provide different behavior.
-  ExprResult RebuildInitList(SourceLocation LBraceLoc, MultiExprArg Inits,
+  ExprResult RebuildInitList(SourceLocation LBraceLoc,
+                             MultiExprArg Inits,
 #if ENABLE_BSC
                              unsigned DesugaredIndex,
 #endif
@@ -4134,8 +4136,8 @@ public:
   ExprResult RebuildAwaitExpr(SourceLocation BuiltinLoc, Expr *SubExprs) {
     return getSema().BuildAwaitExpr(BuiltinLoc, SubExprs);
   }
-#endif
 
+#endif
   ExprResult RebuildRecoveryExpr(SourceLocation BeginLoc, SourceLocation EndLoc,
                                  ArrayRef<Expr *> SubExprs, QualType Type) {
     return getSema().CreateRecoveryExpr(BeginLoc, EndLoc, SubExprs, Type);
@@ -4465,23 +4467,24 @@ ExprResult TreeTransform<Derived>::TransformInitializer(Expr *Init,
   SmallVector<Expr*, 8> NewArgs;
   bool ArgChanged = false;
   if (getDerived().TransformExprs(Construct->getArgs(), Construct->getNumArgs(),
-                                  /*IsCall*/ true, NewArgs, &ArgChanged))
+                                  /*IsCall*/true, NewArgs, &ArgChanged))
     return ExprError();
 
   // If this was list initialization, revert to syntactic list form.
-  if (Construct->isListInitialization()) {
 #if ENABLE_BSC
+  if (Construct->isListInitialization()) {
     unsigned DesugaredIndex = 0;
     if (auto ILE = dyn_cast<InitListExpr>(Construct)) {
       DesugaredIndex = ILE->getDesugaredIndex();
     }
     return getDerived().RebuildInitList(Construct->getBeginLoc(), NewArgs,
                                         DesugaredIndex, Construct->getEndLoc());
+  }
 #else
+  if (Construct->isListInitialization())
     return getDerived().RebuildInitList(Construct->getBeginLoc(), NewArgs,
                                         Construct->getEndLoc());
 #endif
-  }
 
   // Build a ParenListExpr to represent anything else.
   SourceRange Parens = Construct->getParenOrBraceRange();
@@ -6950,8 +6953,8 @@ QualType TreeTransform<Derived>::TransformConditionalType(TypeLocBuilder &TLB,
   NewTL.setUnderlyingTInfo(CondResult ? New_ConditionalTypeInfo1 : New_ConditionalTypeInfo2);
   return Result;
 }
-#endif
 
+#endif
 template<typename Derived>
 QualType TreeTransform<Derived>::TransformDecltypeType(TypeLocBuilder &TLB,
                                                        DecltypeTypeLoc TL) {
@@ -7198,8 +7201,8 @@ QualType TreeTransform<Derived>::TransformTraitType(TypeLocBuilder &TLB,
 
   return Result;
 }
-#endif
 
+#endif
 template<typename Derived>
 QualType TreeTransform<Derived>::TransformEnumType(TypeLocBuilder &TLB,
                                                    EnumTypeLoc TL) {
@@ -7236,8 +7239,8 @@ QualType TreeTransform<Derived>::TransformInjectedClassNameType(
   TLB.pushTypeSpec(T).setNameLoc(TL.getNameLoc());
   return T;
 }
-
 #if ENABLE_BSC
+
 template <typename Derived>
 QualType TreeTransform<Derived>::TransformInjectedTraitNameType(
     TypeLocBuilder &TLB, InjectedTraitNameTypeLoc TL) {
@@ -7910,8 +7913,8 @@ TreeTransform<Derived>::TransformMacroQualifiedType(TypeLocBuilder &TLB,
   NewTL.setExpansionLoc(TL.getExpansionLoc());
   return Result;
 }
-
 #if ENABLE_BSC
+
 template <typename Derived>
 QualType TreeTransform<Derived>::TransformBSCQualifiedType(
     TypeLocBuilder &TLB, BSCQualifiedTypeLoc TL) {
@@ -13643,8 +13646,8 @@ TreeTransform<Derived>::TransformCallExpr(CallExpr *E) {
   Callee.get()->setHasBSCScopeSpec(E->getCallee()->hasBSCScopeSpec());
   Callee.get()->IgnoreImplicit()->setHasBSCScopeSpec(
       E->getCallee()->IgnoreImplicit()->hasBSCScopeSpec());
-#endif
 
+#endif
   // Transform arguments.
   bool ArgChanged = false;
   SmallVector<Expr*, 8> Args;
@@ -14020,7 +14023,7 @@ TreeTransform<Derived>::TransformInitListExpr(InitListExpr *E) {
                                       E->getRBraceLoc());
 }
 
-template <typename Derived>
+template<typename Derived>
 ExprResult
 TreeTransform<Derived>::TransformDesignatedInitExpr(DesignatedInitExpr *E) {
   Designation Desig;
@@ -17359,8 +17362,8 @@ ExprResult TreeTransform<Derived>::TransformAwaitExpr(AwaitExpr *E) {
 
   return getDerived().RebuildAwaitExpr(E->getBeginLoc(), SubExpr.get());
 }
-#endif
 
+#endif
 //===----------------------------------------------------------------------===//
 // Type reconstruction
 //===----------------------------------------------------------------------===//

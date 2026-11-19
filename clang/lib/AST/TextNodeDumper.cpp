@@ -2196,8 +2196,8 @@ void TextNodeDumper::VisitInjectedTraitNameType(
     const InjectedTraitNameType *T) {
   dumpDeclRef(T->getDecl());
 }
-#endif
 
+#endif
 void TextNodeDumper::VisitObjCInterfaceType(const ObjCInterfaceType *T) {
   dumpDeclRef(T->getDecl());
 }
@@ -2446,8 +2446,8 @@ void TextNodeDumper::VisitVarDecl(const VarDecl *D) {
     }
   }
 }
-
 #if ENABLE_BSC
+
 void TextNodeDumper::VisitImplTraitDecl(const ImplTraitDecl *D) {
   dumpName(D);
   dumpType(D->getType());
@@ -2746,8 +2746,8 @@ void TextNodeDumper::VisitCXXRecordDecl(const CXXRecordDecl *D) {
 void TextNodeDumper::VisitFunctionTemplateDecl(const FunctionTemplateDecl *D) {
   dumpName(D);
 }
-
 #if ENABLE_BSC
+
 void TextNodeDumper::VisitTraitTemplateDecl(const TraitTemplateDecl *D) {
   dumpName(D);
 }
@@ -3195,8 +3195,8 @@ void TextNodeDumper::VisitConvertVectorExpr(const ConvertVectorExpr *S) {
   if (S->hasStoredFPFeatures())
     printFPOptions(S->getStoredFPFeatures());
 }
-
 #if ENABLE_BSC
+
 void TextNodeDumper::VisitParenExpr(const ParenExpr *Node) {
   if (Node->getSafeZoneSpec() != SZ_None)
     OS << (Node->getSafeZoneSpec() == SZ_Safe ? " _Safe" : " _Unsafe");

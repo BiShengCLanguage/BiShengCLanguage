@@ -90,12 +90,12 @@ class DefaultTemplateArgsPolicyRAII {
 
 public:
   explicit DefaultTemplateArgsPolicyRAII(PrintingPolicy &Policy)
-      : Policy(Policy), Old(Policy.SuppressDefaultTemplateArgs)
 #if ENABLE_BSC
-        ,
-        SuppressTagKeyword(Policy.SuppressTagKeyword)
+      : Policy(Policy), Old(Policy.SuppressDefaultTemplateArgs),
+        SuppressTagKeyword(Policy.SuppressTagKeyword){
+#else
+      : Policy(Policy), Old(Policy.SuppressDefaultTemplateArgs) {
 #endif
-  {
     Policy.SuppressDefaultTemplateArgs = false;
 #if ENABLE_BSC
     // FIXME: quite hack
@@ -105,14 +105,16 @@ public:
 #endif
   }
 
+#if ENABLE_BSC
   ~DefaultTemplateArgsPolicyRAII() {
     Policy.SuppressDefaultTemplateArgs = Old;
-#if ENABLE_BSC
     if (Policy.RewriteBSC) {
       Policy.SuppressTagKeyword = SuppressTagKeyword;
     }
-#endif
   }
+#else
+  ~DefaultTemplateArgsPolicyRAII() { Policy.SuppressDefaultTemplateArgs = Old; }
+#endif
 };
 
 class ElaboratedTypePolicyRAII {
@@ -146,13 +148,12 @@ class TypePrinter {
 
 public:
   explicit TypePrinter(const PrintingPolicy &Policy, unsigned Indentation = 0)
-      : Policy(Policy), Indentation(Indentation)
 #if ENABLE_BSC
-          ,
-          SafeSpecifierPrinted(Policy.SuppressSafeSpecifier)
+      : Policy(Policy), Indentation(Indentation),
+        SafeSpecifierPrinted(Policy.SuppressSafeSpecifier){}
+#else
+      : Policy(Policy), Indentation(Indentation) {}
 #endif
-  {
-  }
 
   void print(const Type *ty, Qualifiers qs, raw_ostream &OS,
              StringRef PlaceHolder);
@@ -248,8 +249,8 @@ static void printQualifiersWithBSC(raw_ostream &OS, Qualifiers Quals,
   if (appendSpaceIfNonEmpty)
     OS << ' ';
 }
-#endif
 
+#endif
 static void AppendTypeQualList(raw_ostream &OS, unsigned TypeQuals,
                                bool HasRestrictKeyword) {
   bool appendSpace = false;
@@ -276,8 +277,8 @@ void TypePrinter::spaceBeforePlaceHolder(raw_ostream &OS) {
   if (!HasEmptyPlaceHolder)
     OS << ' ';
 }
-
 #if ENABLE_BSC
+
 static bool isTypedefType(QualType QT) {
   if (dyn_cast<TypedefType>(QT)) {
     return true;
@@ -452,8 +453,8 @@ bool TypePrinter::canPrefixQualifiers(const Type *T,
     case Type::CountAttributed:
       CanPrefixQualifiers = false;
       break;
-
 #if ENABLE_BSC
+
     case Type::BSCQualified:
       CanPrefixQualifiers =
           bscQualifiedPrintsPrefixed(cast<BSCQualifiedType>(UnderlyingType));
@@ -852,8 +853,8 @@ void TypePrinter::printDependentSizedArrayAfter(
   OS << ']';
   printAfter(T->getElementType(), OS);
 }
-
 #if ENABLE_BSC
+
 void TypePrinter::printBSCQualifiedBefore(const BSCQualifiedType *T,
                                           raw_ostream &OS) {
   // Prefixed: printBefore(const Type *, Qualifiers, ...) already emitted the
@@ -1559,8 +1560,8 @@ void TypePrinter::printConditionalBefore(const ConditionalType *T, raw_ostream &
 }
 
 void TypePrinter::printConditionalAfter(const ConditionalType *T, raw_ostream &OS) {}
-#endif
 
+#endif
 void TypePrinter::printDecltypeBefore(const DecltypeType *T, raw_ostream &OS) {
   OS << "decltype(";
   if (const Expr *E = T->getUnderlyingExpr()) {
@@ -1659,6 +1660,7 @@ void TypePrinter::printDeducedTemplateSpecializationAfter(
 
 void TypePrinter::printAtomicBefore(const AtomicType *T, raw_ostream &OS) {
   IncludeStrongLifetimeRAII Strong(Policy);
+
   OS << "_Atomic(";
   print(T->getValueType(), OS, StringRef());
   OS << ')';
@@ -1788,7 +1790,7 @@ void TypePrinter::printTag(TagDecl *D, raw_ostream &OS) {
     OS << Typedef->getIdentifier()->getName();
   } else {
 #if ENABLE_BSC
-    if (Policy.RewriteBSC) { 
+    if (Policy.RewriteBSC) {
       OS << "__unnamed_" << D->getID();
       spaceBeforePlaceHolder(OS);
       return;
@@ -1905,8 +1907,8 @@ void TypePrinter::printTraitBefore(const TraitType *T, raw_ostream &OS) {
 }
 
 void TypePrinter::printTraitAfter(const TraitType *T, raw_ostream &OS) {}
-#endif
 
+#endif
 void TypePrinter::printTemplateTypeParmBefore(const TemplateTypeParmType *T,
                                               raw_ostream &OS) {
   TemplateTypeParmDecl *D = T->getDecl();
@@ -2013,8 +2015,8 @@ void TypePrinter::printInjectedClassNameBefore(const InjectedClassNameType *T,
 
 void TypePrinter::printInjectedClassNameAfter(const InjectedClassNameType *T,
                                                raw_ostream &OS) {}
-
 #if ENABLE_BSC
+
 void TypePrinter::printInjectedTraitNameBefore(const InjectedTraitNameType *T,
                                                raw_ostream &OS) {
   if (Policy.PrintInjectedTraitNameWithArguments)
@@ -2835,17 +2837,18 @@ printTo(raw_ostream &OS, ArrayRef<TA> Args, const PrintingPolicy &Policy,
   }
 
   const char *Comma = Policy.MSVCFormatting ? "," : ", ";
-  if (!IsPack) {
 #if ENABLE_BSC
+  if (!IsPack) {
     if (Policy.RewriteBSC) {
       OS << '_';
     } else {
-#endif
       OS << '<';
-#if ENABLE_BSC
     }
-#endif
   }
+#else
+  if (!IsPack)
+    OS << '<';
+#endif
 
   bool NeedSpace = false;
   bool FirstArg = true;
@@ -2860,16 +2863,17 @@ printTo(raw_ostream &OS, ArrayRef<TA> Args, const PrintingPolicy &Policy,
       printTo(ArgOS, Argument.getPackAsArray(), Policy, TPL,
               /*IsPack*/ true, ParmIndex);
     } else {
+#if ENABLE_BSC
       if (!FirstArg) {
-#if ENABLE_BSC
         if (!Policy.RewriteBSC)
-#endif
           OS << Comma;
-#if ENABLE_BSC
         else
           OS << '_';
-#endif
       }
+#else
+      if (!FirstArg)
+        OS << Comma;
+#endif
       // Tries to print the argument with location info if exists.
       printArgument(Arg, Policy, ArgOS,
                     TemplateParameterList::shouldIncludeTypeForArgument(
@@ -2923,9 +2927,9 @@ printTo(raw_ostream &OS, ArrayRef<TA> Args, const PrintingPolicy &Policy,
 #if ENABLE_BSC
     if (!Policy.RewriteBSC) {
 #endif
-      if (NeedSpace)
-        OS << ' ';
-      OS << '>';
+    if (NeedSpace)
+      OS << ' ';
+    OS << '>';
 #if ENABLE_BSC
     }
 #endif

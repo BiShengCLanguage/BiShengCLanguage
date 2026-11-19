@@ -433,8 +433,8 @@ void TypeLocWriter::VisitBSCQualifiedTypeLoc(
     BSCQualifiedTypeLoc TL) {
   addSourceLocation(TL.getKeywordLoc());
 }
-#endif
 
+#endif
 void TypeLocWriter::VisitDependentAddressSpaceTypeLoc(
     DependentAddressSpaceTypeLoc TL) {
   addSourceLocation(TL.getAttrNameLoc());
@@ -541,8 +541,8 @@ void TypeLocWriter::VisitConditionalTypeLoc(ConditionalTypeLoc TL) {
   Record.AddTypeSourceInfo(TL.getConditionalTInfo2());
   Record.AddTypeSourceInfo(TL.getUnderlyingTInfo());
 }
-#endif
 
+#endif
 void TypeLocWriter::VisitDecltypeTypeLoc(DecltypeTypeLoc TL) {
   addSourceLocation(TL.getDecltypeLoc());
   addSourceLocation(TL.getRParenLoc());
@@ -594,8 +594,8 @@ void TypeLocWriter::VisitRecordTypeLoc(RecordTypeLoc TL) {
 void TypeLocWriter::VisitEnumTypeLoc(EnumTypeLoc TL) {
   addSourceLocation(TL.getNameLoc());
 }
-
 #if ENABLE_BSC
+
 void TypeLocWriter::VisitTraitTypeLoc(TraitTypeLoc TL) {
   Record.AddSourceLocation(TL.getNameLoc());
 }
@@ -664,8 +664,8 @@ void TypeLocWriter::VisitElaboratedTypeLoc(ElaboratedTypeLoc TL) {
 void TypeLocWriter::VisitInjectedClassNameTypeLoc(InjectedClassNameTypeLoc TL) {
   addSourceLocation(TL.getNameLoc());
 }
-
 #if ENABLE_BSC
+
 void TypeLocWriter::VisitInjectedTraitNameTypeLoc(InjectedTraitNameTypeLoc TL) {
   addSourceLocation(TL.getNameLoc());
 }
@@ -6379,8 +6379,8 @@ void ASTWriter::WriteDeclAndTypes(ASTContext &Context) {
         if (TDD->getUnderlyingType().getCanonicalType().getTypePtr()->isTraitType())
           continue;
     }
-#endif
 
+#endif
     NewGlobalKindDeclPairs.push_back(D->getKind());
     NewGlobalKindDeclPairs.push_back(GetDeclRef(D).getRawValue());
   }
@@ -7778,8 +7778,8 @@ void ASTWriter::AddedCXXTemplateSpecialization(
 
   DeclsToEmitEvenIfUnreferenced.push_back(D);
 }
-#endif
 
+#endif
 void ASTWriter::AddedCXXTemplateSpecialization(
     const VarTemplateDecl *TD, const VarTemplateSpecializationDecl *D) {
   assert(!WritingAST && "Already writing the AST!");

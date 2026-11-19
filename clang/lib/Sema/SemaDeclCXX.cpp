@@ -2053,7 +2053,7 @@ static bool CheckConstexprDeclStmt(Sema &SemaRef, const FunctionDecl *Dcl,
 #else
           SemaRef.DiagCompat(DS->getBeginLoc(),
                              diag_compat::constexpr_type_definition)
-                << isa<CXXConstructorDecl>(Dcl);
+              << isa<CXXConstructorDecl>(Dcl);
 #endif
         } else if (!SemaRef.getLangOpts().CPlusPlus14) {
           return false;
@@ -17841,14 +17841,15 @@ Decl *Sema::BuildStaticAssertDeclaration(SourceLocation StaticAssertLoc,
     Expr *BaseExpr = AssertExpr;
     AllowFoldKind FoldKind = AllowFoldKind::No;
 
-    if (!getLangOpts().CPlusPlus
 #if ENABLE_BSC
+    if (!getLangOpts().CPlusPlus
         // BSC: const variables are not constant expressions; do not fold them
         // in static_assert (a const variable read should be diagnosed, not
         // silently folded to its value).
-        && !getLangOpts().BSC
+        && !getLangOpts().BSC) {
+#else
+    if (!getLangOpts().CPlusPlus) {
 #endif
-        ) {
       // In C mode, allow folding as an extension for better compatibility with
       // C++ in terms of expressions like static_assert("test") or
       // static_assert(nullptr).

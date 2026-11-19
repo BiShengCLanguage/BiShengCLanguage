@@ -68,8 +68,8 @@ protected:
   std::unique_ptr<ASTConsumer> CreateASTConsumer(CompilerInstance &CI,
                                                  StringRef InFile) override;
 };
-#endif
 
+#endif
 class RewriteMacrosAction : public PreprocessorFrontendAction {
 protected:
   void ExecuteAction() override;

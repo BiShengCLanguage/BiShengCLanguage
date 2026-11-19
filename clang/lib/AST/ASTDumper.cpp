@@ -141,8 +141,8 @@ void ASTDumper::dumpTemplateDeclSpecialization(const SpecializationDecl *D,
   if (!DumpedAny)
     NodeDumper.dumpDeclRef(D);
 }
-
 #if ENABLE_BSC
+
 void ASTDumper::VisitTraitTemplateDecl(const TraitTemplateDecl *D) {
   dumpTemplateDecl(D, false);
 }

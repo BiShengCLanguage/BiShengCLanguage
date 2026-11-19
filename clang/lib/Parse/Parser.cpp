@@ -122,8 +122,8 @@ static bool IsCommonTypo(tok::TokenKind ExpectedTok, const Token &Tok) {
   default: return false;
   }
 }
-
 #if ENABLE_BSC
+
 bool Parser::FindUntil(tok::TokenKind FindToken) {
   if (Tok.isLiteral() ||
       Tok.isOneOf(tok::star, tok::greater, tok::r_paren, tok::comma,
@@ -750,8 +750,7 @@ bool Parser::ParseTopLevelDecl(DeclGroupPtrTy &Result,
       }
     }
 #else
-    if (!PP.isIncrementalProcessingEnabled())
-      Actions.ActOnEndOfTranslationUnit();
+    Actions.ActOnEndOfTranslationUnit();
 #endif
     //else don't tell Sema that we ended parsing: more input might come.
     return true;
@@ -1066,8 +1065,8 @@ Parser::ParseExternalDeclaration(ParsedAttributes &Attrs,
         NextToken().isOneOf(tok::kw__Trait, tok::identifier))
       return ParseImplTraitDeclaration();
     goto dont_know;
-#endif
 
+#endif
   default:
   dont_know:
 #if ENABLE_BSC
@@ -1082,8 +1081,8 @@ Parser::ParseExternalDeclaration(ParsedAttributes &Attrs,
       return ParseDeclaration(DeclaratorContext::File, DeclEnd, Attrs, DeclSpecAttrs);
       break;
     }
-#endif
 
+#endif
     if (Tok.isEditorPlaceholder()) {
       ConsumeToken();
       return nullptr;
@@ -1209,8 +1208,8 @@ Parser::DeclGroupPtrTy Parser::ParseDeclOrFunctionDefInternal(
         (DS.getBSCQualifiers() & DeclSpec::BSCQ_owned)) {
       Actions.DesugarDestructor(dyn_cast<RecordDecl>(TheDecl));
     }
-#endif
 
+#endif
     return Actions.ConvertDeclToDeclGroup(TheDecl);
   }
 
@@ -1775,16 +1774,16 @@ Parser::TryAnnotateName(CorrectionCandidateCallback *CCC,
   const bool WasScopeAnnotation = Tok.is(tok::annot_cxxscope);
 
   CXXScopeSpec SS;
+#if ENABLE_BSC
   // Deal with BiShengC for the following case:
   // @Code
   //    int main() {
   //      foo<int, int>(1, 2); // Call ParseOptionalCXXScopeSpecifier
   //    }
-  if ((getLangOpts().CPlusPlus
-#if ENABLE_BSC
-       || getLangOpts().BSC
+  if ((getLangOpts().CPlusPlus || getLangOpts().BSC) &&
+#else
+  if (getLangOpts().CPlusPlus &&
 #endif
-       ) &&
       ParseOptionalCXXScopeSpecifier(SS, /*ObjectType=*/nullptr,
                                      /*ObjectHasErrors=*/false,
                                      EnteringContext))
@@ -1983,12 +1982,11 @@ bool Parser::TryKeywordIdentFallback(bool DisableKeyword) {
 }
 
 bool Parser::TryAnnotateTypeOrScopeToken(
-    ImplicitTypenameContext AllowImplicitTypename
 #if ENABLE_BSC
-    ,
-    QualType ExtendedTy
+    ImplicitTypenameContext AllowImplicitTypename, QualType ExtendedTy) {
+#else
+    ImplicitTypenameContext AllowImplicitTypename) {
 #endif
-) {
   assert((Tok.is(tok::identifier) || Tok.is(tok::coloncolon) ||
           Tok.is(tok::kw_typename) || Tok.is(tok::annot_cxxscope) ||
           Tok.is(tok::kw_decltype) || Tok.is(tok::annot_template_id) ||
@@ -2103,8 +2101,8 @@ bool Parser::TryAnnotateTypeOrScopeToken(
   bool WasScopeAnnotation = Tok.is(tok::annot_cxxscope);
 
   CXXScopeSpec SS;
-
 #if ENABLE_BSC
+
   if (getLangOpts().BSC) {
     // For code like:
     // @Code
@@ -2121,8 +2119,8 @@ bool Parser::TryAnnotateTypeOrScopeToken(
                                          /*EnteringContext*/ false))
         return true;
   }
-#endif
 
+#endif
   if (getLangOpts().CPlusPlus)
     if (ParseOptionalCXXScopeSpecifier(SS, /*ObjectType=*/nullptr,
                                        /*ObjectHasErrors=*/false,
@@ -2130,22 +2128,21 @@ bool Parser::TryAnnotateTypeOrScopeToken(
       return true;
 
   return TryAnnotateTypeOrScopeTokenAfterScopeSpec(SS, !WasScopeAnnotation,
-                                                   AllowImplicitTypename
 #if ENABLE_BSC
-                                                   ,
-                                                   ExtendedTy
+                                                   AllowImplicitTypename,
+                                                   ExtendedTy);
+#else
+                                                   AllowImplicitTypename);
 #endif
-  );
 }
 
 bool Parser::TryAnnotateTypeOrScopeTokenAfterScopeSpec(
     CXXScopeSpec &SS, bool IsNewScope,
-    ImplicitTypenameContext AllowImplicitTypename
 #if ENABLE_BSC
-    ,
-    QualType ExtendedTy
+    ImplicitTypenameContext AllowImplicitTypename, QualType ExtendedTy) {
+#else
+    ImplicitTypenameContext AllowImplicitTypename) {
 #endif
-) {
   if (Tok.is(tok::identifier)) {
     // Determine whether the identifier is a type name.
     if (ParsedType Ty = Actions.getTypeName(
@@ -2153,13 +2150,13 @@ bool Parser::TryAnnotateTypeOrScopeTokenAfterScopeSpec(
             false, NextToken().is(tok::period), nullptr,
             /*IsCtorOrDtorName=*/false,
             /*NonTrivialTypeSourceInfo=*/true,
-            /*IsClassTemplateDeductionContext=*/true, AllowImplicitTypename
 #if ENABLE_BSC
-            ,
+            /*IsClassTemplateDeductionContext=*/true, AllowImplicitTypename,
             /*CorrectedII*/ nullptr,
-            /*ExtendedTy*/ ExtendedTy
+            /*ExtendedTy*/ ExtendedTy)) {
+#else
+            /*IsClassTemplateDeductionContext=*/true, AllowImplicitTypename)) {
 #endif
-            )) {
       SourceLocation BeginLoc = Tok.getLocation();
       if (SS.isNotEmpty()) // it was a C++ qualified type name.
         BeginLoc = SS.getBeginLoc();

@@ -7201,8 +7201,8 @@ void TypeLocReader::VisitBSCQualifiedTypeLoc(
     BSCQualifiedTypeLoc TL) {
   TL.setKeywordLoc(readSourceLocation());
 }
-#endif
 
+#endif
 void TypeLocReader::VisitDependentAddressSpaceTypeLoc(
     DependentAddressSpaceTypeLoc TL) {
 
@@ -7296,8 +7296,8 @@ void TypeLocReader::VisitConditionalTypeLoc(ConditionalTypeLoc TL) {
   TL.setConditionalTInfo2(GetTypeSourceInfo());
   TL.setUnderlyingTInfo(GetTypeSourceInfo());
 }
-#endif
 
+#endif
 void TypeLocReader::VisitDecltypeTypeLoc(DecltypeTypeLoc TL) {
   TL.setDecltypeLoc(readSourceLocation());
   TL.setRParenLoc(readSourceLocation());
@@ -7346,8 +7346,8 @@ void TypeLocReader::VisitRecordTypeLoc(RecordTypeLoc TL) {
 void TypeLocReader::VisitEnumTypeLoc(EnumTypeLoc TL) {
   TL.setNameLoc(readSourceLocation());
 }
-
 #if ENABLE_BSC
+
 void TypeLocReader::VisitTraitTypeLoc(TraitTypeLoc TL) {
   TL.setNameLoc(readSourceLocation());
 }
@@ -7413,8 +7413,8 @@ void TypeLocReader::VisitElaboratedTypeLoc(ElaboratedTypeLoc TL) {
 void TypeLocReader::VisitInjectedClassNameTypeLoc(InjectedClassNameTypeLoc TL) {
   TL.setNameLoc(readSourceLocation());
 }
-
 #if ENABLE_BSC
+
 void TypeLocReader::VisitInjectedTraitNameTypeLoc(InjectedTraitNameTypeLoc TL) {
   TL.setNameLoc(readSourceLocation());
 }

@@ -3137,8 +3137,8 @@ void CastOperation::CheckCStyleCast() {
       return;
     }
   }
-#endif
 
+#endif
   // If the type is dependent, we won't do any other semantic analysis now.
   if (Self.getASTContext().isDependenceAllowed() &&
       (DestType->isDependentType() || SrcExpr.get()->isTypeDependent() ||
@@ -3458,7 +3458,6 @@ void CastOperation::CheckCStyleCast() {
   DiagnoseCastOfObjCSEL(Self, SrcExpr, DestType);
   DiagnoseCallingConvCast(Self, SrcExpr, DestType, OpRange);
   DiagnoseBadFunctionCast(Self, SrcExpr, DestType);
-
   Kind = Self.PrepareScalarCast(SrcExpr, DestType);
   if (SrcExpr.isInvalid())
     return;
