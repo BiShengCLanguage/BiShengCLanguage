@@ -31,7 +31,7 @@ public:
     StringRef(AvoidCallList).split(AvoidCalls, ",", -1, false);
     StringRef(AvoidFuncList).split(AvoidFuncs, ",", -1, false);
   }
-  void storeOptions(ClangTidyOptions::OptionMap &Opts) {
+  void storeOptions(ClangTidyOptions::OptionMap &Opts) override {
     Options.store(Opts, "TargetTypes", TargetTypeList);
     Options.store(Opts, "AvoidCalls", AvoidCallList);
     Options.store(Opts, "AvoidFuncs", AvoidFuncList);

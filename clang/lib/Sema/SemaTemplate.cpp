@@ -2785,7 +2785,8 @@ struct DependencyChecker : DynamicRecursiveASTVisitor {
   }
 #if ENABLE_BSC
 
-  bool TraverseInjectedTraitNameType(const InjectedTraitNameType *T) {
+  bool TraverseInjectedTraitNameType(
+      DynamicRecursiveASTVisitorBase<false>::MaybeConst<InjectedTraitNameType> *T) override {
     return TraverseType(T->getInjectedSpecializationType());
   }
 #endif

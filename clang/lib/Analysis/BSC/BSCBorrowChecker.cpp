@@ -417,7 +417,7 @@ private:
   void CreateRegions(Environment::RegionMapKeyTy Key, unsigned Count) {
     if (Count == 0)
       return;
-    bool Inserted =
+    [[maybe_unused]] bool Inserted =
         RegionMap.try_emplace(Key, RegionName::CreateN(Count)).second;
     assert(Inserted && "region map key should be generated only once");
   }
@@ -1273,7 +1273,7 @@ class ActionGenerator : public ConstStmtVisitor<ActionGenerator> {
   /// recursion boundary. A mutable borrow pointer therefore contributes one
   /// reborrow of its pointee and traversal stops at that pointer.
   void CollectImplicitReborrows(const Ty *DestTy, const Place *Source) {
-    const Ty *SourceTy = Source->getType();
+    [[maybe_unused]] const Ty *SourceTy = Source->getType();
     assert(DestTy->getKind() == SourceTy->getKind() &&
            "aggregate source and destination type shapes should match");
 
@@ -2832,7 +2832,8 @@ void RegionCheck::GenerateActions() {
 
       Point P = Point::Create(Block, it);
       ActionGenerator AG(env.Ctx, env, S, LifetimeEndsVD, LifetimeEndsLoc);
-      bool Inserted = actionMap.emplace(P, AG.takeActions()).second;
+      [[maybe_unused]] bool Inserted =
+          actionMap.emplace(P, AG.takeActions()).second;
       assert(Inserted && "new action should be generated only once");
     }
   }

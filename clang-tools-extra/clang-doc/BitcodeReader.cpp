@@ -66,6 +66,9 @@ static llvm::Error decodeRecord(const Record &R, TagTypeKind &Field,
   case TagTypeKind::Union:
   case TagTypeKind::Class:
   case TagTypeKind::Enum:
+#if ENABLE_BSC
+  case TagTypeKind::Trait:
+#endif
     Field = static_cast<TagTypeKind>(R[0]);
     return llvm::Error::success();
   }

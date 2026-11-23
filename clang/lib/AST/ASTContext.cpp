@@ -3566,6 +3566,9 @@ static void encodeTypeForFunctionPointerAuth(const ASTContext &Ctx,
 
     // Don't bother discriminating based on these seldom-used types.
     case BuiltinType::Ibm128:
+#if ENABLE_BSC
+    case BuiltinType::This:
+#endif
       return;
 #define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix)                   \
   case BuiltinType::Id:                                                        \
@@ -3636,6 +3639,12 @@ static void encodeTypeForFunctionPointerAuth(const ASTContext &Ctx,
 #define ABSTRACT_TYPE(Class, Base)
 #define TYPE(Class, Base)
 #include "clang/AST/TypeNodes.inc"
+#if ENABLE_BSC
+  case Type::Trait:
+    // A canonical TraitType is possible (TagType leaf, like Record);
+    // don't discriminate based on it, like BuiltinType::This above.
+    return;
+#endif
     llvm_unreachable("unexpected non-canonical or dependent type!");
     return;
   }
@@ -6270,6 +6279,9 @@ getCanonicalElaboratedTypeKeyword(ElaboratedTypeKeyword Keyword) {
   case ElaboratedTypeKeyword::Union:
   case ElaboratedTypeKeyword::Enum:
   case ElaboratedTypeKeyword::Interface:
+#if ENABLE_BSC
+  case ElaboratedTypeKeyword::Trait:
+#endif
     return Keyword;
 
   // These are equivalent.
@@ -14460,6 +14472,12 @@ static QualType getCommonNonSugarTypeNode(ASTContext &Ctx, const Type *X,
     SUGAR_FREE_TYPE(UnresolvedUsing)
     SUGAR_FREE_TYPE(HLSLAttributedResource)
     SUGAR_FREE_TYPE(HLSLInlineSpirv)
+#if ENABLE_BSC
+    SUGAR_FREE_TYPE(Trait)
+    SUGAR_FREE_TYPE(InjectedTraitName)
+    SUGAR_FREE_TYPE(BSCQualified)
+    SUGAR_FREE_TYPE(Conditional)
+#endif
 #undef SUGAR_FREE_TYPE
 #define NON_UNIQUE_TYPE(Class) UNEXPECTED_TYPE(Class, "non-unique")
     NON_UNIQUE_TYPE(TypeOfExpr)
@@ -14811,6 +14829,14 @@ static QualType getCommonSugarTypeNode(ASTContext &Ctx, const Type *X,
     CANONICAL_TYPE(RValueReference)
     CANONICAL_TYPE(VariableArray)
     CANONICAL_TYPE(Vector)
+#if ENABLE_BSC
+    // Trait is canonical and sugar-free like Record above. BSCQualified
+    // and Conditional are canonical only when dependent; unifying their
+    // sugared forms is not implemented.
+    CANONICAL_TYPE(Trait)
+    CANONICAL_TYPE(BSCQualified)
+    CANONICAL_TYPE(Conditional)
+#endif
 #undef CANONICAL_TYPE
 
 #undef UNEXPECTED_TYPE

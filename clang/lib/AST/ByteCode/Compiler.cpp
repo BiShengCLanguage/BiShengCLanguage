@@ -6307,6 +6307,14 @@ bool Compiler<Emitter>::VisitUnaryOperator(const UnaryOperator *E) {
     return this->delegate(SubExpr);
   case UO_Coawait:
     assert(false && "Unhandled opcode");
+#if ENABLE_BSC
+  // BSC ownership operators are not constant-evaluable.
+  case UO_AddrMut:
+  case UO_AddrMutDeref:
+  case UO_AddrConst:
+  case UO_AddrConstDeref:
+    return this->emitError(E);
+#endif
   }
 
   return false;

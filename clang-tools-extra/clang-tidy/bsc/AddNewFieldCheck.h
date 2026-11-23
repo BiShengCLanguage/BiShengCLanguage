@@ -26,7 +26,7 @@ public:
         TargetStructList(Options.get("TargetStructs", "TEMP_FAILURE_RETRY")) {
     StringRef(TargetStructList).split(TargetStructs, ",", -1, false);
   }
-  void storeOptions(ClangTidyOptions::OptionMap &Opts) {
+  void storeOptions(ClangTidyOptions::OptionMap &Opts) override {
     Options.store(Opts, "TargetStructs", TargetStructList);
   }
   void registerMatchers(ast_matchers::MatchFinder *Finder) override;

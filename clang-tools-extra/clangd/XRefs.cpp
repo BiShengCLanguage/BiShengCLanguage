@@ -2212,16 +2212,14 @@ getTypeHierarchy(ParsedAST &AST, Position Pos, int ResolveLevels,
     // specialization parameters, while the children would involve classes
     // that derive from other specializations of the template.
     if (WantChildren) {
-      if (auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(CXXRD)) {
-        // FIXME: Temporary handling for clang-tidy. Fix this if the
-        // problem of BSC has been solved.
 #if ENABLE_BSC
-        // BSC: keep the specialization decl; the pattern walk breaks
-        // BSC record hierarchies in clang-tidy.
+      // FIXME: Temporary handling for clang-tidy. Fix this if the
+      // problem of BSC has been solved: keep the specialization decl,
+      // the pattern walk breaks BSC record hierarchies in clang-tidy.
 #else
+      if (auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(CXXRD))
         CXXRD = CTSD->getTemplateInstantiationPattern();
 #endif
-      }
     }
 
     std::optional<TypeHierarchyItem> Result =
