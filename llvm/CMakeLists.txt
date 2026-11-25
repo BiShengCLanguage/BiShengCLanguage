@@ -16,9 +16,11 @@ if(NOT LLVM_NO_INSTALL_NAME_DIR_FOR_BUILD_TREE)
   set(CMAKE_BUILD_WITH_INSTALL_NAME_DIR ON)
 endif()
 
-# Let cmake understand bishengc file extension and its features.
-# It has to be set before project(...)
-set(CMAKE_C_SYSROOT_FLAG_CODE "list(APPEND CMAKE_C_SOURCE_FILE_EXTENSIONS cbs)")
+if (ENABLE_BSC)
+  # BSC: understand the bishengc extension; must run before project(...).
+  # Only consumer is the in-tree libcbs build.
+  set(CMAKE_C_SYSROOT_FLAG_CODE "list(APPEND CMAKE_C_SOURCE_FILE_EXTENSIONS cbs)")
+endif()
 
 include(${LLVM_COMMON_CMAKE_UTILS}/Modules/LLVMVersion.cmake)
 
@@ -113,7 +115,7 @@ endif()
 # This allows an easy way of setting up a build directory for llvm and another
 # one for llvm+clang+... using the same sources.
 # These projects will be included when "all" is included in LLVM_ENABLE_PROJECTS.
-set(LLVM_ALL_PROJECTS "bolt;clang;clang-tools-extra;compiler-rt;cross-project-tests;libcbs;libclc;lld;lldb;mlir;openmp;polly")
+set(LLVM_ALL_PROJECTS "bolt;clang;clang-tools-extra;compiler-rt;cross-project-tests;libclc;lld;lldb;mlir;openmp;polly")
 if (${CMAKE_SYSTEM_NAME} MATCHES "AIX")
   # Disallow 'openmp' as a LLVM PROJECT on AIX as the supported way is to use
   # LLVM_ENABLE_RUNTIMES.
@@ -126,8 +128,16 @@ endif()
 #
 # The flang project is not yet part of "all" projects (see C++ requirements).
 set(LLVM_EXTRA_PROJECTS "flang" "libc")
+if (ENABLE_BSC)
+  # BSC: listable via -DLLVM_ENABLE_PROJECTS=...;libcbs but not part of "all".
+  list(APPEND LLVM_EXTRA_PROJECTS "libcbs")
+endif()
 # List of all known projects in the mono repo
 set(LLVM_KNOWN_PROJECTS "${LLVM_ALL_PROJECTS};${LLVM_EXTRA_PROJECTS}")
+# BSC: enforce the explicit -DENABLE_BSC=ON contract for libcbs builds.
+if ("libcbs" IN_LIST LLVM_ENABLE_PROJECTS AND NOT ENABLE_BSC)
+  message(FATAL_ERROR "Building libcbs in-tree requires passing -DENABLE_BSC=ON explicitly.")
+endif()
 set(LLVM_ENABLE_PROJECTS "" CACHE STRING
     "Semicolon-separated list of projects to build (${LLVM_KNOWN_PROJECTS}), or \"all\".")
 # Make sure expansion happens first to not handle "all" in rest of the checks.

@@ -34,7 +34,6 @@ config.suffixes = [
     ".m",
     ".mm",
     ".cu",
-    ".cbs",
     ".cuh",
     ".hip",
     ".hlsl",
@@ -49,6 +48,10 @@ config.suffixes = [
     ".ifs",
     ".rc",
 ]
+
+if config.clang_enable_bsc:
+    # BSC: the .cbs tests only exist when the tree is BSC-enabled.
+    config.suffixes.append(".cbs")
 
 # excludes: A list of directories to exclude from the testsuite. The 'Inputs'
 # subdirectories contain auxiliary inputs for various tests in their parent

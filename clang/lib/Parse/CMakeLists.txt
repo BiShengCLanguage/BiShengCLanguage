@@ -7,10 +7,17 @@ set(LLVM_LINK_COMPONENTS
   TargetParser
   )
 
+if (ENABLE_BSC)
+  # BSC: only part of the build when BSC is enabled.
+  set(BSC_SOURCES
+    BSC/ParseDeclBSC.cpp
+    BSC/ParseExprBSC.cpp
+    BSC/ParseStmtBSC.cpp
+    )
+endif()
+
 add_clang_library(clangParse
-  BSC/ParseDeclBSC.cpp
-  BSC/ParseExprBSC.cpp
-  BSC/ParseStmtBSC.cpp
+  ${BSC_SOURCES}
   ParseAST.cpp
   ParseCXXInlineMethods.cpp
   ParseDecl.cpp

@@ -36,7 +36,7 @@ $ cd llvm-project
 
 ```shell
 $ mkdir build && cd build
-$ cmake -G "Ninja" -DLLVM_ENABLE_PROJECTS="clang" -DCMAKE_BUILD_TYPE=Release -DLLVM_USE_LINKER=lld -DBUILD_SHARED_LIBS=OFF -DLLVM_TARGETS_TO_BUILD="X86" -DCMAKE_INSTALL_PREFIX=<install_dir> ../llvm
+$ cmake -G "Ninja" -DENABLE_BSC=ON -DLLVM_ENABLE_PROJECTS="clang" -DCMAKE_BUILD_TYPE=Release -DLLVM_USE_LINKER=lld -DBUILD_SHARED_LIBS=OFF -DLLVM_TARGETS_TO_BUILD="X86" -DCMAKE_INSTALL_PREFIX=<install_dir> ../llvm
 $ ninja
 ```
 
@@ -51,7 +51,7 @@ $ ninja install
 ```shell
 $ cd llvm-project
 $ mkdir build_libcbs && cd build_libcbs
-$ cmake -G "Ninja" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=<install_dir>/bin/clang -DCMAKE_INSTALL_PREFIX=<install_dir> ../libcbs
+$ cmake -G "Ninja" -DENABLE_BSC=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=<install_dir>/bin/clang -DCMAKE_INSTALL_PREFIX=<install_dir> ../libcbs
 $ ninja stdcbs
 $ ninja install
 ```

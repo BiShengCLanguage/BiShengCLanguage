@@ -20,7 +20,21 @@ clang_tablegen(AttrDocTable.inc -gen-clang-attr-doc-table ${BSC_OPTION}
   SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/../../include/clang/Basic/Attr.td
   TARGET ClangAttrDocTable)
 
+# BSC: the BSC AST sources are only part of the build when BSC is enabled
+# (ENABLE_BSC, defined in clang/CMakeLists.txt).
+if (ENABLE_BSC)
+  # BSC: only part of the build when BSC is enabled.
+  set(BSC_SOURCES
+    BSC/DeclBSC.cpp
+    BSC/ExprBSC.cpp
+    BSC/StmtBSC.cpp
+    BSC/TypeBSC.cpp
+    BSC/MangleBSC.cpp
+    )
+endif()
+
 add_clang_library(clangAST
+  ${BSC_SOURCES}
   APValue.cpp
   ASTConcept.cpp
   ASTConsumer.cpp
@@ -33,11 +47,6 @@ add_clang_library(clangAST
   ASTTypeTraits.cpp
   AttrDocTable.cpp
   AttrImpl.cpp
-  BSC/DeclBSC.cpp
-  BSC/ExprBSC.cpp
-  BSC/StmtBSC.cpp
-  BSC/TypeBSC.cpp
-  BSC/MangleBSC.cpp
   Availability.cpp
   Comment.cpp
   CommentBriefParser.cpp

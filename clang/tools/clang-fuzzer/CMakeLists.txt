@@ -112,6 +112,8 @@ add_clang_subdirectory(handle-cxx)
 add_clang_subdirectory(handle-llvm)
 add_clang_subdirectory(dictionary)
 
+if (ENABLE_BSC)
+# BSC: only part of the build when BSC is enabled.
 add_clang_executable(clang-bsc-fuzzer
   EXCLUDE_FROM_ALL
   ${DUMMY_MAIN}
@@ -123,6 +125,7 @@ target_link_libraries(clang-bsc-fuzzer
   ${LLVM_LIB_FUZZING_ENGINE}
   clangHandleCXX
   )
+endif()
 
 add_clang_executable(clang-fuzzer
   EXCLUDE_FROM_ALL

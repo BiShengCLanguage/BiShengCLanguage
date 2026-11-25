@@ -362,7 +362,7 @@ if (LLVM_COMPILER_IS_GCC_COMPATIBLE)
   endif ()
 endif ()
 
-# Determine whether to build BSC version of clang
+# Determine whether to build BSC version of clang.
 option(ENABLE_BSC "Enable BiSheng C" ON)
 
 # Apply BSC configuration
@@ -375,7 +375,6 @@ else()
   message(STATUS "BSC is disabled")
   set(BSC_OPTION "")
 endif()
-unset(ENABLE_BSC CACHE)
 
 # Determine HOST_LINK_VERSION on Darwin.
 set(HOST_LINK_VERSION)

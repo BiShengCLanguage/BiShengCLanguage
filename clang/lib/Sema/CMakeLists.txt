@@ -13,19 +13,26 @@ clang_tablegen(OpenCLBuiltins.inc -gen-clang-opencl-builtins
   TARGET ClangOpenCLBuiltinsImpl
   )
 
+if (ENABLE_BSC)
+  # BSC: only part of the build when BSC is enabled.
+  set(BSC_SOURCES
+    BSC/SemaBSCDestructor.cpp
+    BSC/SemaBSCOverload.cpp
+    BSC/SemaBSCOwnedStruct.cpp
+    BSC/SemaBSCCoroutine.cpp
+    BSC/SemaBSCOwnership.cpp
+    BSC/SemaBSCSafeZone.cpp
+    BSC/SemaBSCTrait.cpp
+    BSC/SemaStmtBSC.cpp
+    BSC/SemaDeclBSC.cpp
+    BSC/SemaTemplateInstantiateDeclBSC.cpp
+    BSC/DeclSpecBSC.cpp
+    )
+endif()
+
 add_clang_library(clangSema
+  ${BSC_SOURCES}
   AnalysisBasedWarnings.cpp
-  BSC/SemaBSCDestructor.cpp
-  BSC/SemaBSCOverload.cpp
-  BSC/SemaBSCOwnedStruct.cpp
-  BSC/SemaBSCCoroutine.cpp
-  BSC/SemaBSCOwnership.cpp
-  BSC/SemaBSCSafeZone.cpp
-  BSC/SemaBSCTrait.cpp
-  BSC/SemaStmtBSC.cpp
-  BSC/SemaDeclBSC.cpp
-  BSC/SemaTemplateInstantiateDeclBSC.cpp
-  BSC/DeclSpecBSC.cpp
   CheckExprLifetime.cpp
   CodeCompleteConsumer.cpp
   DeclSpec.cpp

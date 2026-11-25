@@ -3,19 +3,26 @@ set(LLVM_LINK_COMPONENTS
   Support
   )
 
+if (ENABLE_BSC)
+  # BSC: only part of the build when BSC is enabled.
+  set(BSC_SOURCES
+    BSC/BSCBorrowChecker.cpp
+    BSC/BSCIR.cpp
+    BSC/BSCIRBuilder.cpp
+    BSC/BSCIRDump.cpp
+    BSC/BSCIRInitAnalysis.cpp
+    BSC/BSCNullabilityCheck.cpp
+    BSC/BSCNullCheckInfo.cpp
+    BSC/BSCPlace.cpp
+    BSC/BSCOwnership.cpp
+    BSC/BSCOwnershipArrayLoopClassification.cpp
+    )
+endif()
+
 add_clang_library(clangAnalysis
+  ${BSC_SOURCES}
   AnalysisDeclContext.cpp
   BodyFarm.cpp
-  BSC/BSCBorrowChecker.cpp
-  BSC/BSCIR.cpp
-  BSC/BSCIRBuilder.cpp
-  BSC/BSCIRDump.cpp
-  BSC/BSCIRInitAnalysis.cpp
-  BSC/BSCNullabilityCheck.cpp
-  BSC/BSCNullCheckInfo.cpp
-  BSC/BSCPlace.cpp
-  BSC/BSCOwnership.cpp
-  BSC/BSCOwnershipArrayLoopClassification.cpp
   CalledOnceCheck.cpp
   CFG.cpp
   CFGReachabilityAnalysis.cpp

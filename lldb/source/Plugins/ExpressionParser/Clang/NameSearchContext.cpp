@@ -56,9 +56,6 @@ clang::NamedDecl *NameSearchContext::AddFunDecl(const CompilerType &type,
   clang::ASTContext &ast = lldb_ast->getASTContext();
 
   const bool isInlineSpecified = false;
-#if ENABLE_BSC
-  const bool isAsyncSpecified = false;
-#endif
   const bool hasWrittenPrototype = true;
   const bool isConstexprSpecified = false;
 
@@ -81,14 +78,8 @@ clang::NamedDecl *NameSearchContext::AddFunDecl(const CompilerType &type,
   clang::FunctionDecl *func_decl = FunctionDecl::Create(
       ast, context, SourceLocation(), SourceLocation(), decl_name, qual_type,
       nullptr, SC_Extern, /*UsesFPIntrin=*/false, isInlineSpecified, hasWrittenPrototype,
-#if ENABLE_BSC
-      isConstexprSpecified ? ConstexprSpecKind::Constexpr
-                           : ConstexprSpecKind::Unspecified,
-      isAsyncSpecified);
-#else
       isConstexprSpecified ? ConstexprSpecKind::Constexpr
                            : ConstexprSpecKind::Unspecified);
-#endif
 
   // We have to do more than just synthesize the FunctionDecl.  We have to
   // synthesize ParmVarDecls for all of the FunctionDecl's arguments.  To do

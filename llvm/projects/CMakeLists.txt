@@ -34,12 +34,16 @@ if(${LLVM_BUILD_RUNTIME})
     add_llvm_external_project(libc)
     add_llvm_external_project(libcxxabi)
     add_llvm_external_project(libcxx)
-    add_llvm_external_project(libcbs)
   endif()
   if(NOT LLVM_BUILD_EXTERNAL_COMPILER_RT)
     add_llvm_external_project(compiler-rt)
   endif()
   add_llvm_external_project(flang-rt)
+endif()
+
+if (ENABLE_BSC)
+  # BSC: only meaningful for a BSC-enabled tree.
+  add_llvm_external_project(libcbs)
 endif()
 
 add_llvm_external_project(dragonegg)

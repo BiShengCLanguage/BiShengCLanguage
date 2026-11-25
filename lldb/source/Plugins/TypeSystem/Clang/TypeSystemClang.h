@@ -477,11 +477,7 @@ public:
   clang::FunctionDecl *CreateFunctionDeclaration(
       clang::DeclContext *decl_ctx, OptionalClangModuleID owning_module,
       llvm::StringRef name, const CompilerType &function_Type,
-#if ENABLE_BSC
-      clang::StorageClass storage, bool is_inline, bool is_async = false);
-#else
       clang::StorageClass storage, bool is_inline);
-#endif
 
   CompilerType
   CreateFunctionType(const CompilerType &result_type,
