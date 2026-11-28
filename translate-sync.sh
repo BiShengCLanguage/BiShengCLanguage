@@ -32,8 +32,8 @@ GLM_ENV="${GLM_ENV:-/home/ziruichen/bsd/llmperfeval/.env}"
 
 # edition -> gitcode branch
 declare -A BRANCH=(
-  [en]="bishengc/15.0.4"
-  [en-preview]="bishengc/15.0.4-preview"
+  [en]="bishengc/21.1.8"
+  [en-preview]="bishengc/21.1.8-preview"
 )
 
 # Collect candidate keys: explicit env first, then the .env file (bundle1, bundle2, original).

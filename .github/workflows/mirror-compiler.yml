@@ -1,14 +1,14 @@
 name: Mirror BiSheng C compiler
 
 # Daily mirror of the compiler branch from gitcode -> this repo. Force-pushes
-# bishengc/15.0.4 to match the gitcode tip exactly — no overlay, no GitHub-side
+# bishengc/21.1.8 to match the gitcode tip exactly — no overlay, no GitHub-side
 # commits. The branch stays a pristine copy of gitcode's history.
 #
 #   source : https://gitcode.com/bisheng_c_language_dep/llvm-project.git (source of truth)
-#   target : this repo, branch bishengc/15.0.4 (force-pushed: gitcode tip, verbatim)
+#   target : this repo, branch bishengc/21.1.8 (force-pushed: gitcode tip, verbatim)
 #
 # This workflow lives on bishengc_release (the default branch), so its schedule
-# fires natively — no need to copy it onto bishengc/15.0.4 to register the cron.
+# fires natively — no need to copy it onto bishengc/21.1.8 to register the cron.
 #
 # PUSH AUTH: pushes go over SSH with the MIRROR_SSH_KEY secret (a dedicated
 # user key, revocable at github.com/settings/keys).
@@ -34,7 +34,7 @@ concurrency:
 
 env:
   SRC: https://gitcode.com/bisheng_c_language_dep/llvm-project.git
-  BRANCH: bishengc/15.0.4
+  BRANCH: bishengc/21.1.8
 
 jobs:
   mirror:
@@ -79,7 +79,7 @@ jobs:
           # SSH keepalive — large pushes were getting cut mid-sideband.
           printf 'Host github.com\n  ServerAliveInterval 30\n  ServerAliveCountMax 10\n' >> ~/.ssh/config
 
-      - name: Force-push bishengc/15.0.4 to match gitcode tip
+      - name: Force-push bishengc/21.1.8 to match gitcode tip
         run: |
           set -euo pipefail
           SRC_TIP=$(git --git-dir=mirror.git rev-parse refs/heads/src)

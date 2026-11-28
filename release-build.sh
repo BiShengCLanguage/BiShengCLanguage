@@ -32,7 +32,7 @@ cd "$BUILD_DIR"
 
 echo "[release-build] src=$SRC_DIR install=$INSTALL_DIR build_type=$BUILD_TYPE targets=$LLVM_TARGETS"
 
-# gcc-13: LLVM 15.0.4 needs transitive <cstdint> dropped by GCC 14+.
+# gcc-13: LLVM 21.1.8 needs transitive <cstdint> dropped by GCC 14+.
 # lld: faster final link. ccache: incremental builds.
 cmake -G "Ninja" \
   -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \

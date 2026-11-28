@@ -8,7 +8,7 @@
 # manual is split into the mdBook chapter tree with split_manual.py, so the site
 # always tracks the published compiler manual.
 #
-#   zh release  (manual on bishengc/15.0.4)         -> site/
+#   zh release  (manual on bishengc/21.1.8)         -> site/
 #   zh preview  (manual on bishengc_manual_preview) -> site/preview/
 #   en release  (overlay/en/src)                    -> site/en/
 #   en preview  (overlay/en-preview/src)            -> site/en/preview/
@@ -28,7 +28,7 @@ WORKROOT=$(mktemp -d)
 TODAY=$(date +%Y/%m/%d)
 
 # Which compiler branch feeds each Chinese edition.
-ZH_MAIN_REF="bishengc/15.0.4"
+ZH_MAIN_REF="bishengc/21.1.8"
 ZH_PREV_REF="bishengc_manual_preview"
 
 rm -rf "$SITE"; mkdir -p "$SITE"
