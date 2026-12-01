@@ -1,0 +1,15 @@
+# BSC codecheck — pre-commit hooks live in the org repo, pinned by rev.
+# One-time setup per clone:
+#   pip install pre-commit
+#   pre-commit install --config .ci/pre-commit-config.yaml --allow-missing-config
+# (--allow-missing-config: branches predating this file commit freely;
+#  branches that have it are checked as usual)
+# Manual full-tree run:
+#   pre-commit run --all-files --config .ci/pre-commit-config.yaml
+# Bypass a blocked commit (know what you are doing): git commit --no-verify
+repos:
+  - repo: https://gitcode.com/bisheng_c_language_dep/bsc-codecheck.git
+    rev: v1.1.0
+    hooks:
+      - id: bsc-macro-isolation
+        verbose: true   # show the verdict / pre-existing-drift warning on success
