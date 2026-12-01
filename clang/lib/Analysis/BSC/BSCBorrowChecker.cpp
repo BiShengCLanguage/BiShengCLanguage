@@ -505,6 +505,19 @@ public:
     TraverseStmt(fd.getBody());
   }
 
+  // For sizeof(int[n]), both the type location and children() expose n.
+  // Walk type operands through TypeLoc and expression operands directly so
+  // that borrow expressions in VLA bounds generate their regions only once.
+  bool TraverseUnaryExprOrTypeTraitExpr(UnaryExprOrTypeTraitExpr *E,
+                                        DataRecursionQueue *Queue = nullptr) {
+    if (!WalkUpFromUnaryExprOrTypeTraitExpr(E))
+      return false;
+
+    if (E->isArgumentType())
+      return TraverseTypeLoc(E->getArgumentTypeInfo()->getTypeLoc());
+    return TraverseStmt(E->getArgumentExpr(), Queue);
+  }
+
   // The prologue rewrites the semantic InitListExpr and may move a shared
   // initializer into a synthetic statement while the syntactic form still
   // references it. Region queries and actions use the semantic form, so walk

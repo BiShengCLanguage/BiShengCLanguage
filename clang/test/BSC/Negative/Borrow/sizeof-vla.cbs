@@ -1,0 +1,19 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+// RUN: %clang_cc1 -fbsc-experimental -fsyntax-only -verify %s
+
+int take(int *_Owned _Nullable *_Take p);
+int use_mut(int *_Borrow p);
+
+void unevaluated_bound(int *_Owned _Nullable *_Take p) {
+  (void)sizeof(sizeof(int[take(p)]));
+  take(p);
+}
+
+// The borrow checker still diagnoses these evaluated bounds as unsupported.
+void evaluated_bounds(int *_Owned _Nullable *_Take p, int *_Owned _Nullable q,
+                      int x, int n) {
+  (void)sizeof(int[take(p)]); // expected-error {{borrow checking of this expression is not supported yet}}
+  (void)sizeof(int[take(&_Take q)]); // expected-error {{borrow checking of this expression is not supported yet}}
+  (void)sizeof(int[(use_mut(&_Mut x), n)]); // expected-error {{borrow checking of this expression is not supported yet}} \
+                                            // expected-error {{borrow checking of this comma operator is not supported yet}}
+}
