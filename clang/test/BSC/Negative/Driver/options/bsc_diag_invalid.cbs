@@ -1,0 +1,10 @@
+// RUN: not %clang -fbsc-diag=invalid -fsyntax-only %s 2>&1 | FileCheck %s --check-prefix=INVALID
+// RUN: not %clang -fbsc-diag= -fsyntax-only %s 2>&1 | FileCheck %s --check-prefix=EMPTY
+
+// Option errors occur before source diagnostics can be verified.
+// INVALID: error: invalid value 'invalid' in '-fbsc-diag=invalid'
+// EMPTY: error: argument to '-fbsc-diag=' is missing (expected 1 value)
+
+int value(void) {
+  return 42;
+}

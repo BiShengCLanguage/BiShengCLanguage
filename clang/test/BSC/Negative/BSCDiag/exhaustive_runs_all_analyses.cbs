@@ -1,4 +1,5 @@
 // RUN: %clang_cc1 -fbsc-diag=exhaustive -nullability-check=all -verify %s
+// RUN: %clang -fbsc-diag=exhaustive -nullability-check=all -fsyntax-only -Xclang -verify %s
 
 // In exhaustive mode a later BSC analysis must still run -- and report -- after
 // an earlier analysis reported an error in the same function. The analyses

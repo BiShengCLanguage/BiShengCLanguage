@@ -1,0 +1,8 @@
+// RUN: %clang -fbsc-diag=default -fsyntax-only -Xclang -verify %s
+// RUN: %clang -fbsc-diag=exhaustive -fsyntax-only -Xclang -verify %s
+// RUN: %clang -Xclang -fbsc-diag=exhaustive -fsyntax-only -Xclang -verify %s
+// expected-no-diagnostics
+
+int value(void) {
+  return 42;
+}
