@@ -1,11 +1,12 @@
 // RUN: %clang_cc1 -fsyntax-only -verify %s
+// expected-no-diagnostics
 
 // Test 1: printf with _Borrow and auto-_Borrow from string literal
 #define BSC_ATTR(a, b) __attribute__((format(printf,(a),(b))))
 _Safe int printf (const char* _Borrow __restrict _format,...) BSC_ATTR(1,2);
 
 _Safe void test1(void){
-     printf("test string\r\n"); // expected-warning {{format string is not a string literal (potentially insecure)}} expected-note {{treat the string as an argument to avoid this}}
+     printf("test string\r\n");
 }
 
 // Test 2: Array to void* in _Unsafe context (should prefer _Safe version)

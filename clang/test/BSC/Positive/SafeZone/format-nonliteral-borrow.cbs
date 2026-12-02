@@ -1,0 +1,16 @@
+// RUN: %clang_cc1 -fsyntax-only -Wformat -Wformat-nonliteral -verify %s
+
+_Safe void foo(const char *_Borrow fmt, ...)
+    __attribute__((format(printf, 1, 2)));
+
+#define FOO(fmt, ...) foo((fmt), ##__VA_ARGS__)
+
+_Safe int main(void) {
+  // A string literal passed to a _Borrow format parameter is still a literal.
+  foo("%s", "hello");
+  FOO("%s", "hello");
+
+  // The borrow wrapper is seen through, so the format check still runs.
+  foo("%d", "hello"); // expected-warning {{format specifies type 'int' but the argument has type 'char *'}}
+  return 0;
+}

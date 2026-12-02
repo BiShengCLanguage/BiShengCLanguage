@@ -6958,8 +6958,24 @@ tryAgain:
   }
   case Stmt::UnaryOperatorClass: {
     const UnaryOperator *UnaOp = cast<UnaryOperator>(E);
+#if ENABLE_BSC
+    // A string literal passed to a `_Borrow` parameter is wrapped as a
+    // borrow of its first element, e.g. `&_Const *(&_Const "%s"[0])`.
+    // `&_X *p` has the same pointer value as `p`, so see through it.
+    if (UnaOp->getOpcode() == UO_AddrConstDeref ||
+        UnaOp->getOpcode() == UO_AddrMutDeref) {
+      E = UnaOp->getSubExpr();
+      goto tryAgain;
+    }
+#endif
     auto ASE = dyn_cast<ArraySubscriptExpr>(UnaOp->getSubExpr());
+#if ENABLE_BSC
+    if ((UnaOp->getOpcode() == UO_AddrOf ||
+         UnaOp->getOpcode() == UO_AddrConst ||
+         UnaOp->getOpcode() == UO_AddrMut) && ASE) {
+#else
     if (UnaOp->getOpcode() == UO_AddrOf && ASE) {
+#endif
       Expr::EvalResult IndexResult;
       if (ASE->getRHS()->EvaluateAsInt(IndexResult, S.Context,
                                        Expr::SE_NoSideEffects,
