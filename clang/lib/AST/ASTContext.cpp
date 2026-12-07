@@ -14475,13 +14475,14 @@ static QualType getCommonNonSugarTypeNode(ASTContext &Ctx, const Type *X,
 #if ENABLE_BSC
     SUGAR_FREE_TYPE(Trait)
     SUGAR_FREE_TYPE(InjectedTraitName)
-    SUGAR_FREE_TYPE(BSCQualified)
-    SUGAR_FREE_TYPE(Conditional)
 #endif
 #undef SUGAR_FREE_TYPE
 #define NON_UNIQUE_TYPE(Class) UNEXPECTED_TYPE(Class, "non-unique")
     NON_UNIQUE_TYPE(TypeOfExpr)
     NON_UNIQUE_TYPE(VariableArray)
+#if ENABLE_BSC
+    NON_UNIQUE_TYPE(Conditional)
+#endif
 #undef NON_UNIQUE_TYPE
 
     UNEXPECTED_TYPE(TypeOf, "sugar")
@@ -14553,7 +14554,13 @@ static QualType getCommonNonSugarTypeNode(ASTContext &Ctx, const Type *X,
   }
   case Type::Pointer: {
     const auto *PX = cast<PointerType>(X), *PY = cast<PointerType>(Y);
+#if ENABLE_BSC
+    assert(PX->getBSCProperties() == PY->getBSCProperties());
+    return Ctx.getPointerType(getCommonPointeeType(Ctx, PX, PY),
+                              PX->getBSCProperties());
+#else
     return Ctx.getPointerType(getCommonPointeeType(Ctx, PX, PY));
+#endif
   }
   case Type::BlockPointer: {
     const auto *PX = cast<BlockPointerType>(X), *PY = cast<BlockPointerType>(Y);
@@ -14727,6 +14734,11 @@ static QualType getCommonNonSugarTypeNode(ASTContext &Ctx, const Type *X,
     assert(Ctx.hasSameExpr(DX->getIndexExpr(), DY->getIndexExpr()));
     return QualType(DX, 0);
   }
+#if ENABLE_BSC
+  case Type::BSCQualified:
+    // A rebuild could split qualifiers out of the node; X is already valid.
+    return QualType(X, 0);
+#endif
   case Type::DependentName: {
     const auto *NX = cast<DependentNameType>(X),
                *NY = cast<DependentNameType>(Y);
@@ -14830,12 +14842,7 @@ static QualType getCommonSugarTypeNode(ASTContext &Ctx, const Type *X,
     CANONICAL_TYPE(VariableArray)
     CANONICAL_TYPE(Vector)
 #if ENABLE_BSC
-    // Trait is canonical and sugar-free like Record above. BSCQualified
-    // and Conditional are canonical only when dependent; unifying their
-    // sugared forms is not implemented.
     CANONICAL_TYPE(Trait)
-    CANONICAL_TYPE(BSCQualified)
-    CANONICAL_TYPE(Conditional)
 #endif
 #undef CANONICAL_TYPE
 
@@ -15042,6 +15049,23 @@ static QualType getCommonSugarTypeNode(ASTContext &Ctx, const Type *X,
                                       DX->isCountInBytes(), DX->isOrNull(),
                                       CDX);
   }
+#if ENABLE_BSC
+  case Type::Conditional:
+    return QualType();
+  case Type::BSCQualified: {
+    const auto *BX = cast<BSCQualifiedType>(X), *BY = cast<BSCQualifiedType>(Y);
+    BSCPointerProperties P = BX->getBSCProperties();
+    QualType UX = BX->getUnderlyingType(), UY = BY->getUnderlyingType();
+    if (P != BY->getBSCProperties() || !Ctx.hasSameType(UX, UY))
+      return QualType();
+    QualType R =
+        Ctx.getTypeWithBSCProperties(Ctx.getCommonSugaredType(UX, UY), P);
+    // Qualifiers the rebuild leaves outside the node would be dropped.
+    if (R.hasLocalQualifiers())
+      return QualType();
+    return R;
+  }
+#endif
   }
   llvm_unreachable("Unhandled Type Class");
 }

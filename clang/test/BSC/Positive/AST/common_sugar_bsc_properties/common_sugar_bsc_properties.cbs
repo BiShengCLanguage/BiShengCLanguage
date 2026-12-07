@@ -1,0 +1,103 @@
+// RUN: %clang_cc1 -verify -ast-dump %s | FileCheck %s
+
+// The common sugared type of differently spelled equal types keeps BSC properties.
+
+typedef struct {
+  int a;
+} T2;
+
+typedef struct {
+  T2 *s1;
+  T2 *s2;
+} T1;
+
+// CHECK-LABEL: FunctionDecl {{.*}} test 'void (T1 *_Borrow _Nullable)'
+// CHECK: ConditionalOperator {{.*}} 'T2 *_Borrow'{{$}}
+void test(T1 *_Borrow _Nullable q) {
+  // expected-warning@+1 2 {{left operand of comma operator has no effect}}
+  T2 *_Borrow _Nullable p = 2 ? _Unsafe(1, 2, (typeof(*(q->s1)) *_Borrow)(void *)(q->s1)) : _Unsafe(1, 2, (typeof(*(q->s2)) *_Borrow)(void *)(q->s2));
+}
+
+typedef T2 TT;
+typedef T2 *P1;
+typedef T2 *P2;
+typedef P1 P1b;
+typedef T2 *const CP1;
+typedef T2 *const CP2;
+
+T pick<T>(T a, T b) { return a; }
+T take<T>(T a, T b);
+void sink(T2 *_Owned p);
+
+// CHECK-LABEL: FunctionDecl {{.*}} typedef_pointee_nullable
+// CHECK: ConditionalOperator {{.*}} 'T2 *_Nullable'{{$}}
+void typedef_pointee_nullable(TT *_Nullable x, T2 *_Nullable y, int c) {
+  T2 *_Nullable r = c ? x : y;
+}
+
+// CHECK-LABEL: FunctionDecl {{.*}} typedef_pointee_arrayelem
+// CHECK: ConditionalOperator {{.*}} 'T2 *_Borrow _ArrayElem'{{$}}
+void typedef_pointee_arrayelem(TT *_Borrow _ArrayElem x,
+                               T2 *_Borrow _ArrayElem y, int c) {
+  T2 *_Borrow _ArrayElem r = c ? x : y;
+}
+
+// CHECK-LABEL: FunctionDecl {{.*}} deduce_nullable
+// CHECK: CallExpr {{.*}} 'T2 *_Nullable'{{$}}
+void deduce_nullable(TT *_Nullable x, T2 *_Nullable y) {
+  T2 *_Nullable r = pick(x, y);
+}
+
+// CHECK-LABEL: FunctionDecl {{.*}} deduce_owned
+// CHECK: CallExpr {{.*}} 'T2 *_Owned'{{$}}
+void deduce_owned(TT *_Owned x, T2 *_Owned y) {
+  T2 *_Owned r = take(x, y);
+  sink(r);
+}
+
+// CHECK-LABEL: FunctionDecl {{.*}} bscqual_unrelated
+// CHECK: ConditionalOperator {{.*}} 'T2 *_Nullable'{{$}}
+void bscqual_unrelated(P1 _Nullable a, P2 _Nullable b, int c) {
+  T2 *_Nullable r = c ? a : b;
+}
+
+// CHECK-LABEL: FunctionDecl {{.*}} bscqual_common
+// CHECK: ConditionalOperator {{.*}} '_Nullable P1':'T2 *_Nullable'{{$}}
+void bscqual_common(P1 _Nullable a, P1b _Nullable b, int c) {
+  T2 *_Nullable r = c ? a : b;
+}
+
+// CHECK-LABEL: FunctionDecl {{.*}} bscqual_borrow
+// CHECK: ConditionalOperator {{.*}} 'T2 *_Borrow'{{$}}
+void bscqual_borrow(P1 _Borrow a, P2 _Borrow b, int c) {
+  T2 *_Borrow r = c ? a : b;
+}
+
+// CHECK-LABEL: FunctionDecl {{.*}} bscqual_inner_const
+// CHECK: ConditionalOperator {{.*}} 'T2 *const _Nullable *'{{$}}
+void bscqual_inner_const(CP1 _Nullable *a, CP2 _Nullable *b, int c) {
+  T2 *_Nullable const *r = c ? a : b;
+}
+
+// CHECK-LABEL: FunctionDecl {{.*}} fnptr_params
+// CHECK: ConditionalOperator {{.*}} 'void (*)(T2 *_Borrow)'{{$}}
+void fnptr_params(void (*f)(TT *_Borrow), void (*g)(T2 *_Borrow), int c) {
+  void (*h)(T2 *_Borrow) = c ? f : g;
+}
+
+void generic_bscqual<U>(U _Nullable a, P2 _Nullable b, int c) {
+  T2 *_Nullable r = c ? a : b;
+}
+// CHECK-LABEL: FunctionDecl {{.*}} generic_bscqual 'void (T2 *_Nullable, _Nullable P2, int)'
+// CHECK: ConditionalOperator {{.*}} 'T2 *_Nullable'{{$}}
+void use_generic_bscqual(P1 _Nullable a, P2 _Nullable b, int c) {
+  generic_bscqual<P1>(a, b, c);
+}
+
+// CHECK-LABEL: FunctionDecl {{.*}} conditional_alias
+// CHECK: ConditionalOperator {{.*}} 'T2 *'{{$}}
+void conditional_alias(T2 *s, int c) {
+  __conditional(1, T2 *, int) x = s;
+  __conditional(1, T2 *, int) y = s;
+  T2 *r = c ? x : y;
+}
