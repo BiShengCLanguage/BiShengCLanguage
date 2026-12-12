@@ -46,6 +46,9 @@ function(llvm_create_cross_target project_name target_name toolchain buildtype)
     # Propagate LLVM_EXTERNAL_CLANG_SOURCE_DIR so that clang-tblgen can be built
     set(external_clang_dir "-DLLVM_EXTERNAL_CLANG_SOURCE_DIR=${LLVM_EXTERNAL_CLANG_SOURCE_DIR}")
   endif()
+  if (DEFINED ENABLE_BSC)
+    set(bsc_flags "-DENABLE_BSC=${ENABLE_BSC}" "-DENABLE_BSC_LIB_FUTURE=${ENABLE_BSC_LIB_FUTURE}")
+  endif()
 
   add_custom_command(OUTPUT ${${project_name}_${target_name}_BUILD}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${${project_name}_${target_name}_BUILD}
@@ -101,7 +104,7 @@ function(llvm_create_cross_target project_name target_name toolchain buildtype)
         -DLLVM_INCLUDE_BENCHMARKS=OFF
         -DLLVM_INCLUDE_TESTS=OFF
         -DLLVM_TABLEGEN_FLAGS="${LLVM_TABLEGEN_FLAGS}"
-        ${build_type_flags} ${linker_flag} ${external_clang_dir} ${libc_flags}
+        ${build_type_flags} ${linker_flag} ${external_clang_dir} ${libc_flags} ${bsc_flags}
         ${ARGN}
     WORKING_DIRECTORY ${${project_name}_${target_name}_BUILD}
     DEPENDS CREATE_${project_name}_${target_name}
