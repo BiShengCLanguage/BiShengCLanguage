@@ -7255,6 +7255,19 @@ void test(void) {
 
 unsafe-safe 精化关系的设计基于以下指导思想：`_Safe` 声明的类型应当包含最准确的类型限定符、attribute 修饰。对于每种毕昇C引入的粘性限定符、attribute（定义见 [3.9.5 节](#395-粘性非粘性的限定符与-attribute)），`_Unsafe` 声明的类型可以无修饰，若有修饰则必须与 `_Safe` 声明的修饰一致。
 
+调用匹配到 `_Safe` 声明时，编译器按 `_Safe` 声明的类型检查调用方；函数体只按定义自身的类型检查。`_Unsafe` 定义省略了 `_Safe` 声明上的修饰时，编译器不会用这些修饰检查函数体，函数体做到 `_Safe` 声明所承诺的行为由程序员保证。例如 `_Safe` 声明带 `__attribute__((ensure_init))` 而 `_Unsafe` 定义没有时，调用方在调用之后认为实参所指向的内存已初始化，而函数体是否在返回前完成初始化不做检查：
+
+```c
+_Safe void init(int *_Borrow __attribute__((ensure_init)) out);
+      void init(int *out) { } // ok: 函数体按 _Unsafe 定义检查，不检查 ensure_init，由程序员保证初始化 *out
+
+_Safe void use(void) {
+  int x;
+  init(&_Mut x);
+  int y = x; // ok: 调用方按 _Safe 声明的 ensure_init 认为 x 已初始化
+}
+```
+
 **定义：**
 当两个类型兼容时，它们一定互相满足 unsafe-safe 精化关系。如果类型 A 与类型 B 不兼容，则当且仅当满足以下情况之一时，也视为类型 A 对类型 B 满足 unsafe-safe 精化关系：
 
