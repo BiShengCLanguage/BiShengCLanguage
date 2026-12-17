@@ -411,3 +411,41 @@ void fn4(struct G *_Take p) {
 void test45(struct G p) {
   fn4(&_Take p);
 }
+
+_Owned struct I {
+_Public:
+  int *_Owned _Nullable p;
+  int *_Owned _Nullable q;
+  ~I(I this) { drop(this.p); drop(this.q); }
+};
+
+void fn5(I *_Take);
+
+// Null initializers leave the whole owned struct available for Take.
+void test46(void) {
+  I s1 = {nullptr, nullptr};
+  fn5(&_Take s1);
+  I s2 = {make(), nullptr};
+  fn5(&_Take s2);
+}
+
+// A null value propagated through a variable is treated like a null literal.
+void test47(void) {
+  int *_Owned _Nullable n = nullptr;
+  I s = {n, nullptr};
+  fn5(&_Take s);
+}
+
+_Owned struct J {
+_Public:
+  I in;
+  int *_Owned _Nullable r;
+  ~J(J this) { drop(this.r); }
+};
+void fn6(J *_Take);
+
+// Nested owned fields initialized null leave the whole struct available.
+void test48(void) {
+  J s = {{nullptr, nullptr}, nullptr};
+  fn6(&_Take s);
+}

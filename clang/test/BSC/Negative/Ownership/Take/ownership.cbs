@@ -390,3 +390,25 @@ void test52(int *_Owned _Nullable *_Take p) {
     drop(*p);
   }
 } // expected-error {{ownership of 'p' must be consumed before returning}}
+
+_Owned struct I {
+_Public:
+  int *_Owned _Nullable p;
+  int *_Owned _Nullable q;
+  ~I(I this) { drop(this.p); drop(this.q); }
+};
+void take_I(I *_Take);
+
+// A moved field is not available the way a null-initialized field is.
+void test53(void) {
+  I s = {make(), make()};
+  drop(s.p);
+  take_I(&_Take s); // expected-error {{use of partially moved value: 's', s.p is moved}}
+}
+
+// Taking an owned struct with null fields consumes the whole object.
+void test54(void) {
+  I s = {nullptr, nullptr};
+  take_I(&_Take s);
+  take_I(&_Take s); // expected-error {{use of moved value: 's'}}
+}

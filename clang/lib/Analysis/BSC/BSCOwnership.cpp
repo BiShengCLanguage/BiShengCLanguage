@@ -5082,9 +5082,13 @@ void TransferFunctions::VisitDeclStmt(DeclStmt *DS) {
             RecordDecl *RD = dyn_cast<RecordType>(VQT)->getDecl();
             InitListExpr *ILE = dyn_cast<InitListExpr>(Init);
             HandleInitListExpr(VD, RD, ILE);
-            if (stat.ownedFields(VD).size() == 0) {
+            // Null fields do not move any part of an _Owned struct.
+            size_t AvailableFields = stat.ownedFields(VD).size();
+            if (VQT->isOwnedStruct())
+              AvailableFields += stat.nullFields(VD).size();
+            if (AvailableFields == 0) {
               stat.set(VD, Ownership::Status::AllMoved);
-            } else if (stat.allFields(VD).size() != stat.ownedFields(VD).size()) {
+            } else if (stat.allFields(VD).size() != AvailableFields) {
               stat.set(VD, Ownership::Status::PartialMoved);
             }
           }
