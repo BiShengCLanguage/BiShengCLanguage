@@ -1,4 +1,5 @@
 // RUN: %clang_cc1 -verify %s
+// RUN: %clang_cc1 -uninit-check=all -nullability-check=all -verify %s
 
 typedef int *_Owned A[2];
 void take(int *_Owned *_Take);
@@ -38,3 +39,27 @@ void test4(void) {
     take_p(&_Take pa[i]); // expected-error {{use of uninitialized value: 'pa'}}
                           // expected-error@-1 {{use of partially moved value: 'pa', pa.p is moved}}
 }
+
+// Taking the counter before the loop also invalidates the full-range proof.
+void test5(void) {
+  A a = {make(), make()};
+  int i = 0;
+  fn(&_Take i); // expected-note {{loop variable must not be modified or have its address taken outside the increment}}
+  for (i = 0; i < 2; ++i)
+    drop(a[i]); // expected-error {{cannot transfer ownership of array element `a` outside a qualifying for-loop}}
+} // expected-error {{memory leak because 'a' is not freed or moved before it goes out of scope}}
+
+// A pointer returned by stash lets the loop body advance i through an alias.
+int *_Owned make_int(int);
+void consume(void *_Owned p);
+int *_Nonnull stash(int *_Take p) { return (int *)p; }
+
+void test6(void) {
+  int *_Owned a[3] = {make_int(1), make_int(2), make_int(3)};
+  int i = 0;
+  int *r = stash(&_Take i); // expected-note {{loop variable must not be modified or have its address taken outside the increment}}
+  for (i = 0; i < 3; i++) {
+    (*r)++;
+    consume((void *_Owned)a[i]); // expected-error {{cannot transfer ownership of array element `a` outside a qualifying for-loop}}
+  }
+} // expected-error {{memory leak because 'a' is not freed or moved before it goes out of scope}}

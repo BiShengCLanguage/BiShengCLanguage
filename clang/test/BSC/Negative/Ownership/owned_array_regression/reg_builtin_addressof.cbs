@@ -1,0 +1,36 @@
+// RUN: %clang_cc1 -verify %s
+// RUN: %clang_cc1 -uninit-check=all -nullability-check=all -verify %s
+
+int *_Owned make(void);
+void drop(int *_Owned);
+
+// An alias created before the loop can advance the counter past an element.
+void test(void) {
+  int *_Owned a[2] = {make(), make()};
+  int i = 0;
+  int *r = __builtin_addressof(i); // expected-note {{loop variable must not be modified or have its address taken outside the increment}}
+  for (i = 0; i < 2; ++i) {
+    if (r)
+      (*r)++;
+    drop(a[i]); // expected-error {{cannot transfer ownership of array element `a` outside a qualifying for-loop}}
+  }
+} // expected-error {{memory leak because 'a' is not freed or moved before it goes out of scope}}
+
+// Diagnose the address taken in the body even if an earlier alias exists.
+void test1(void) {
+  int *_Owned a[2] = {make(), make()};
+  int i = 0;
+  (void)__builtin_addressof(i);
+  for (i = 0; i < 2; ++i) {
+    (void)__builtin_addressof((i)); // expected-note {{loop variable must not be modified or have its address taken outside the increment}}
+    drop(a[i]); // expected-error {{cannot transfer ownership of array element `a` outside a qualifying for-loop}}
+  }
+} // expected-error {{memory leak because 'a' is not freed or moved before it goes out of scope}}
+
+// The VLA length must remain unaliased throughout the function.
+void test2(int n) {
+  int *_Owned a[n];
+  (void)__builtin_addressof(n); // expected-note {{VLA length / loop bound variable must not be modified, address-taken or mutably borrowed}}
+  for (int i = 0; i < n; ++i)
+    a[i] = make(); // expected-error {{cannot transfer ownership of array element `a` outside a qualifying for-loop}}
+}

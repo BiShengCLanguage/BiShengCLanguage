@@ -1,11 +1,22 @@
 // RUN: %clang_cc1 -verify %s
+// RUN: %clang_cc1 -uninit-check=all -nullability-check=all -verify %s
 // expected-no-diagnostics
 
 typedef int *_Owned A[2];
 typedef int *_Owned B[2][2];
-void drop(int *_Owned);
+void drop(int *_Owned _Nullable);
 void take(int *_Owned *_Take);
 int *_Owned make(void);
+void fn(int *_Take);
+
+// Taking a different variable leaves the counter unaliased.
+void test(void) {
+  A a = {make(), make()};
+  int j = 0;
+  fn(&_Take j);
+  for (int i = 0; i < 2; ++i)
+    drop(a[i]);
+}
 
 // A Take referent supplies the array's real extent to loop classification.
 void test1(A *_Take p) {

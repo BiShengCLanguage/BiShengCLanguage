@@ -17,6 +17,7 @@
 #include "clang/AST/Decl.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/Stmt.h"
+#include "clang/Basic/Builtins.h"
 #include "clang/Basic/SourceManager.h"
 #include "llvm/ADT/STLExtras.h"
 #include <algorithm>
@@ -184,6 +185,30 @@ static bool ArrayBoundMatches(const ASTContext &Context, const VarDecl *ArrVD,
   return false;
 }
 
+// The function-wide counter scan checks only address-taking, since the
+// loop's own initialization and increment are allowed to write the counter.
+static const VarDecl *GetTouchedVar(const Stmt *S, bool AddressOnly = false) {
+  const Expr *Target = nullptr;
+  if (const auto *UO = dyn_cast<UnaryOperator>(S)) {
+    if (UO->getOpcode() == UO_AddrOf || UO->getOpcode() == UO_AddrTake ||
+        UO->getOpcode() == UO_AddrMut || UO->getOpcode() == UO_AddrConst ||
+        (!AddressOnly && UO->isIncrementDecrementOp()))
+      Target = UO->getSubExpr();
+  } else if (const auto *BO = dyn_cast<BinaryOperator>(S)) {
+    if (!AddressOnly && BO->isAssignmentOp())
+      Target = BO->getLHS();
+  } else if (const auto *CE = dyn_cast<CallExpr>(S)) {
+    if (CE->getNumArgs() == 1 &&
+        CE->getBuiltinCallee() == Builtin::BI__builtin_addressof)
+      Target = CE->getArg(0);
+  }
+  if (!Target)
+    return nullptr;
+  if (const auto *Ref = dyn_cast<DeclRefExpr>(Target->IgnoreParenImpCasts()))
+    return dyn_cast<VarDecl>(Ref->getDecl());
+  return nullptr;
+}
+
 // The loop variable must not be written to / have its address taken
 // anywhere except the loop increment (3.2.1 conds 3 & 4). TouchedLoc is set
 // to the exact statement that modifies or address-takes the loop variable,
@@ -194,28 +219,9 @@ static bool TouchesLoopVar(const Stmt *S, const VarDecl *LoopVar,
                            SourceLocation &TouchedLoc) {
   if (!S)
     return false;
-  if (const BinaryOperator *BO = dyn_cast<BinaryOperator>(S)) {
-    if (BO->isAssignmentOp()) {
-      if (const DeclRefExpr *LHS = dyn_cast<DeclRefExpr>(
-              BO->getLHS()->IgnoreParenImpCasts()))
-        if (IsLoopIndex(LHS, LoopVar)) {
-          TouchedLoc = S->getSourceRange().getBegin();
-          return true;
-        }
-    }
-  }
-  if (const UnaryOperator *UO = dyn_cast<UnaryOperator>(S)) {
-    if (UO->isIncrementDecrementOp() || UO->getOpcode() == UO_AddrOf ||
-        UO->getOpcode() == UO_AddrTake ||
-        UO->getOpcode() == UO_AddrMut ||
-        UO->getOpcode() == UO_AddrConst) {
-      if (const DeclRefExpr *Sub = dyn_cast<DeclRefExpr>(
-              UO->getSubExpr()->IgnoreParenImpCasts()))
-        if (IsLoopIndex(Sub, LoopVar)) {
-          TouchedLoc = S->getSourceRange().getBegin();
-          return true;
-        }
-    }
+  if (GetTouchedVar(S) == LoopVar) {
+    TouchedLoc = S->getBeginLoc();
+    return true;
   }
   for (const Stmt *Child : S->children())
     if (TouchesLoopVar(Child, LoopVar, TouchedLoc))
@@ -622,30 +628,9 @@ static void CheckBoundVarModification(
     llvm::DenseMap<const VarDecl *, SourceLocation> &ModLocs) {
   if (!S || ModLocs.size() == AllBoundVars.size())
     return;
-  if (const BinaryOperator *BO = dyn_cast<BinaryOperator>(S)) {
-    if (BO->isAssignmentOp()) {
-      if (const DeclRefExpr *LHS = dyn_cast<DeclRefExpr>(
-              BO->getLHS()->IgnoreParenImpCasts())) {
-        if (const VarDecl *VD = dyn_cast<VarDecl>(LHS->getDecl())) {
-          if (AllBoundVars.count(VD))
-            ModLocs.try_emplace(VD, S->getSourceRange().getBegin());
-        }
-      }
-    }
-  }
-  if (const UnaryOperator *UO = dyn_cast<UnaryOperator>(S)) {
-    if (UO->isIncrementDecrementOp() || UO->getOpcode() == UO_AddrOf ||
-        UO->getOpcode() == UO_AddrTake ||
-        UO->getOpcode() == UO_AddrMut ||
-        UO->getOpcode() == UO_AddrConst) {
-      if (const DeclRefExpr *Sub = dyn_cast<DeclRefExpr>(
-              UO->getSubExpr()->IgnoreParenImpCasts())) {
-        if (const VarDecl *VD = dyn_cast<VarDecl>(Sub->getDecl())) {
-          if (AllBoundVars.count(VD))
-            ModLocs.try_emplace(VD, S->getSourceRange().getBegin());
-        }
-      }
-    }
+  if (const VarDecl *VD = GetTouchedVar(S)) {
+    if (AllBoundVars.count(VD))
+      ModLocs.try_emplace(VD, S->getBeginLoc());
   }
   for (const Stmt *Child : S->children())
     CheckBoundVarModification(Child, AllBoundVars, ModLocs);
@@ -747,16 +732,9 @@ class OwnedArrayLoopClassifier {
                              SourceLocation &Loc) {
     if (!S)
       return false;
-    if (const UnaryOperator *UO = dyn_cast<UnaryOperator>(S)) {
-      if (UO->getOpcode() == UO_AddrOf || UO->getOpcode() == UO_AddrMut ||
-          UO->getOpcode() == UO_AddrConst) {
-        const DeclRefExpr *Sub = dyn_cast<DeclRefExpr>(
-            UO->getSubExpr()->IgnoreParenImpCasts());
-        if (Sub && IsLoopIndex(Sub, LoopVar)) {
-          Loc = S->getSourceRange().getBegin();
-          return true;
-        }
-      }
+    if (GetTouchedVar(S, /*AddressOnly=*/true) == LoopVar) {
+      Loc = S->getBeginLoc();
+      return true;
     }
     for (const Stmt *Child : S->children())
       if (AddressTakenIn(Child, LoopVar, Loc))
