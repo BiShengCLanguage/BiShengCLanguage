@@ -27,3 +27,14 @@ void test3(A *_Take p) {
   for (int i = 0; i < 1; ++i) // expected-note {{loop bound must equal the array length}}
     drop((*p)[i]); // expected-error {{cannot transfer ownership of array element `*p` outside a qualifying for-loop}}
 } // expected-error {{ownership of 'p' must be consumed before returning}}
+
+struct P { int *_Owned _Nullable p; };
+void take_p(struct P *_Take q);
+
+// A full-range loop cannot make uninitialized elements valid Take sources.
+void test4(void) {
+  struct P pa[2];
+  for (int i = 0; i < 2; ++i)
+    take_p(&_Take pa[i]); // expected-error {{use of uninitialized value: 'pa'}}
+                          // expected-error@-1 {{use of partially moved value: 'pa', pa.p is moved}}
+}

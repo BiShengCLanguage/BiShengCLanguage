@@ -1792,19 +1792,13 @@ void Ownership::OwnershipStatus::setArrayAggregate(const VarDecl *VD,
       }
       return;
     }
-    // Struct arrays, e.g. struct S a[N] with _Owned members: treat every
-    // tracked field of every element as moved out.
+    // Null and moved fields both leave the array with no ownership, but
+    // subsequent reads distinguish the two states.
     if (isHost(VD, HostKind::S)) {
       if (S == Owned) {
         setToOwned(VD);
-      } else if (S == Null) {
-        ownedFields(VD).clear();
-        movedFields(VD).clear();
-        nullFields(VD) = allFields(VD);
-        resetAll(VD);
-        set(VD, Ownership::Status::AllMoved);
-      } else { // Moved
-        setFieldStates(VD, Moved);
+      } else {
+        setFieldStates(VD, S);
         resetAll(VD);
         set(VD, Ownership::Status::AllMoved);
       }

@@ -64,3 +64,26 @@ void test8(struct T *_Take p) {
   for (int i = 0; i < 2; ++i)
     drop((*p).a[i]);
 }
+
+// Zero-initialized elements have null ownership fields on the first take.
+struct P { int *_Owned _Nullable p; };
+void take_p(struct P *_Take q);
+
+void test9(void) {
+  struct P pa[2] = {};
+  for (int i = 0; i < 2; i++)
+    take_p(&_Take pa[i]);
+}
+
+void test10(void) {
+  struct P pa[2] = {{nullptr}, {nullptr}};
+  for (int i = 0; i < 2; i++)
+    take_p(&_Take pa[i]);
+}
+
+// The first element has an explicit zero and the second is implicitly zeroed.
+void test11(void) {
+  struct P pa[2] = {{0}};
+  for (int i = 0; i < 2; i++)
+    take_p(&_Take pa[i]);
+}
