@@ -42,40 +42,6 @@ bool ProjectionElem::operator==(const ProjectionElem &Other) const {
 // Place
 //===----------------------------------------------------------------------===//
 
-SmallVector<Place, 4> Place::prefixes() const {
-  SmallVector<Place, 4> Result;
-  Result.reserve(Projections.size() + 1);
-
-  // Base prefix (no projections). The type for the base local is not
-  // available here (would need the Body), so we fall back to Ty.
-  Result.push_back(Place(Base, Ty, Loc));
-
-  // Each prefix is a sub-view of the arena-allocated projection array.
-  for (unsigned I = 0; I < Projections.size(); ++I)
-    Result.push_back(
-        Place(Base, Projections.slice(0, I + 1), Projections[I].ResultTy, Loc));
-
-  return Result;
-}
-
-SmallVector<Place, 4> Place::supportingPrefixes() const {
-  SmallVector<Place, 4> Result;
-  Result.push_back(Place(Base, Ty, Loc));
-
-  QualType CurTy = Ty;
-  for (unsigned I = 0; I < Projections.size(); ++I) {
-    // Stop at const deref (shared reference dereference)
-    if (Projections[I].K == ProjectionElem::Deref) {
-      if (CurTy.isConstQualified())
-        break;
-    }
-    CurTy = Projections[I].ResultTy;
-    Result.push_back(
-        Place(Base, Projections.slice(0, I + 1), CurTy, Loc));
-  }
-  return Result;
-}
-
 Place Place::project(ProjectionElem Elem, llvm::BumpPtrAllocator &Alloc,
                      SourceLocation OverrideLoc) const {
   size_t N = Projections.size();
@@ -126,16 +92,6 @@ bool Place::operator==(const Place &Other) const {
       return false;
   }
   return true;
-}
-
-//===----------------------------------------------------------------------===//
-// Terminator
-//===----------------------------------------------------------------------===//
-
-SmallVector<BasicBlockId, 4> Terminator::successors() const {
-  SmallVector<BasicBlockId, 4> Result;
-  forEachSuccessor([&](BasicBlockId Id) { Result.push_back(Id); });
-  return Result;
 }
 
 //===----------------------------------------------------------------------===//

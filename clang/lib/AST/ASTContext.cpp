@@ -4239,16 +4239,6 @@ QualType ASTContext::mapBSCPropertiesAtEveryPointerLevel(
   return T;
 }
 
-QualType ASTContext::getArrayElemDowngradedType(QualType T) const {
-  BSCPointerProperties P = T.getBSCPointerProperties();
-  if (!P.ArrayElem)
-    return T;
-  P.ArrayElem = false;
-  return getTypeWithBSCProperties(T, P);
-}
-
-
-
 #else
 QualType ASTContext::getPointerType(QualType T) const {
   // Unique pointers, to guarantee there is only one pointer of a particular

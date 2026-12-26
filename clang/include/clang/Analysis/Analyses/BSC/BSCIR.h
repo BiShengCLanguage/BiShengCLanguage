@@ -222,12 +222,6 @@ struct Place {
         SourceLocation Loc = SourceLocation())
       : Base(Base), Projections(Projections), Ty(Ty), Loc(Loc) {}
 
-  /// Return all prefixes of this place (e.g., for x.f1.f2: [x, x.f1, x.f1.f2])
-  SmallVector<Place, 4> prefixes() const;
-
-  /// Return supporting prefixes (stops at const deref) for borrow checking.
-  SmallVector<Place, 4> supportingPrefixes() const;
-
   /// Create a new place by appending a projection (arena-allocated).
   /// If OverrideLoc is valid, the projected Place uses it instead of
   /// inheriting the base location.
@@ -410,12 +404,6 @@ struct Point {
   BasicBlockId Block;
   unsigned StmtIndex;
 
-  static Point endPoint() {
-    return {BasicBlockId{UINT_MAX}, UINT_MAX};
-  }
-  bool isEnd() const {
-    return Block.Index == UINT_MAX && StmtIndex == UINT_MAX;
-  }
   bool operator==(const Point &O) const {
     return Block == O.Block && StmtIndex == O.StmtIndex;
   }
@@ -896,9 +884,6 @@ struct Terminator {
     T.IsSafe = IsSafe;
     return T;
   }
-
-  /// Get all successor block IDs for this terminator.
-  SmallVector<BasicBlockId, 4> successors() const;
 
   /// Invoke Fn(BasicBlockId) for each successor. Avoids allocation.
   template <typename Fn> void forEachSuccessor(Fn &&F) const {

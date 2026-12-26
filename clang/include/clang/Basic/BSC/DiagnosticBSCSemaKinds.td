@@ -231,8 +231,6 @@ def note_safe_to_unsafe_function_no_unsafe_decl : Note<
   "function %0 has no _Unsafe declaration; add an _Unsafe declaration to enable assignment to an _Unsafe function pointer">;
 def err_safe_function : Error<"%0 is forbidden in a _Safe function">,
   BSCDiag<"SZONE", 8>;
-def err_safe_global_var : Error<"defining mutable global variables is not allowed within the safe zone">,
-  BSCDiag<"SZONE", 9> ;
 def err_bsc_generic_mixed_mode_redecl : Error<"generic function %0 cannot have both _Safe and _Unsafe declarations">,
   BSCDiag<"MISC", 1>;
 def err_bsc_unsafe_safe_refinement_type : Error<

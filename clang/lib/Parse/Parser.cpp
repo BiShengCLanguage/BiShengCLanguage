@@ -1079,7 +1079,6 @@ Parser::ParseExternalDeclaration(ParsedAttributes &Attrs,
       // (e.g., __attribute__((operator *))) parsed before the BSC
       // template path was entered.
       return ParseDeclaration(DeclaratorContext::File, DeclEnd, Attrs, DeclSpecAttrs);
-      break;
     }
 
 #endif

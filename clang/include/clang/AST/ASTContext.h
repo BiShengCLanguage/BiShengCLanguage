@@ -1573,9 +1573,6 @@ public:
       llvm::function_ref<BSCPointerProperties(BSCPointerProperties)> Fn)
       const;
 
-  /// Manual 3.3.1.3: `_Borrow _ArrayElem` implicitly becomes `_Borrow`.
-  QualType getArrayElemDowngradedType(QualType T) const;
-
   /// \p T with \p P written on it: a BSCQualifiedType when \p T is sugar or
   /// dependent, so the spelling survives, else the pointer rebuilt with \p P.
   /// Prefer getTypeWithBSCProperties, which also short-circuits "already so".

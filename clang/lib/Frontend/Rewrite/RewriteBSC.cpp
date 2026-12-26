@@ -239,22 +239,6 @@ private:
     Diags.Report(Context->getFullLoc(Loc), RewriteFailedDiag);
   }
 
-  void ReplaceText(SourceLocation Start, unsigned OrigLength, StringRef Str) {
-    // If removal succeeded or warning disabled return with no warning.
-    if (!Rewrite.ReplaceText(Start, OrigLength, Str))
-      return;
-
-    Diags.Report(Context->getFullLoc(Start), RewriteFailedDiag);
-  }
-
-  void ReplaceText(SourceLocation Start, SourceRange range, StringRef NewStr) {
-    // If removal succeeded or warning disabled return with no warning.
-    if (!Rewrite.ReplaceText(range, NewStr))
-      return;
-
-    Diags.Report(Context->getFullLoc(Start), RewriteFailedDiag);
-  }
-
   void RemoveText(SourceLocation Start, unsigned Length) {
     // Remove the specified text region.
     if (!Rewrite.RemoveText(Start, Length))
@@ -263,13 +247,6 @@ private:
     Diags.Report(Context->getFullLoc(Start), RewriteFailedDiag);
   }
 
-  void RemoveText(SourceLocation Start, SourceRange range) {
-    // Remove the specified text region.
-    if (!Rewrite.RemoveText(range))
-      return;
-
-    Diags.Report(Context->getFullLoc(Start), RewriteFailedDiag);
-  }
 };
 } // namespace
 

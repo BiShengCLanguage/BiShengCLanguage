@@ -2478,12 +2478,13 @@ SmallVector<OwnershipDiagInfo> Ownership::OwnershipStatus::checkSUse(
   }
   // A struct field may be owned on one path and uninitialized on another.
   if (diags.empty() && GetOwnershipObjectType(VD)->isRecordType()) {
-    for (FieldKey Field : uninitFields(VD)) {
+    auto Uninit = uninitFields(VD);
+    if (!Uninit.empty()) {
+      FieldKey Field = *Uninit.begin();
       std::string Name = GetOwnershipObjectName(VD);
       if (Field->getKind() != bsc::Place::Kind::Var)
         Name = moveAsterisksToFront(Name + "." + placeToKeyString(Field));
       diags.emplace_back(Loc, InvalidUseOfUninit, Name);
-      break;
     }
   }
   if (isAddrMut) {

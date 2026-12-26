@@ -239,8 +239,6 @@ void Sema::ActOnStartBSCMemberDeclarations(Scope *S, Decl *TagD,
   PushOnScopeChains(InjectedClassName, S);
   // In LLVM 21, isInjectedClassName() moved from RecordDecl to CXXRecordDecl.
   // BSC _Owned structs use RecordDecl, so we skip this assertion.
-  // assert(cast<CXXRecordDecl>(InjectedClassName)->isInjectedClassName() &&
-  //        "Broken injected-class-name");
 }
 
 void Sema::ActOnFinishBSCMemberSpecification(

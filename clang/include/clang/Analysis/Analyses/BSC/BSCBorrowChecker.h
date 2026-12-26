@@ -44,8 +44,6 @@ class Ty;
 /// Each bound region is named `'region` plus a positive integer,
 /// such as 'region_0, 'region_1, etc. Bound region is related to
 /// variables or a borrow/reborrow expression in the function.
-/// The free region is named 'region_r. Free region is related to
-/// the return point in the function or points in the caller.
 class RegionName {
 private:
   RegionName(std::string Name) : Name(Name) {}
@@ -68,15 +66,8 @@ public:
     return Regions;
   }
 
-  static RegionName CreateFree() {
-    return RegionName(std::string(NamePrefix) + "r");
-  }
-
   static const RegionName &GetUntracked();
 
-  RegionName() { Name = "invalid"; }
-
-  bool isInvalid() const { return Name == "invalid"; }
   bool isUntracked() const { return Name == GetUntracked().Name; }
 };
 
