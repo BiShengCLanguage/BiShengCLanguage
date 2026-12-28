@@ -1,0 +1,30 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+void consume(int *_Owned _ArrayElem p);
+
+int owned_both_orders(int *_Owned p, int i) {
+  int r = p[0]; // expected-error {{array subscript is not supported on 'int *_Owned'}}
+  r += 0[p];    // expected-error {{array subscript is not supported on 'int *_Owned'}}
+  r += i[p];    // expected-error {{array subscript is not supported on 'int *_Owned'}}
+  return r;
+}
+
+int take_both_orders(int *_Take p, int i) {
+  int r = p[0]; // expected-error {{array subscript is not supported on 'int *_Take'}}
+  r += 0[p];    // expected-error {{array subscript is not supported on 'int *_Take'}}
+  r += i[p];    // expected-error {{array subscript is not supported on 'int *_Take'}}
+  return r;
+}
+
+int borrow_both_orders(int *_Borrow p, int i) {
+  int r = p[0]; // expected-error {{subscript of _Borrow pointer is not allowed}}
+  r += 0[p];    // expected-error {{subscript of _Borrow pointer is not allowed}}
+  r += i[p];    // expected-error {{subscript of _Borrow pointer is not allowed}}
+  return r;
+}
+
+int arrayelem_both_orders(int *_Owned _ArrayElem op, int *_Borrow _ArrayElem bp, int i) {
+  int r = op[0] + 0[op] + op[i] + i[op] + bp[0] + 0[bp] + bp[i] + i[bp];
+  consume(op);
+  return r;
+}

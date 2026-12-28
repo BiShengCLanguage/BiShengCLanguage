@@ -55,6 +55,6 @@ _Safe void nonnull_after_check(int *_Borrow _ArrayElem _Nullable p) {
 _Unsafe void plain_pointer_base(int *_Nullable p) {
   int *_Borrow _ArrayElem _Nullable q = &_Mut _Unsafe(p[0]);
   (void)q;
-  const int *_Borrow _ArrayElem _Nullable cq = &_Const _Safe(p[0]);
+  const int *_Borrow _ArrayElem _Nullable cq = &_Const _Unsafe(p[0]);
   (void)cq;
 }

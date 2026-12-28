@@ -1,0 +1,69 @@
+// RUN: %clang_cc1 -fsyntax-only -verify %s
+
+struct S { int a; int arr[4]; };
+
+_Safe void consume(int *_Owned _ArrayElem p);
+
+void raw_in_safe_block(int *_Nonnull p, struct S *_Nonnull sp, int i) {
+  _Safe {
+    int *a[2] = {p, p};
+    int r1 = *p;      // expected-error {{'*' operator is forbidden in the safe zone}}
+    int r2 = sp->a;   // expected-error {{'->' operator used by raw pointer type is forbidden in the safe zone}}
+    int r3 = p[0];    // expected-error {{'[]' operator used by raw pointer type is forbidden in the safe zone}}
+    int r4 = 0[p];    // expected-error {{'[]' operator used by raw pointer type is forbidden in the safe zone}}
+    int r5 = p[i];    // expected-error {{'[]' operator used by raw pointer type is forbidden in the safe zone}}
+    int r6 = a[0][1]; // expected-error {{'[]' operator used by raw pointer type is forbidden in the safe zone}}
+    p[1] = 1;         // expected-error {{'[]' operator used by raw pointer type is forbidden in the safe zone}}
+    int *_Borrow _ArrayElem r7 = &_Mut p[0]; // expected-error {{'[]' operator used by raw pointer type is forbidden in the safe zone}}
+  }
+}
+
+_Safe void raw_in_safe_function(int *_Nonnull p, struct S *_Nonnull sp, int i) {
+  int *a[2] = {p, p};
+  int r1 = *p;      // expected-error {{'*' operator is forbidden in the safe zone}}
+  int r2 = sp->a;   // expected-error {{'->' operator used by raw pointer type is forbidden in the safe zone}}
+  int r3 = p[0];    // expected-error {{'[]' operator used by raw pointer type is forbidden in the safe zone}}
+  int r4 = 0[p];    // expected-error {{'[]' operator used by raw pointer type is forbidden in the safe zone}}
+  int r5 = p[i];    // expected-error {{'[]' operator used by raw pointer type is forbidden in the safe zone}}
+  int r6 = a[0][1]; // expected-error {{'[]' operator used by raw pointer type is forbidden in the safe zone}}
+  p[1] = 1;         // expected-error {{'[]' operator used by raw pointer type is forbidden in the safe zone}}
+}
+
+_Safe int arrays_ok(int *_Nonnull p, struct S s, int i) {
+  int a[4] = {1, 2, 3, 4};
+  int *pa[2] = {p, p};
+  int *q = pa[0];
+  char c1 = "abc"[i];
+  char c2 = (i ? "ab" : "cd")[0];
+  return a[i] + s.arr[i] + c1 + c2 + (int)sizeof(p[0]) + (int)sizeof(0[q]);
+}
+
+_Safe int unsafe_inside_safe_ok(int *_Nonnull p, struct S *_Nonnull sp, int i) {
+  int *a[2] = {p, p};
+  int x = 0;
+  _Unsafe {
+    x = *p + sp->a + p[0] + 0[p] + p[i] + a[0][1];
+    p[1] = 1;
+  }
+  return x + _Unsafe(p[i]);
+}
+
+_Safe int arrayelem_ok(int *_Owned _ArrayElem op, int *_Borrow _ArrayElem bp, int i) {
+  int r = op[0] + 0[op] + op[i] + i[op] + bp[0] + 0[bp] + bp[i] + i[bp];
+  consume(op);
+  return r;
+}
+
+_Safe T generic_pointer<T>(T *_Nonnull p) {
+  return p[0]; // expected-error {{'[]' operator used by raw pointer type is forbidden in the safe zone}}
+}
+
+_Safe int generic_value<T>(T x) {
+  int r = 0;
+  r = x[0];        // expected-error {{'[]' operator used by raw pointer type is forbidden in the safe zone}}
+  return r + 0[x]; // expected-error {{'[]' operator used by raw pointer type is forbidden in the safe zone}}
+}
+
+int use_generic(int *_Nonnull p, int *_Borrow _ArrayElem bp) {
+  return generic_value<int *_Borrow _ArrayElem>(bp) + generic_value<int *>(p); // expected-note {{in instantiation of function template specialization 'generic_value<int *>' requested here}}
+}

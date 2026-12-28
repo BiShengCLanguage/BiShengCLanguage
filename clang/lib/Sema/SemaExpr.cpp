@@ -5492,15 +5492,23 @@ Sema::CreateBuiltinArraySubscriptExpr(Expr *Base, SourceLocation LLoc,
                                       Expr *Idx, SourceLocation RLoc) {
 #if ENABLE_BSC
   if (getLangOpts().BSC) {
-    QualType BaseType = Base->getType();
-    // Only _ArrayElem pointers may be subscripted.
-    if (!BaseType.isArrayElemQualified()) {
-      if (BaseType.isOwnedPointer() || BaseType.isTakePointer())
-        return ExprError(Diag(LLoc, diag::err_bsc_op_not_supported)
-                         << "array subscript" << BaseType
-                         << Base->getSourceRange());
-      if (BaseType.isBorrowPointer())
-        return ExprError(Diag(LLoc, diag::err_typecheck_borrow_subscript));
+    // C allows "123[Ptr]"; types are taken before array-to-pointer decay.
+    Expr *PtrOp = Base->getType()->isPointerType()  ? Base
+                  : Idx->getType()->isPointerType() ? Idx
+                                                    : nullptr;
+    if (PtrOp) {
+      QualType PtrType = PtrOp->getType();
+      // Only _ArrayElem pointers may be subscripted.
+      if (!PtrType.isArrayElemQualified()) {
+        if (PtrType.isOwnedPointer() || PtrType.isTakePointer())
+          return ExprError(Diag(LLoc, diag::err_bsc_op_not_supported)
+                           << "array subscript" << PtrType
+                           << PtrOp->getSourceRange());
+        if (PtrType.isBorrowPointer())
+          return ExprError(Diag(LLoc, diag::err_typecheck_borrow_subscript));
+      }
+      if (DiagnoseInvalidArraySubscriptInSafeZone(LLoc, PtrOp))
+        return ExprError();
     }
   }
 #endif

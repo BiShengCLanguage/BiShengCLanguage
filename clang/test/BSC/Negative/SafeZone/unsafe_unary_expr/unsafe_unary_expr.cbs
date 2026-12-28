@@ -7,7 +7,7 @@ int main(void) {
     ++a;          // ok: ++ on integers is allowed
     --a;          // ok: -- on integers is allowed
     int c = *b;   // expected-error {{'*' operator is forbidden in the safe zone}}
-    int d = b[0];
+    int d = b[0]; // expected-error {{'[]' operator used by raw pointer type is forbidden in the safe zone}}
     int x = 0;
     const int *_Borrow cb = &_Const x;
     int y = *cb;

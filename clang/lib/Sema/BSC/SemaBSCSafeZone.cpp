@@ -1389,6 +1389,17 @@ void Sema::DiagnoseInvalidMemberAccessExprInSafeZone(SourceLocation OpLoc,
   }
 }
 
+bool Sema::DiagnoseInvalidArraySubscriptInSafeZone(SourceLocation LBracLoc,
+                                                   Expr *PtrOperand) {
+  if (!IsInEvaluatedSafeZone() || !PtrOperand->getType().isRawPointer() ||
+      IsStringLiteralExpr(PtrOperand))
+    return false;
+  Diag(LBracLoc, diag::err_unsafe_action)
+      << "'[]' operator used by raw pointer type"
+      << PtrOperand->getSourceRange();
+  return true;
+}
+
 void Sema::DiagnoseInvalidUnaryExprInSafeZone(SourceLocation OpLoc,
                                               UnaryOperatorKind Opc,
                                               QualType T,

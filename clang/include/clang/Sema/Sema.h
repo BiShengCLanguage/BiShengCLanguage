@@ -8228,6 +8228,8 @@ public:
   void DiagnoseInvalidMemberAccessExprInSafeZone(SourceLocation OpLoc,
                                                  tok::TokenKind Kind,
                                                  QualType Type);
+  bool DiagnoseInvalidArraySubscriptInSafeZone(SourceLocation LBracLoc,
+                                               Expr *PtrOperand);
   void DiagnoseInvalidUnaryExprInSafeZone(SourceLocation OpLoc,
                                           UnaryOperatorKind Opc, QualType Type,
                                           Expr *InputExpr = nullptr);
